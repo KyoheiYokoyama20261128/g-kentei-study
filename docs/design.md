@@ -1,0 +1,1323 @@
+# G検定 学習アプリ 設計書
+
+- 作成日: 2026-12-16
+- 要件: `docs/requirements.md`（今後の要件の基準。要件が変わったらそちらを直す）
+- 更新の履歴: `docs/changelog.md`（設計を変えたら、そこに1行足す）
+- 守るルールの要約: `CLAUDE.md`（先頭の「教材の扱い」が最優先）
+- 参考にしたリポジトリ: mochimono-check（同じ作者の持ち物チェックアプリ。考え方・書き方・ファイルの一部をそろえる。6章）
+- 対象: 第1段階（取り込み・演習・記録・再開）を詳しく、第2段階・第3段階は差し替えられる形と要点まで。
+
+> 本書の例に出てくる問題・分類・解説は、すべて架空のもの。教材の中身は本書にも書かない（CLAUDE.md）。
+
+---
+
+## 0. 概要
+
+### 0.1 目的
+G検定の受験勉強を、iPhone のすきま時間に片手で進める。手元の教材（PDF 6冊・900問の4択問題）をアプリに取り込み、1問ずつ解いて、解説をすぐ読めるようにする。記録から苦手を見つけ、試験日までに全問を回せるようにする。
+
+### 0.2 前提
+- 使うのは作者1人。iPhone の Safari で「ホーム画面に追加」して使う PWA
+- 公開先は GitHub Pages（`https://<user>.github.io/g-kentei-study/`、Vite の `base: '/g-kentei-study/'`）。リポジトリもサイトも公開
+- 技術: TypeScript（strict）+ Vite + React + HashRouter + vite-plugin-pwa、テストは Vitest と Playwright、Lint は ESLint
+- 保存は端末の中だけ（問題と学習記録は IndexedDB、設定は localStorage）。サーバー・ログインは持たない
+- 片手・親指で操作できる（主要な操作は画面下部）
+
+### 0.3 教材の扱い（設計への反映）
+
+教材は利用規約で第三者への配布・公開・無断収録が禁止されている。リポジトリもサイトも公開なので、設計で次のように守る（ルールの本文は CLAUDE.md の先頭）。
+
+| ルール | 設計での守り方 |
+|---|---|
+| PDF・抽出した JSON・問題文・選択肢・解説をリポジトリに入れない | アプリは教材を1文字も持たずに公開する。教材は利用者が端末で PDF を選び、端末の中で解析して IndexedDB に保存する（4章）。`.gitignore` に `*.pdf` と `tests/fixtures/`。CI の教材チェック（7.2）で、PDF・教材名を含むデータファイル・大きなデータファイルが混ざっていたら失敗させる |
+| 教材の中身を外部のサービスに送らない | 解析は pdf.js（端末内）で行う。通信は pdf.js 本体と補助ファイル（文字の対応表など）を自分のサイトから取るだけで、教材は送らない。外部の API・解析サービス・エラー収集サービスは使わない（エラーの「詳しい内容」も画面に出すだけで送らない。5.5） |
+| テストとサンプル問題は自作の架空の問題だけ | 解析のテストは、架空の問題を実物と同じ配置で並べた「文字の断片」を作る補助（`src/testing/fictionalTextbook.ts`）で行う（4.7）。通しのテストと開発用のサンプルも架空の問題（`src/dev/`） |
+| 実物の PDF を使うテストはファイルが無ければ skip | `src/infrastructure/pdf/PdfJsReader.fixture.test.ts` は `tests/fixtures/*.pdf` が無ければ `describe.skipIf` で飛ばす（CI では常に飛ぶ）。失敗の表示に教材の文を出さない（番号と理由だけ） |
+| 教材データの書き出し・共有機能は作らない | バックアップは学習記録（回答・ブックマーク・設定）だけで、問題は ID（`GK02-0003`）で参照する（3.7）。問題の文を共有シート・クリップボードに渡す機能は作らない |
+| エラー・ログにも教材を出さない | 解析の問題点は「問題番号＋理由」で表す（例「0042: 肢別の解説が3つ」）。`console` にも問題の文を出さない |
+
+### 0.4 段階
+
+| 段階 | 内容 | ねらい |
+|---|---|---|
+| 第1段階 | 教材の取り込み（検証つき）、演習（即採点・解説）、出題条件、選択肢のシャッフル、続きから再開、回答の記録 | これだけで勉強を始められる |
+| 第2段階 | 間違いノート・ブックマーク、学習記録のバックアップ、試験日までの日数と今日の目標 | 毎日続ける・データを守る |
+| 第3段階 | 模試モード、学習診断（次にやるべき分野）、間隔をあけた復習 | 本番に近づける・苦手をつぶす |
+| 見送り | 端末間の同期、AI による追加解説、音声読み上げ | 差し替え口だけ用意する（8.3） |
+
+### 0.5 レイヤー構成（全体像）
+
+mochimono-check と同じく、依存の向きは「UI → アプリケーション → ドメイン ← インフラ」。依存の組み立ては `src/composition.ts` だけで行う。
+
+```
+┌──────────────────────────────────────────────────┐
+│ UI層 (React)                                       │ 表示・入力の受け渡しだけ
+│   pages / components / hooks / format              │
+└────────────────┬─────────────────────────────────┘
+                 │ 呼び出し
+┌────────────────▼─────────────────────────────────┐
+│ アプリケーション層                                   │ ユースケースの段取りだけ
+│   TextbookImportService / QuizService /             │ （取得 → ドメイン操作 → 保存）
+│   LearningService / BackupService / ...             │
+│   PdfReader・SettingsStore（インターフェース）        │
+└───────┬──────────────────────────┬───────────────┘
+        │ 使う                      │ 使う（インターフェース経由）
+┌───────▼──────────────────┐ ┌─────▼──────────────────────────────┐
+│ ドメイン層（純粋な TS）      │ │ QuestionRepository                  │
+│ Question / Answer /        │ │ LearningRecordRepository            │← ドメイン層に定義
+│ LearningRecord /           │ │ QuizSessionRepository (interface)   │
+│ QuizSession / MockExam /   │ └─────▲──────────────────────────────┘
+│ QuestionSelector /         │       │ implements
+│ TextbookParser（解析・検証）│ ┌─────┴──────────────────────────────┐
+│ 業務ルールはここ             │ │ インフラ層                           │
+└──────────────────────────┘ │  IndexedDb*Repository / InMemory*     │
+                               │  PdfJsReader（pdfjs-dist）            │
+                               │  LocalSettingsStore（localStorage）   │
+                               └────────────────────────────────────┘
+```
+
+- ドメイン層は React・IndexedDB・localStorage・pdf.js・`window` に依存しない。
+- 解析（`TextbookParser`）も pdf.js に依存しない純粋な関数で、ドメイン層に置く。pdf.js を触るのはインフラ層の `PdfJsReader` だけで、ページの「文字の断片と座標」だけを渡す（4.2）。
+
+---
+
+## 1. ディレクトリ構成
+
+（第2段階）（第3段階）と書いたものは、その段階で足す。
+
+```
+g-kentei-study/
+├── CLAUDE.md                     # 守るルール（先頭は「教材の扱い」）
+├── README.md
+├── docs/
+│   ├── requirements.md           # 要件（今後の基準）
+│   ├── design.md                 # 本書
+│   └── changelog.md              # 設計の更新の履歴
+├── scripts/
+│   ├── check-no-materials.mjs    # 教材が混ざっていないかの確認（CI と手元。7.2）
+│   └── check-no-materials.test.ts
+├── tests/
+│   └── fixtures/                 # 実物の教材 PDF を置く場所（コミットしない。.gitignore 済み）
+├── e2e/                          # 通しのテスト（Playwright。7.1）
+│   ├── support.ts                # 時刻の固定・外部への通信を止める・架空の教材の準備
+│   ├── import.spec.ts
+│   ├── quiz.spec.ts
+│   └── offline.spec.ts           # 本番ビルドでオフラインでも解ける（仕上げの PR）
+├── public/
+│   └── icons/                    # PWA のアイコン（192・512・maskable・apple-touch-icon 180・favicon）
+├── index.html
+├── package.json
+├── tsconfig.json / tsconfig.app.json / tsconfig.node.json / tsconfig.e2e.json
+├── vite.config.ts                # base・PWA・pdf.js の補助ファイルの配置・版の ID・Vitest の設定
+├── eslint.config.js              # レイヤーの依存・domain の禁止事項・保存領域の全消去の禁止
+├── playwright.config.ts
+├── .github/workflows/
+│   ├── ci.yml                    # プルリクエストで 教材チェック → lint → test → build → e2e
+│   └── deploy.yml                # main への push で 教材チェック → lint → test → build → GitHub Pages
+└── src/
+    ├── main.tsx                  # エントリ。新しい版の読み込み直し・永続化の依頼・組み立て・描画
+    ├── App.tsx                   # ルーティング（HashRouter）
+    ├── composition.ts            # 依存の組み立て（どの実装を使うかはここだけで決める）
+    ├── vite-env.d.ts
+    │
+    ├── config/                   # 調整できる定数（画面・出題の既定値など）
+    │   ├── subjects.ts           # 科目コードと科目名（GK01〜GK06。要件の一覧）
+    │   ├── quizDefaults.ts       # 問題数の選択肢・所要時間の上限など
+    │   ├── (第3段階) mockExamPresets.ts   # 145問100分・58問40分・29問20分
+    │   ├── (第3段階) reviewIntervals.ts   # 1・3・7・14・30日
+    │   └── (第3段階) diagnosisRules.ts    # 提案のしきい値
+    │
+    ├── domain/                   # ドメイン層（純粋な TS）
+    │   ├── shared/
+    │   │   ├── Clock.ts          # 現在時刻の抽象
+    │   │   ├── IdGenerator.ts    # ID 採番の抽象
+    │   │   ├── Random.ts         # 乱数の抽象と shuffle（出題・選択肢の並べ替え）
+    │   │   ├── LocalDate.ts      # 端末ローカルの年月日（今日の目標・復習の日付）
+    │   │   └── errors.ts         # DomainError / ValidationError
+    │   ├── question/
+    │   │   ├── SubjectCode.ts    # 'GK01'〜'GK06'
+    │   │   ├── QuestionId.ts     # 'GK02-0003'
+    │   │   ├── Difficulty.ts     # basic / standard / advanced（基礎・標準・応用）
+    │   │   ├── ChoiceKey.ts      # 教材の記号 a〜d（ア〜エ）
+    │   │   ├── ChoiceOrder.ts    # 表示の順（シャッフル）と表示の記号
+    │   │   ├── Question.ts       # 問題（不変）
+    │   │   ├── Textbook.ts       # 取り込んだ1冊の情報
+    │   │   └── QuestionRepository.ts
+    │   ├── textbook/             # 教材 PDF の解析と検証（pdf.js に依存しない）
+    │   │   ├── PageText.ts       # ページの大きさと文字の断片の型
+    │   │   ├── textbookFormat.ts # 形式の定数（左右の境目 46%・番号の x < 90・境目は番号の 14pt 上・150問…）
+    │   │   ├── lineLayout.ts     # 断片を行にまとめる・行をつなげて文にする
+    │   │   ├── TextbookParser.ts # ページ → 問題の下書き
+    │   │   └── TextbookValidator.ts # 下書き → 合格した問題と問題点の一覧
+    │   ├── learning/
+    │   │   ├── Answer.ts         # 1回の回答
+    │   │   ├── LearningRecord.ts # 問題ごとの履歴と、そこから導く状態
+    │   │   ├── LearningRecords.ts# 全問題分の記録（科目ごとの集計）
+    │   │   ├── Bookmark.ts       # （第2段階）
+    │   │   ├── LearningRecordRepository.ts
+    │   │   ├── (第2段階) StudyPlan.ts       # 試験日までの日数・今日の目標
+    │   │   ├── (第3段階) ReviewPolicy.ts    # 間隔をあけた復習の予定
+    │   │   └── (第3段階) LearningStats.ts   # 学習診断の集計と提案
+    │   ├── quiz/
+    │   │   ├── QuizCriteria.ts   # 出題条件
+    │   │   ├── QuestionSelector.ts # 条件から問題を選ぶ（乱数は注入）
+    │   │   ├── QuizSession.ts    # 出題順・現在位置・結果（再開）
+    │   │   └── QuizSessionRepository.ts
+    │   └── (第3段階) exam/
+    │       ├── MockExam.ts       # 制限時間・選んだ肢・採点
+    │       └── mockExamSelection.ts # 6科目から均等に選ぶ
+    │
+    ├── application/              # アプリケーション層（段取りだけ）
+    │   ├── errors.ts             # UserFacingError（画面にそのまま出してよいエラー）
+    │   ├── SerialExecutor.ts     # 変更操作を1つずつ実行
+    │   ├── SettingsStore.ts      # 設定のインターフェース（実装は infrastructure/settings）
+    │   ├── import/
+    │   │   ├── PdfReader.ts      # PDF → ページの文字の断片（実装は PdfJsReader）
+    │   │   ├── importErrors.ts   # FileReadError など
+    │   │   └── TextbookImportService.ts
+    │   ├── QuizService.ts
+    │   ├── LearningService.ts    # ホームの集計・問題の詳細・（第2段階）ブックマーク・間違いノート
+    │   ├── (第2段階) BackupService.ts / BackupSerializer.ts
+    │   └── (第3段階) MockExamService.ts
+    │
+    ├── infrastructure/
+    │   ├── pdf/
+    │   │   ├── PdfJsReader.ts    # pdfjs-dist（取り込みの画面でだけ動的 import）
+    │   │   └── PdfJsReader.fixture.test.ts # 実物（tests/fixtures/）があるときだけ
+    │   ├── indexeddb/
+    │   │   ├── idb.ts            # IndexedDB の薄いラッパー（Promise 化・接続の開き直し）
+    │   │   ├── database.ts       # DB 名・版・ストアの作成と更新（3.2・3.4）
+    │   │   ├── IndexedDbQuestionRepository.ts
+    │   │   ├── IndexedDbLearningRecordRepository.ts
+    │   │   ├── IndexedDbQuizSessionRepository.ts
+    │   │   └── changeChannel.ts  # 別タブへの変更通知（BroadcastChannel）
+    │   ├── repository/           # InMemory*Repository（テスト・開発用）
+    │   ├── serialization/        # DTO・Mapper・migrations・fieldReaders・errors
+    │   ├── settings/LocalSettingsStore.ts   # localStorage の1キー
+    │   ├── (第2段階) backup/BackupFileGateway.ts / JsonBackupSerializer.ts
+    │   ├── storageKeys.ts        # 保存の名前（すべて `g-kentei-study:` で始まる。3.6）
+    │   ├── persistentStorage.ts  # 保存領域の永続化を頼む
+    │   ├── SystemClock.ts / UuidGenerator.ts / MathRandom.ts
+    │
+    ├── dev/                      # 開発・通しのテスト専用（本番ビルドには入らない）
+    │   ├── FakePdfReader.ts      # どの PDF を選んでも架空の教材の断片を返す（VITE_FAKE_PDF=1）
+    │   └── fictionalSamples.ts   # 架空の問題を数問
+    ├── testing/                  # テストの補助
+    │   ├── fictionalTextbook.ts  # 架空の教材を実物と同じ配置の断片にする（4.7）
+    │   ├── SeededRandom.ts       # 決まった乱数
+    │   └── fakes.ts              # 固定の Clock・IdGenerator など
+    │
+    └── ui/
+        ├── pages/
+        │   ├── HomePage.tsx          # S1
+        │   ├── QuizSetupPage.tsx     # S2
+        │   ├── QuizPage.tsx          # S3（1つの画面の中で問題を切り替える）
+        │   ├── QuizResultPage.tsx    # S4
+        │   ├── QuestionDetailPage.tsx# S5
+        │   ├── ImportPage.tsx        # S6（開いたときに読み込む）
+        │   ├── SettingsPage.tsx      # S7（開いたときに読み込む）
+        │   ├── NotFoundPage.tsx
+        │   ├── (第2段階) NotebookPage.tsx
+        │   └── (第3段階) MockExamSetupPage / MockExamPage / MockExamResultPage / StatsPage
+        ├── components/
+        │   ├── QuestionView.tsx      # 問題文と選択肢
+        │   ├── ChoiceButton.tsx
+        │   ├── AnswerVerdict.tsx     # ○ 正解 / × 不正解（色・記号・文字）
+        │   ├── ExplanationList.tsx   # 肢ごとの解説・総合解説
+        │   ├── ContinueCard.tsx / SubjectCard.tsx / ProgressBar.tsx / FilterChips.tsx
+        │   ├── ImportReportView.tsx
+        │   ├── Modal.tsx / ConfirmDialog.tsx / BottomActionBar.tsx / PageHeader.tsx
+        │   ├── ErrorBoundary.tsx / ErrorDetails.tsx / StatusMessage.tsx / icons.tsx
+        ├── format/                   # 表示専用の整形（割合・時間・問題点の文言・難易度の名前など）
+        ├── hooks/                    # useQuizSession・useLearningOverview・useTextbooks・useNow・useElapsed など
+        ├── staleVersion.ts           # 新しい版の公開後に一度だけ読み込み直す
+        ├── ServiceContext.tsx
+        └── styles/                   # tokens.css（色・文字の大きさ・ダークモード）・base.css・components.css
+```
+
+- テストは対象と同じ場所に `*.test.ts`（mochimono-check と同じ）。
+- `domain/` から `application/` `infrastructure/` `ui/` と React を import することは ESLint（`no-restricted-imports`）で禁止する。
+- `domain/` では引数なしの `new Date()`・`Date.now()`・`Math.random()`（`no-restricted-syntax`）と `window` `localStorage` `indexedDB` `document` `navigator` `crypto`（`no-restricted-globals`）も禁止する。現在時刻は `now`、ID は `IdGenerator`、乱数は `Random` で外から渡す。
+- `application/` から `ui/` `infrastructure/` を import することも禁止する（テストを除く）。
+- 全体で `localStorage.clear()`・`sessionStorage.clear()` を禁止する（`no-restricted-properties`。3.6）。
+
+---
+
+## 2. ドメインモデル
+
+### 2.1 設計方針
+- **イミュータブル**: 操作メソッドは自身を変えず、新しいインスタンスを返す（mochimono-check と同じ）。
+- **時刻・ID・乱数は引数で渡す**: `now: Date`・`IdGenerator`・`Random` を外から受け取る。ドメイン層は `new Date()`・`Math.random()` を呼ばない。
+- **記録は「回答」だけを追記し、状態は導出する**: 正答率・間違いノートに入っているか・復習の予定日などは保存せず、回答（`Answer`）の並びから計算する。mochimono-check の「チェック済みは保存せず `checkedAt` から導く」と同じ考え方で、ルールを変えてもデータの移行が要らず、バックアップ・将来の同期は回答の和集合で済む（8.1）。
+- **教材の記号と表示の記号を分ける**: 選んだ肢は教材の記号（`ChoiceKey`。元のア〜エ）で記録する。シャッフルした表示の順と、振り直した表示の記号は `ChoiceOrder` が持つ。設定を変えても記録の意味は変わらない。
+- **問題は不変**: 取り込んだ問題は書き換えず、再取り込みで同じ ID のものを置き換える。
+
+### 2.2 問題（`domain/question/`）
+
+#### `SubjectCode`（型）
+`'GK01' | 'GK02' | 'GK03' | 'GK04' | 'GK05' | 'GK06'`。`SUBJECT_CODES`（並び順どおりの配列）と `isSubjectCode(text)` を持つ。科目名は表示用の設定 `src/config/subjects.ts`（要件の一覧どおり。短い名前も持つ。例: GK02 → 「機械学習・数理統計」／短い名前「機械学習」）。
+
+#### `QuestionId`（値。ブランド付きの文字列）
+- 形: `GK02-0003`（科目コード＋`-`＋4桁の番号）。IndexedDB のキー・`Map` のキーにそのまま使えるよう、中身は文字列にする（`string & { __brand }`）。
+- `QuestionId.of(subject, number)` / `QuestionId.parse(text)`（形が違えば `ValidationError`）/ `QuestionId.subjectOf(id)` / `QuestionId.numberOf(id)` / `QuestionId.compare(a, b)`（科目 → 番号の順）。
+
+#### `Difficulty`（型）
+`'basic' | 'standard' | 'advanced'`。教材の「基礎」「標準」「応用」に対応する（`difficultyFromLabel(label)`。画面の名前は `ui/format`）。
+
+#### `ChoiceKey`（型）
+`'a' | 'b' | 'c' | 'd'`。教材の記号ア・イ・ウ・エに対応する（`CHOICE_KEYS`、`choiceKeyFromLabel('ア')`）。記録・解説の対応づけは常にこれで行う。
+
+#### `ChoiceOrder`（値）
+
+責務: 1問の選択肢の表示の順と、表示の記号（ア〜エを表示の順に振り直したもの）。
+
+| メソッド | 説明 |
+|---|---|
+| `static identity(): ChoiceOrder` | 教材の順（a, b, c, d） |
+| `static shuffled(random: Random): ChoiceOrder` | 並べ替えた順（Fisher–Yates） |
+| `static parse(text): ChoiceOrder` | 保存形式 `"cabd"` から。4つの記号がちょうど1回ずつでなければ `ValidationError` |
+| `keys: readonly ChoiceKey[]` | 表示の順に並べた教材の記号 |
+| `labelOf(key): 'ア' \| 'イ' \| 'ウ' \| 'エ'` | 表示の記号（振り直した記号） |
+| `keyAt(index): ChoiceKey` | 表示の位置 → 教材の記号 |
+| `isIdentity(): boolean` | 並べ替えていないか（教材の記号を併記するかの判断に使う。8.2 Q4） |
+| `toString(): string` | `"cabd"` |
+
+#### `Question`（不変のエンティティ）
+
+責務: 取り込んだ1問。中身の整合性（選択肢が4つ・正答が選択肢のどれか）を作るときに確かめる。
+
+| プロパティ | 型 | 説明 |
+|---|---|---|
+| `id` | `QuestionId` | `GK02-0003` |
+| `subject` | `SubjectCode` | |
+| `number` | `number` | 冊の中の番号（1〜150） |
+| `majorCategory` | `string` | 大分類（教材の文字のまま） |
+| `minorCategory` | `string` | 小分類（教材の文字のまま） |
+| `difficulty` | `Difficulty` | |
+| `stem` | `string` | 問題文 |
+| `choices` | `readonly Choice[]` | 教材の順（a〜d）。`Choice = { key, text, explanation }` |
+| `correctKey` | `ChoiceKey` | 正答 |
+| `overallExplanation` | `string` | 総合解説 |
+| `syllabusNote` | `string` | 「対象：」の行（シラバスの版と基準日） |
+
+| メソッド | 説明 |
+|---|---|
+| `static create(params): Question` | 検証して作る（選択肢が a〜d の4つ、文が空でない、ID と科目・番号が合う）。合わなければ `ValidationError` |
+| `isCorrect(key): boolean` | |
+| `choice(key): Choice` | |
+| `explanationsInReadingOrder(chosen, order): ExplanationBlock[]` | 採点後に出す解説の順（選んだ肢 → 正解の肢 → 総合解説 → 残りの肢。正解を選んだら選んだ肢＝正解の肢を1回だけ。5.3 S3）。順を決めるのは業務ルールなのでドメインに置く |
+| `toSnapshot()` | 保存用のプレーンなオブジェクト |
+
+- 分類（大分類・小分類）の名前は教材の中身なので、アプリのコードには持たない。取り込んだ問題から集めて画面に出す（`LearningRecords` の集計・診断）。
+- 数式は `(X^TX)^{-1}` のような文字のまま持ち、第1段階はそのまま表示する（第2段階以降に見やすく整える余地は `ui/components/MathText` で差し替える）。
+
+#### `Textbook`（取り込んだ1冊の情報）
+
+| プロパティ | 型 | 説明 |
+|---|---|---|
+| `subject` | `SubjectCode` | キー |
+| `questionCount` | `number` | 保存した問題の数 |
+| `importedAt` | `Date` | 最後に取り込んだ日時 |
+| `fileName` | `string` | 選んだファイルの名前（この端末の中だけ。画面の「取り込み済み」に出す） |
+| `problemCount` | `number` | 取り込みのときに不合格だった問題の数（0 なら全問合格） |
+
+### 2.3 教材の解析と検証（`domain/textbook/`）
+
+詳しい手順は 4.3・4.4。ここでは型と関数だけ。
+
+```ts
+/** 文字の断片（pdf.js の1つの文字列）。座標はページの左上が原点、y は下向き、単位は pt。x・y は文字の基準線の左端 */
+export interface TextFragment { text: string; x: number; y: number; width: number; height: number }
+/** 1ページ分 */
+export interface PageText { pageNumber: number; width: number; height: number; fragments: readonly TextFragment[] }
+
+/** ページ → 問題の下書き（読めた欄だけ埋める）と、冊の単位の問題点 */
+export function parseTextbook(pages: readonly PageText[], hint: { fileName: string }): ParsedTextbook;
+
+export interface ParsedTextbook {
+  subject: SubjectCode | null;          // 見出し → ファイル名の順に探す（4.3。8.2 Q1）
+  drafts: readonly QuestionDraft[];     // 番号の順
+  bookIssues: readonly BookIssue[];     // 欠番・重複・問題が0件など
+}
+
+/** 下書きを検証し、合格した問題（Question）と問題点を返す。subject は画面で選び直したものを渡せる */
+export function validateTextbook(parsed: ParsedTextbook, subject: SubjectCode): TextbookReport;
+
+export interface TextbookReport {
+  subject: SubjectCode;
+  expectedCount: 150;
+  foundCount: number;                   // 番号が見つかった問題の数
+  questions: readonly Question[];       // 合格した問題
+  problems: readonly QuestionProblem[]; // { number, kind }（例: 42, 'explanation-count'）
+  bookIssues: readonly BookIssue[];
+  notes: readonly ReportNote[];         // 参考（難易度の内訳が 45・75・30 でない、など。保存は止めない）
+  isComplete(): boolean;                // 150問すべて合格で、冊の問題点が無い
+}
+```
+
+- `QuestionDraft` は「番号、分類の行、問題文、選択肢（記号と文）、正答の記号、肢ごとの解説（記号・正誤の印・文）、総合解説、対象」を、読めなかった欄は `null` で持つ。
+- 問題点の種類（`kind`）は文字列の定数で持ち、日本語の文言は `ui/format/importProblemText.ts` で付ける。**問題点に教材の文は入れない**（番号と種類だけ）。
+
+### 2.4 学習記録（`domain/learning/`）
+
+#### `Answer`（1回の回答。不変）
+
+| プロパティ | 型 | 説明 |
+|---|---|---|
+| `id` | `string` | UUID |
+| `questionId` | `QuestionId` | |
+| `chosenKey` | `ChoiceKey` | 選んだ肢（教材の記号） |
+| `isCorrect` | `boolean` | 答えたときの正誤（後で問題を取り込み直しても、そのときの結果を残す） |
+| `answeredAt` | `Date` | |
+| `elapsedMs` | `number` | 所要時間（問題を表示してから選ぶまで。アプリが裏にいた時間は除く。上限 `ELAPSED_MAX_MS`＝10分で切る） |
+| `mode` | `'practice' \| 'mock'` | どこで答えたか（模試は第3段階） |
+| `sessionId` | `string \| null` | 演習・模試の ID |
+
+`Answer.create({ id, question, chosenKey, now, elapsedMs, mode, sessionId })` は `question.isCorrect(chosenKey)` で正誤を決め、所要時間を 0〜上限に丸める。
+
+#### `LearningRecord`（問題ごとの履歴と、そこから導く状態）
+
+責務: 1問の回答の並び（時刻順）とブックマークから、状態を導く。保存はしない（回答とブックマークから毎回作る）。
+
+| メソッド | 説明 |
+|---|---|
+| `static of(questionId, answers, bookmark?)` | 回答を時刻順に並べて持つ |
+| `withAnswer(answer): LearningRecord` | 回答を足した新しい記録 |
+| `isAnswered(): boolean` | 1回以上答えたか |
+| `attemptCount()` / `correctCount()` | 回数 |
+| `latest(): Answer \| null` / `isLatestCorrect(): boolean` | 最新の回答（科目の正答率に使う。8.2 Q12） |
+| `firstAnsweredAt(): Date \| null` | 初めて答えた日時（今日の目標に使う） |
+| `consecutiveCorrect(): number` | 最新から数えた連続正解の数 |
+| `isInMistakeNotebook(): boolean` | （第2段階）間違いノートに載っているか。一度でも間違え、最後に間違えた後の正解が2回未満（2回連続で正解したら卒業。また間違えたら戻る） |
+| `isBookmarked(): boolean` | （第2段階） |
+
+#### `LearningRecords`（全問題分）
+- `static from(answers, bookmarks)`、`of(id)`（記録が無ければ空の記録）。
+- `overview(questions): LearningOverview` … 科目ごとの「取り込んだ問題数・回答済みの問題数・最新の回答が正解の問題数」と全体の合計。ホームの科目の一覧に使う。
+
+#### （第2段階）`Bookmark`
+`{ questionId, bookmarked: boolean, updatedAt: Date }`。外したときも消さずに `bookmarked: false` で残す（将来の同期で「後から外した」が分かるように。8.3）。
+
+#### （第2段階）`StudyPlan`（試験日までの日数と今日の目標）
+- `StudyPlan.of(examDate: LocalDate)`
+- `daysLeft(today)`: 今日から試験日の前日までの日数（試験日の前日なら 1、当日は 0）。
+- `todayGoal(today, totalQuestions, records)`: `ceil(今日の0時の時点で未回答の問題数 ÷ daysLeft)`。今日答えて減った分で目標が下がらないよう、今日の0時の時点で数える。今日はじめて答えた問題の数（進み具合）も返す。`daysLeft` が 0 以下なら目標なし（「試験日です」「試験日を設定し直してください」）。
+- 「残り問題数」は未回答の問題数とする（8.2 Q11）。
+
+#### （第3段階）`ReviewPolicy`（間隔をあけた復習）
+```ts
+export interface ReviewPolicy {
+  /** 次に復習する日。対象外・卒業済みなら null */
+  dueOn(record: LearningRecord): LocalDate | null;
+}
+```
+- 既定の実装 `IntervalReviewPolicy(intervals = [1, 3, 7, 14, 30])`: 回答を時刻順にたどり、間違えたら段階 0（翌日）、予定日以降に正解したら次の段階、予定日より前の正解は段階を変えない（ほかの演習でたまたま解いた分で先に進めない）。最後の段階を過ぎたら復習を終える。
+- 対象は「一度でも間違えた問題」（8.2 Q8）。間隔は `src/config/reviewIntervals.ts`。
+- 方式を変えるときはこのインターフェースの実装を差し替える（記録の形は変わらない）。
+
+#### （第3段階）`LearningStats`（学習診断）
+- 科目・(科目, 大分類)・難易度ごとに「問題数・回答済み・最新の回答の正答率・すべての回答の正答率」を集計する。
+- `recommend(stats, rules): Recommendation[]`（上位3つ）: (科目, 大分類) ごとに、回答済みが5問以上で正答率が低い順 → まだ解いていない問題が多い順 → 間違いノートに残っている数の多い順。理由（「正答率 48%」「未回答 22問」）と、その分野で演習を始める条件（`QuizCriteria`）を一緒に返す。しきい値は `src/config/diagnosisRules.ts`。
+
+### 2.5 出題（`domain/quiz/`）
+
+#### `QuizCriteria`（出題条件）
+
+| 項目 | 型 | 説明 |
+|---|---|---|
+| `subjects` | `readonly SubjectCode[]` | 空ならすべての科目（取り込んだもの） |
+| `difficulties` | `readonly Difficulty[]` | 空ならすべて |
+| `status` | `'all' \| 'unanswered'`（第2段階で `'mistakes' \| 'bookmarked'`、第3段階で `'due'`） | 対象 |
+| `categories` | `readonly { subject, major }[]`（第3段階） | 診断の提案から始めるとき |
+| `order` | `'sequential' \| 'shuffled'` | 順番どおり（科目 → 番号）／シャッフル |
+| `limit` | `number \| null` | 問題数（null はすべて） |
+
+#### `QuestionSelector`
+```ts
+/** 条件に合う問題を選び、出題の順に並べる。乱数は注入する（テストでは決まった乱数） */
+export function selectQuestions(
+  questions: readonly Question[], records: LearningRecords, criteria: QuizCriteria,
+  random: Random, today: LocalDate,
+): QuestionId[];
+export function countMatching(questions, records, criteria, today): number;  // 「該当 n問」
+```
+- シャッフルのときは全体を並べ替えてから `limit` で切る。順番どおりのときは先頭から `limit`（未回答だけ＋順番どおりなら「続きの未回答」から順に出る）。
+
+#### `QuizSession`（出題順・現在位置・結果。再開に使う）
+
+| プロパティ | 型 | 説明 |
+|---|---|---|
+| `id` | `string` | UUID |
+| `criteria` | `QuizCriteria` | 始めたときの条件（「続きから」のカードに出す） |
+| `questionIds` | `readonly QuestionId[]` | 始めたときに決めた出題の順 |
+| `choiceOrders` | `readonly ChoiceOrder[]` | 問題ごとの表示の順（始めたときに決める。再開しても同じ順） |
+| `results` | `readonly (SessionResult \| null)[]` | 位置ごとの結果。`{ kind: 'answered', answerId, chosenKey, isCorrect }` か `{ kind: 'skipped' }` |
+| `position` | `number` | いま出している位置 |
+| `startedAt` / `updatedAt` | `Date` | |
+| `finishedAt` | `Date \| null` | 終わった日時 |
+
+| メソッド | 説明 |
+|---|---|
+| `static start({ id, criteria, questionIds, choiceOrders, now })` | 0問なら `ValidationError` |
+| `currentId()` / `currentOrder()` / `currentResult()` | いまの問題・表示の順・結果（答え済みなら再開したときも解説の状態で出す） |
+| `answer(answer: Answer, now)` | いまの位置に結果を入れる。答え済みの位置なら `DomainError`（答えは変えられない） |
+| `skip(now)` | 答えずに次へ（記録しない。5.3 S3・8.2 Q6） |
+| `next(now)` | 次の位置へ。最後なら `finishedAt` を入れる |
+| `isFinished()` | |
+| `progress()` | `{ total, answered, correct, skipped }` |
+| `skippedIds()` / `wrongIds()` | 結果の画面の「とばした問題を解く」「間違えた問題をもう一度」に使う |
+
+- 演習の途中のセッションは1つだけ（`findActive`）。新しく始めたら、前の途中のセッションは終わったものにする。答えた分は回答として記録済みなので失われない。
+
+#### `Random`（`domain/shared/Random.ts`）
+```ts
+export interface Random { next(): number }  // 0 以上 1 未満
+export function shuffle<T>(items: readonly T[], random: Random): T[];  // Fisher–Yates。新しい配列を返す
+```
+本番は `MathRandom`（`Math.random`）、テストは決まった乱数（`SeededRandom`）。
+
+### 2.6 （第3段階）模試（`domain/exam/`）
+
+#### `MockExam`
+
+| プロパティ | 型 | 説明 |
+|---|---|---|
+| `id` | `string` | |
+| `preset` | `{ questionCount: 145 \| 58 \| 29; timeLimitMs: number }` | 100分・40分・20分（1問あたり約41秒でそろえる。`src/config/mockExamPresets.ts`） |
+| `questionIds` / `choiceOrders` | | 始めたときに決める |
+| `selections` | `readonly (ChoiceKey \| null)[]` | 選んだ肢（終了までは変えられる。採点しない） |
+| `flagged` | `readonly boolean[]` | 「見直す」の印 |
+| `timeSpentMs` | `readonly number[]` | 問題ごとに表示していた時間の合計 |
+| `position` | `number` | |
+| `startedAt` | `Date` | |
+| `finishedAt` | `Date \| null` | |
+
+| メソッド | 説明 |
+|---|---|
+| `static start({ id, preset, questionIds, choiceOrders, now })` | |
+| `deadline()` / `remainingMs(now)` / `isTimeUp(now)` | 時計は止めない（閉じても進む。本番と同じ。8.2 Q9） |
+| `select(index, key, now)` / `clear(index, now)` / `toggleFlag(index)` / `moveTo(index, now)` | `moveTo` で離れる問題の表示時間を足す |
+| `finish(now)` | `finishedAt = min(now, deadline)`。開き直したときに時間切れなら、締め切りの時刻で終わらせる |
+| `result(questions): MockExamResult` | 正解数・未回答・科目ごとの正答率・使った時間。未回答は不正解として数える |
+| `toAnswers(questions, ids): Answer[]` | 選んだ問題だけを `mode: 'mock'` の回答にする（学習記録に入れる） |
+
+#### `selectForMockExam(questions, preset, random)`
+- 6科目から均等に選ぶ。割り切れない分（145問なら1問）は乱数で選んだ科目に1問ずつ足す（145 → 25・24・24・24・24・24、58 → 10・10・10・10・9・9、29 → 5・5・5・5・5・4）。
+- 科目の中はランダムに選ぶ（難易度の割合をそろえるかは 8.2 Q10）。取り込んでいない科目があるときは、取り込んだ科目だけで均等にし、画面で知らせる。
+
+### 2.7 共通（`domain/shared/`）
+- `Clock`・`IdGenerator`・`LocalDate` は mochimono-check と同じ（6章）。
+- `DomainError`（業務ルール違反）と `ValidationError`（`field` 付き）。
+
+### 2.8 アプリケーション層
+
+UI はサービスを呼ぶ。サービスは「取得 → ドメインの操作 → 保存」の段取りだけを書き、業務ルールは書かない。変更操作は composition root で作った1つの `SerialExecutor` で受け付けた順に実行する（mochimono-check と同じ。取り込み・回答・復元が割り込んで上書きしないように）。
+
+#### `TextbookImportService`
+```ts
+export class TextbookImportService {
+  constructor(reader: PdfReader, questions: QuestionRepository, clock: Clock, serial: SerialExecutor) {}
+  /** 1冊を読んで解析・検証する（保存はしない）。開けなければ FileReadError */
+  read(file: { name: string; data: ArrayBuffer }, onProgress?: (page: number, pages: number) => void,
+       signal?: AbortSignal): Promise<ImportDraft>;
+  /** 科目を選び直す（見つからなかった・違っていたとき） */
+  withSubject(draft: ImportDraft, subject: SubjectCode): ImportDraft;
+  /** 合格した問題を冊ごとに保存する（同じ ID は置き換え、ほかは残す。学習記録には触らない） */
+  save(drafts: readonly ImportDraft[]): Promise<{ textbooks: number; questions: number }>;
+  listTextbooks(): Promise<Textbook[]>;
+  deleteTextbook(subject: SubjectCode): Promise<void>;   // 学習記録は消さない
+}
+// ImportDraft = { fileName, parsed: ParsedTextbook, report: TextbookReport | null（科目が決まるまで null） }
+```
+
+#### `QuizService`
+```ts
+export class QuizService {
+  constructor(questions: QuestionRepository, records: LearningRecordRepository, sessions: QuizSessionRepository,
+              settings: SettingsStore, clock: Clock, ids: IdGenerator, random: Random, serial: SerialExecutor) {}
+  countMatching(criteria: QuizCriteria): Promise<number>;
+  start(criteria: QuizCriteria): Promise<QuizSession>;      // 選ぶ・表示の順を決める（設定のシャッフル）・保存
+  activeSession(): Promise<QuizSession | null>;
+  questionOf(id: QuestionId): Promise<Question | null>;
+  answer(sessionId: string, chosenKey: ChoiceKey, elapsedMs: number): Promise<QuizSession>;
+  skip(sessionId: string): Promise<QuizSession>;
+  next(sessionId: string): Promise<QuizSession>;
+  retry(sessionId: string, which: 'wrong' | 'skipped'): Promise<QuizSession>;  // 結果の画面から
+  subscribe(listener: () => void): () => void;
+}
+```
+- `answer` は回答（`Answer`）を先に保存し、次にセッションを保存する。間でアプリが閉じても回答は失われない（再開すると同じ問題がまだ答えていない状態で出るだけ）。
+- 問題が見つからない ID（取り込みを消した科目など）は、セッションを進めるときに飛ばす。
+
+#### `LearningService`
+- `overview(): Promise<LearningOverview>`（ホームの科目の一覧）、`recordOf(id)`（問題の詳細の履歴）。
+- （第2段階）`setBookmark(id, bookmarked)`・`notebook()`（間違いノートとブックマークの一覧）・`todayGoal()`（試験日の設定から）。
+- （第3段階）`stats()`・`recommendations()`・`dueForReview()`。
+
+#### `SettingsStore`（インターフェース。実装は `LocalSettingsStore`）
+```ts
+export interface Settings {
+  shuffleChoices: boolean;               // 既定 true（8.2 Q4）
+  fontSize: 'standard' | 'large' | 'xlarge';  // 既定 standard
+  examDate: LocalDate | null;            // 第2段階
+  lastCriteria: QuizCriteria | null;     // 出題条件（S2）で前回選んだもの
+}
+export interface SettingsStore { get(): Settings; update(changes: Partial<Settings>): void; subscribe(l: () => void): () => void }
+```
+
+#### （第2段階）`BackupService` / `BackupSerializer`
+mochimono-check の `BackupService` と同じ形（書き出しと、検証してからの全置き換え。1件でも不正なら何も変えない）。対象は学習記録（回答・ブックマーク）と設定だけ（3.7）。
+
+#### （第3段階）`MockExamService`
+`start(preset)`・`active()`（時間切れなら締め切りで終わらせる）・`select`・`moveTo`・`toggleFlag`・`finish`（回答を学習記録に入れる）・`history()`。
+
+---
+
+## 3. リポジトリのインターフェースと IndexedDB の保存形式
+
+### 3.1 インターフェース（ドメイン層に置く）
+
+方針は mochimono-check と同じ: **最初から非同期（Promise）**、**変更は `subscribe` で知らせる**（UI は保存の後に自分で取り直さず、通知で取り直す）、**新しい形式のデータは型で知らせる**（`NewerDataVersionError`）。
+
+`src/domain/question/QuestionRepository.ts`
+```ts
+export interface QuestionRepository {
+  /** 取り込んだすべての問題（科目 → 番号の順）。900問・約1.9MB なので一度読んだらメモリに持つ */
+  findAll(): Promise<Question[]>;
+  findById(id: QuestionId): Promise<Question | null>;
+  findByIds(ids: readonly QuestionId[]): Promise<Map<QuestionId, Question>>;
+  listTextbooks(): Promise<Textbook[]>;
+  /** 1冊分を1つのトランザクションで保存する。同じ ID の問題は置き換え、ほかの問題は残す */
+  saveTextbook(textbook: Textbook, questions: readonly Question[]): Promise<void>;
+  /** その科目の問題と冊の情報を消す（学習記録は別のストアなので残る） */
+  deleteTextbook(subject: SubjectCode): Promise<void>;
+  subscribe(listener: () => void): () => void;
+}
+```
+
+`src/domain/learning/LearningRecordRepository.ts`
+```ts
+export interface LearningRecordRepository {
+  addAnswer(answer: Answer): Promise<void>;
+  /** すべての回答（時刻の順）。数千件の想定なので全件で扱う */
+  findAnswers(): Promise<Answer[]>;
+  findAnswersOf(id: QuestionId): Promise<Answer[]>;
+  findBookmarks(): Promise<Bookmark[]>;                 // 第2段階
+  saveBookmark(bookmark: Bookmark): Promise<void>;      // 第2段階
+  /** バックアップの読み込み。回答とブックマークを1つのトランザクションで置き換える（途中で失敗したら元のまま） */
+  replaceAll(data: { answers: readonly Answer[]; bookmarks: readonly Bookmark[] }): Promise<void>;
+  subscribe(listener: () => void): () => void;
+}
+```
+
+`src/domain/quiz/QuizSessionRepository.ts`
+```ts
+export interface QuizSessionRepository {
+  findActive(kind: 'practice' | 'mock'): Promise<QuizSession | MockExam | null>;  // 途中のもの（最大1つずつ）
+  findById(id: string): Promise<QuizSession | MockExam | null>;
+  save(session: QuizSession | MockExam): Promise<void>;
+  /** 終わった演習を新しい順に keep 件だけ残す（模試は消さない） */
+  prune(keep: number): Promise<void>;
+  subscribe(listener: () => void): () => void;
+}
+```
+
+```ts
+/** 保存データがこのアプリより新しい形式（新しい版で保存した後、古い版が開いた）。読み書きをすべてこれで断る */
+export class NewerDataVersionError extends Error {}
+/** この端末・ブラウザで保存領域（IndexedDB）が使えない */
+export class StorageUnavailableError extends Error {}
+```
+
+実装:
+- `IndexedDb*Repository`（本番）: 1つの DB の別々のストア（3.2）。
+- `InMemory*Repository`（テスト・開発）: `Map` で持つ。
+- 別のタブ・ウィンドウの変更は `BroadcastChannel('g-kentei-study:changes')` で知らせ合い、`subscribe` に流す（パソコンで2つ開いたとき用。iPhone のホーム画面版は1つ）。
+
+### 3.2 IndexedDB の構成
+
+- DB 名: **`g-kentei-study:main`**（同じドメインの mochimono-check と混ざらないよう、必ず `g-kentei-study:` で始める。3.6）
+- DB の版: `DB_VERSION = 1`（= 保存形式の `schemaVersion`。3.4）
+
+| ストア | キー | インデックス | 中身 | 段階 |
+|---|---|---|---|---|
+| `questions` | `id`（`GK02-0003`） | `subject` | 問題（3.3） | 1 |
+| `textbooks` | `subject` | — | 取り込んだ冊の情報 | 1 |
+| `answers` | `id`（UUID） | `questionId`・`answeredAt` | 回答 | 1 |
+| `sessions` | `id`（UUID） | `kind`・`updatedAt` | 演習のセッション（第3段階で模試も） | 1 |
+| `bookmarks` | `questionId` | — | ブックマーク | 2（ストアは版1で作っておく） |
+
+- 教材の中身は `questions` だけにある。`answers`・`sessions`・`bookmarks` は問題 ID・記号・時刻・数値だけで、教材の文を持たない（バックアップをこの3つ（と設定）から作れば教材が混ざらない）。
+- 第2段階・第3段階で使うストアも版1で作っておく（空のストアは場所を取らず、段階ごとに DB の版を上げずに済む）。
+
+### 3.3 レコードの形（版1）
+
+例はすべて架空のもの。日時は UTC の ISO 8601 文字列、ID は `crypto.randomUUID()`（mochimono-check と同じ）。
+
+`questions`
+```json
+{
+  "id": "GK02-0003",
+  "subject": "GK02",
+  "number": 3,
+  "majorCategory": "架空の大分類A",
+  "minorCategory": "架空の小分類A-1",
+  "difficulty": "standard",
+  "stem": "架空のアルゴリズム「みかん法」の説明として、最も適切なものを1つ選べ。",
+  "choices": [
+    { "key": "a", "text": "架空の選択肢ア", "explanation": "架空の肢別解説ア" },
+    { "key": "b", "text": "架空の選択肢イ", "explanation": "架空の肢別解説イ" },
+    { "key": "c", "text": "架空の選択肢ウ", "explanation": "架空の肢別解説ウ" },
+    { "key": "d", "text": "架空の選択肢エ", "explanation": "架空の肢別解説エ" }
+  ],
+  "correctKey": "c",
+  "overallExplanation": "架空の総合解説。",
+  "syllabusNote": "架空のシラバス 2099年版",
+  "importedAt": "2026-12-16T12:00:00.000Z"
+}
+```
+- 肢別の解説の先頭の「ア：」と【正】【誤】の印は外して持つ（印は `correctKey` と同じ意味なので重ねて持たない。印の数と正答の一致は取り込みのときに確かめる。4.4）。
+
+`textbooks`
+```json
+{ "subject": "GK02", "questionCount": 150, "problemCount": 0, "importedAt": "2026-12-16T12:00:00.000Z", "fileName": "（選んだファイルの名前）" }
+```
+
+`answers`
+```json
+{ "id": "6f1c2a8e-…", "questionId": "GK02-0003", "chosenKey": "b", "isCorrect": false,
+  "answeredAt": "2026-12-16T12:03:10.000Z", "elapsedMs": 41250, "mode": "practice", "sessionId": "0b9e…" }
+```
+
+`sessions`（演習）
+```json
+{
+  "id": "0b9e…", "kind": "practice",
+  "criteria": { "subjects": ["GK02"], "difficulties": [], "status": "unanswered", "order": "shuffled", "limit": 10 },
+  "questionIds": ["GK02-0003", "GK02-0017", "…"],
+  "choiceOrders": ["cabd", "abcd", "…"],
+  "results": [{ "kind": "answered", "answerId": "6f1c…", "chosenKey": "b", "isCorrect": false }, null, "…"],
+  "position": 1,
+  "startedAt": "…", "updatedAt": "…", "finishedAt": null
+}
+```
+
+`bookmarks`（第2段階）
+```json
+{ "questionId": "GK02-0003", "bookmarked": true, "updatedAt": "…" }
+```
+
+- 読み込みは mochimono-check の `fieldReaders`（`requireString` など）で1件ずつ確かめる。壊れたレコードは読み飛ばして `console.warn`（中身は出さない）し、画面に「読み込めない記録がありました」を1回出す（mochimono-check の `takeSkippedDataReport` と同じ考え方）。問題が壊れていたら、その科目を取り込み直すよう案内する。
+
+### 3.4 版と移行
+
+- **DB の版 = 保存形式の `schemaVersion`**。形を変えるときは `DB_VERSION` を上げ、`src/infrastructure/serialization/migrations.ts` に移行を足す。
+  - ストア・インデックスの追加は `onupgradeneeded` の中で、元の版から1つずつ（`UPGRADES[1]`、`UPGRADES[2]`…）行う。
+  - レコードの形の変更は、ストアごとの移行関数（`RECORD_MIGRATIONS.answers[1]` など。「版 n のレコード → 版 n+1」）にし、`onupgradeneeded` のトランザクションの中でカーソルで書き換える（途中で失敗したら版も上がらず元のまま）。
+  - **バックアップファイルの読み込みも同じレコードの移行関数を使う**（mochimono-check の「保存とバックアップで migrations を共用する」と同じ）。
+- **アプリより新しい版の DB**（新しい版で保存した後、キャッシュに残った古い版が開いた）: `indexedDB.open` が `VersionError` になる。壊れたデータとは扱わず、`NewerDataVersionError` にして「新しいバージョンのデータです。再読み込みしてください」と［再読み込み］を出す（mochimono-check の 5.2 と同じ）。
+- **ほかのタブが新しい版で開いた**: 古い接続に `versionchange` が届くので、接続を閉じて同じ表示を出す（開いたままだと新しい版の更新が止まるため）。
+- **iPhone で裏から戻ったときに接続が切れる**ことがある（`InvalidStateError` など）。`idb.ts` は1回だけ開き直してからやり直す。
+- 問題（`questions`）は取り込み直せば作り直せるが、移行は学習記録と同じように書く（取り込み直しを求めないため）。
+
+### 3.5 localStorage（小さいもの）
+
+| キー | 中身 |
+|---|---|
+| `g-kentei-study:settings:v1` | `{ "schemaVersion": 1, "shuffleChoices": true, "fontSize": "standard", "examDate": "2027-03-01" \| null, "lastCriteria": { … } \| null, "updatedAt": "…" }` |
+| sessionStorage `g-kentei-study:stale-reload-at` | 新しい版で読み込み直した時刻（5.5。mochimono-check の `staleVersion.ts`） |
+
+- 読めない・壊れているときは既定値で動く（警告だけ）。書けないときは、その起動の間は選んだ値を使う（mochimono-check の効果音の設定と同じ）。
+- 形を変えるときは `schemaVersion` を上げ、移行を足す（キーの `v1` はそのまま）。
+
+### 3.6 同じドメインの mochimono-check との共有に注意
+
+mochimono-check と同じ `<user>.github.io` で公開するので、ブラウザの保存領域（localStorage・sessionStorage・IndexedDB・Cache Storage・Service Worker の登録の一覧）は**2つのアプリで共有される**。
+
+- 保存の名前（localStorage・sessionStorage のキー、IndexedDB の DB 名、BroadcastChannel の名前）は**必ず `g-kentei-study:` で始める**。名前は `src/infrastructure/storageKeys.ts` の1か所に集め、テストで全部が接頭辞で始まることを確かめる。
+- **全消去は使わない**: `localStorage.clear()`・`sessionStorage.clear()` は ESLint で禁止。`indexedDB.deleteDatabase` は自分の DB 名にだけ使う。`caches.delete` は使わない（古いキャッシュの片付けは Workbox に任せる）。Service Worker の登録の一覧（`getRegistrations()`）を触らない。
+- Workbox のキャッシュ名に `cacheId: 'g-kentei-study'` を付ける。Workbox の古いキャッシュの片付け（`cleanupOutdatedCaches`）は自分の範囲（scope `/g-kentei-study/`）のキャッシュだけを消すので、mochimono-check のキャッシュは消えない。
+- Service Worker の scope は `/g-kentei-study/`（mochimono-check は `/mochimono-check/`）なので、互いの画面を横取りしない。
+- iPhone のホーム画面に追加したアプリは、アプリごとに保存領域が分かれる（Safari 本体とも別）。Safari のタブで使うと、しばらく使わないとデータが消されることがあるので、ホーム画面に追加して使う（設定の画面に案内を出す）。
+
+### 3.7 （第2段階）バックアップの形式
+
+- 中身は学習記録と設定だけ。**問題の文・選択肢・解説・分類の名前は入れない**（問題は ID で参照する）。
+- ファイル名: `g-kentei-study-backup-YYYYMMDD-HHmm.json`
+
+```json
+{
+  "app": "g-kentei-study",
+  "schemaVersion": 1,
+  "exportedAt": "2026-12-16T12:00:00.000Z",
+  "answers": [ { "id": "…", "questionId": "GK02-0003", "chosenKey": "b", "isCorrect": false, "answeredAt": "…", "elapsedMs": 41250, "mode": "practice", "sessionId": "…" } ],
+  "bookmarks": [ { "questionId": "GK02-0003", "bookmarked": true, "updatedAt": "…" } ],
+  "settings": { "shuffleChoices": true, "fontSize": "standard", "examDate": "2027-03-01" }
+}
+```
+- 読み込みは全置き換え（確認ダイアログで「今の学習記録は消えます」）。1件でも不正なら何も変えない。古い版のファイルは 3.4 のレコードの移行で読む。途中のセッションは入れない（問題の順と位置だけなので、失っても困らない）。
+- 書き出し・読み込みのブラウザ部分は mochimono-check の `BackupFileGateway`（共有シート／ダウンロード、ファイル選択）をそのまま使う。
+- テストで「書き出した JSON に問題のレコードの項目（`stem`・`choices`・`overallExplanation` など）が無い」ことを確かめる。
+
+---
+
+## 4. 教材の取り込みの流れと、検証に失敗したときの扱い
+
+### 4.1 全体の流れ
+
+```
+[S6 取り込み] PDFを選ぶ（複数可）
+      │  input type=file accept="application/pdf" multiple
+      ▼
+ 1冊ずつ順に（メモリを使いすぎないよう並行にしない）
+   ├─ PdfJsReader.readPages(data)   … 端末の中で pdf.js がページの文字の断片を取り出す（4.2）
+   │        進み具合「2冊目 34 / 77ページ」
+   ├─ parseTextbook(pages)          … 問題の下書き（4.3）
+   └─ validateTextbook(parsed)      … 合格した問題と問題点（4.4）
+      ▼
+ 冊ごとの結果を表示「GK02 機械学習・数理統計　150問中150問」／問題点の一覧
+ 科目が分からない冊は、画面で科目を選ぶ
+      ▼
+ ［保存する］ … 冊ごとに1トランザクションで問題と冊の情報を保存（同じ ID は置き換え、学習記録には触らない）
+      ▼
+ [S1 ホーム]（科目の一覧に進み具合が出る）
+```
+
+- 取り込みの画面は開いたときに読み込む（pdf.js も「PDFを選ぶ」の後に読み込む）。
+- 解析の途中で画面を離れたら中止する（`AbortSignal`）。保存の前なら何も変わらない。
+- 教材はどこにも送らない。通信は pdf.js 本体と補助ファイル（日本語の文字の対応表 cmaps・標準フォント）を自分のサイト（GitHub Pages）から取るだけ。これらは大きいので Service Worker の先読み（precache）には入れず、**取り込みのときだけインターネット接続が要る**（取り込んだ後の演習はオフラインでできる。8.2 Q15）。オフラインで「PDFを選ぶ」を押したら「取り込みにはインターネット接続が必要です（教材は送信しません）」と出す。
+
+### 4.2 PDF の読み取り（`PdfJsReader`）
+
+```ts
+// application/import/PdfReader.ts
+export interface PdfReader {
+  /** 全ページの大きさと文字の断片。開けない（壊れた・パスワード付き）なら FileReadError */
+  readPages(pdf: ArrayBuffer, onProgress?: (page: number, pages: number) => void, signal?: AbortSignal): Promise<PageText[]>;
+}
+```
+
+- mochimono-check の `PdfJsReader` を直して使う（pdf.js の動的 import・worker の指定・補助ファイルの場所 `pdfAssetOptions`・文書を必ず破棄する `withDocument` はそのまま。ページの画像化は使わないので外す）。
+- `page.getTextContent()` の各断片の `transform` を、`page.getViewport({ scale: 1 })` の `transform` と掛け合わせて、**左上が原点・y が下向き・単位 pt** の座標にしてから渡す（ページの回転があっても解析側は気にしなくてよい）。`width`・`height` も同じ単位。
+- 空白だけの断片は捨てる。ページの幅・高さ（A4 横なら約 842 × 595 pt）も一緒に渡す。
+- 1ページ読むごとに `page.cleanup()`、最後に文書を破棄する。
+
+### 4.3 解析の手順（`parseTextbook`）
+
+要件の「抽出の手順」（実物6冊・900問で確かめた方法）をそのまま関数にする。数値はすべて `textbookFormat.ts` の名前付きの定数にし、実物での調整は手元の fixture テスト（4.7）で行う。
+
+1. **左右に分ける**: 断片の x（左端）が `ページ幅 × 0.46` より小さければ左（問題）、以上なら右（答え・解説）。**行にまとめるより先に分ける**（左右の文字が同じ行に混ざらないように）。
+2. **問題番号を見つける**: 左側で、4桁の数字だけの断片（`/^\d{4}$/`）で x < 90 のものを番号の候補にする。
+3. **次に来るはずの番号だけを採る**: 番号は冊の中で 0001 からの連番なので、ページをまたいで「次に来るはずの番号」と一致する候補だけを採る（問題文が「2026年…」「1950年代…」で始まると、年が番号に見えるため）。
+   - 取りこぼし1つで後ろの全部が失敗しないよう、次の番号が見つからないまま、それより大きく 150 以下の候補が左端に現れたら、そこから数え直し、飛んだ番号は欠番として報告する（年は 150 より大きいので数え直しの対象にならない）。
+4. **上下の問題を区切る**: 番号の y から `14pt` 上（`番号の y − 14`）を、その問題の上端の境目にする（分類と難易度の行が番号より少し上にあることがあるため）。次の問題の境目、またはページの下端（下部の著作権表示の帯を除く）までがその問題。**最初の番号の境目より上はページの見出し**として問題に入れない。右側も同じ境目で上下に分ける（右の枠は左の枠と同じ高さに並ぶ前提。8.2 Q2）。
+5. **見出しと著作権表示を除く**: ページの上端の見出し（境目より上）と、下端の帯（`FOOTER_BAND_PT`）の文字・著作権表示らしい行（`©`・`Copyright`・「無断」を含む行）は問題に混ぜない。科目コード（`GK0[1-6]`）は見出しから探す。
+6. **行にまとめる**: 区切った範囲の断片を、y の近さ（文字の高さの半分以内）で行にまとめ、行の中は x の順に並べる（mochimono-check の `textLayout.ts` の考え方。少し離れた断片の間は空白1つ。表のタブは使わない）。番号の断片そのものは除く。
+7. **左側を読む**:
+   - 分類の行: 先頭から `難易度：` を含む行までをつなげ（改行されることがある）、`大分類 > 小分類 ｜ 難易度：基礎|標準|応用` として読む（`>`・`｜` は全角・半角の両方を受け付ける）。
+   - 問題文: 分類の行の次から、`ア：` で始まる行の前まで。
+   - 選択肢: `ア：` `イ：` `ウ：` `エ：` で始まる行から次の記号の行の前まで（複数行）。**次に来るはずの記号だけ**を区切りとみなす（文中の「イ：」で切らない）。
+8. **右側を読む**: `正答：○`（ア〜エ）、`ア：【正】…` / `イ：【誤】…` の肢ごとの解説（複数行。同じく次の記号だけで区切る）、`総合解説：…`（複数行）、`対象：…`。
+9. **行をつなげて文にする**: 折り返しの行は空白なしでつなぐ。前の行の終わりと次の行の始まりがどちらも英数字なら空白を1つ入れる。行間が普段の 1.5 倍以上空いている・行頭が「・」「①〜⑳」「(1)」のときは改行を残す（長い解説を読みやすくするため。実物で調整する）。
+
+科目コードは、見出しの `GK0[1-6]` → ファイル名の `GK0[1-6]` の順に探し、無ければ `null`（画面で選ぶ。8.2 Q1）。問題 ID は `科目コード-番号4桁`。
+
+### 4.4 検証（`validateTextbook`）
+
+取り込みのたびに行い、結果を画面に出す。
+
+| 単位 | 確かめること | 種類（`kind`） |
+|---|---|---|
+| 冊 | 科目が決まっている | `subject-unknown` |
+| 冊 | 番号が 0001〜0150 で欠番が無い | `missing-number`（番号ごと） |
+| 冊 | 同じ番号が2回出ない | `duplicate-number` |
+| 冊 | 1冊 150問 | `count-mismatch` |
+| 冊 | 問題が1問以上ある（教材の PDF でないものを選んだ） | `no-questions` |
+| 問題 | 分類の行（大分類・小分類・難易度）が読める | `category-unreadable` |
+| 問題 | 問題文がある | `stem-missing` |
+| 問題 | 選択肢がア〜エの4つ | `choice-count` |
+| 問題 | 肢ごとの解説がア〜エの4つ | `explanation-count` |
+| 問題 | 総合解説がある | `overall-missing` |
+| 問題 | `正答：` がある | `answer-missing` |
+| 問題 | 【正】の付いた肢がちょうど1つ | `correct-mark-count` |
+| 問題 | 【正】の肢と `正答：` が同じ | `answer-mismatch` |
+| 参考 | 難易度の内訳が 基礎45・標準75・応用30 | `difficulty-distribution`（保存は止めない） |
+| 参考 | 大分類が5つで各30問 | `category-distribution`（保存は止めない） |
+| 参考 | 「対象：」の行がある | `syllabus-missing`（保存は止めない） |
+
+- 合格した問題だけを `Question.create` で問題にする。
+- 「150問中150問」の分母は 150（要件の形式）、分子は合格した問題の数。
+
+### 4.5 検証に失敗したときの扱い
+
+| 結果 | 画面 | 保存 |
+|---|---|---|
+| 全問合格（冊の問題点も無し） | 「✓ 150問中150問」 | ［保存する］ |
+| 一部の問題が不合格 | 「⚠ 150問中148問」と、不合格の番号と理由の一覧（例「0042: 肢ごとの解説が3つしか読めませんでした」） | ［合格した148問を保存する］（不合格の問題は保存しない。前に取り込んだ版があれば、その問題は前の版のまま残る） |
+| 科目が分からない | 「科目が分かりませんでした」と科目の選択欄 | 選ぶまで保存できない |
+| 問題が0件・開けない | 「教材の PDF として読めませんでした」／「PDF を開けませんでした（パスワード付きの PDF は読めません）」 | 保存できない |
+| 同じ科目の冊を2つ選んだ | 「同じ科目（GK02）が2冊あります」 | 後から選んだ方を外す（どちらを使うか選べる） |
+
+- 複数の冊をまとめて選んだときは、冊ごとに結果を出し、保存できる冊だけをまとめて保存する（［保存する（6冊・898問）］）。
+- 問題点の文言に教材の文は入れない（番号と理由だけ。スクリーンショットで相談しても教材が写らない）。
+- 不合格の問題があっても演習は始められる（その問題が出ないだけ）。科目の一覧に「148 / 150問」と出し、取り込み直しを促す。
+- 不合格を保存しない理由: 選択肢や解説が欠けた問題を出すと、誤った採点・読めない解説になり、学習に害がある。合格分を保存できる理由: 1問の読み取りの不具合で1冊全部が使えなくなるのを避ける（8.2 Q3）。
+
+### 4.6 再取り込み
+
+- 同じ科目の PDF を取り込み直すと、合格した問題を同じ ID で置き換える（`saveTextbook` は upsert で、消さない）。冊の情報（取り込んだ日時・問題の数）も新しくする。
+- **学習記録は問題 ID で結びついているので残る**。問題の文が変わっていても（教材の改訂など）、ID が同じなら同じ問題として記録を引き継ぐ（8.2 Q13）。
+- 冊を消す（設定の画面「この科目の問題を削除」）と、問題と冊の情報だけを消す。学習記録は残り、取り込み直せばまた結びつく。
+
+### 4.7 テスト（架空の教材だけで）
+
+- `src/testing/fictionalTextbook.ts`: 架空の問題（例「架空のアルゴリズム『みかん法』…」）を、実物と同じ配置の `PageText[]` にする補助。A4 横のページ、左右の枠、1ページに2問、上部の見出し（`GK02` 入り）・下部の著作権表示らしき行、分類の行の折り返し、複数行の選択肢・解説、番号より少し上にある分類の行を再現する。壊し方（選択肢を1つ消す・【正】を2つにする・番号を飛ばす・問題文を「2026年…」で始める など）を引数で選べる。
+- `TextbookParser.test.ts` / `TextbookValidator.test.ts`: 上の補助で、全問合格・各問題点の種類・年の誤認・数え直し・改行の規則・見出しと著作権表示の除外・左右の分け方を確かめる。
+- `PdfJsReader.fixture.test.ts`: `tests/fixtures/*.pdf`（実物。コミットしない）があるときだけ、6冊それぞれが「150問すべて合格・冊の問題点なし」になることを確かめる。期待値ファイルは作らない（検証そのものが期待値になる。実物の情報を含むファイルを増やさない）。**失敗の表示は番号と種類だけ**にし、教材の文を出さない（CI では常にスキップ）。
+- 本物の PDF の座標の変換（4.2）は、テストで小さな PDF を作れない（日本語のフォントを入れると大きくなる）ため、fixture テストと実機で確かめる。
+
+---
+
+## 5. 画面
+
+### 5.1 画面一覧
+
+| # | 画面 | URL（ハッシュ） | 主な内容 | 段階 |
+|---|---|---|---|---|
+| S1 | ホーム | `#/` | 一番上に「続きから」。その下に今日の復習（第2段階〜）、試験までの日数と今日の目標（第2段階）、科目の一覧（進み具合と正答率） | 1 |
+| S2 | 出題条件 | `#/quiz/new`（`?subject=GK02` などで選んだ状態で開く） | 科目・難易度・対象・順番・問題数を選び、「該当 n問」を見て始める | 1 |
+| S3 | 演習 | `#/quiz` | 1問ずつ。タップで即採点・解説。1つの画面の中で問題を切り替える（画面遷移を挟まない） | 1 |
+| S4 | 演習の結果 | `#/quiz/result/:id` | 正解数・問題ごとの ○×・もう一度 | 1 |
+| S5 | 問題の詳細 | `#/questions/:id` | 問題・正解・解説・自分の回答の履歴（読むだけ）。結果・間違いノートから開く | 1 |
+| S6 | 教材の取り込み | `#/import` | PDF を選ぶ → 解析 → 検証の結果 → 保存（4章） | 1 |
+| S7 | 設定 | `#/settings` | 選択肢のシャッフル、文字の大きさ、教材データ（取り込み済みの冊・取り込み・削除）、この端末の保存、版。第2段階で試験日・バックアップ | 1 |
+| S8 | 間違いノート・ブックマーク | `#/notebook` | 2つのタブ。科目ごとの数と一覧、そこから演習を始める | 2 |
+| S9 | 模試の準備 | `#/exam` | 145問100分／58問40分／29問20分を選ぶ。過去の結果 | 3 |
+| S10 | 模試 | `#/exam/run` | 残り時間・選ぶだけ（採点しない）・前後の移動・見直しの印・問題の一覧 | 3 |
+| S11 | 模試の結果 | `#/exam/result/:id` | 得点・科目ごと・全問の解説をまとめて | 3 |
+| S12 | 学習診断 | `#/stats` | 科目・大分類・難易度ごとの正答率と、次にやるべき分野 | 3 |
+| D1 | 確認ダイアログ | （各画面の上） | 教材の削除・バックアップの読み込み・演習のやめ方など | 1 |
+| D2 | 問題の一覧シート | （S10 の上） | 番号の格子（答えた／見直す／未回答） | 3 |
+| E | エラーの画面 | — | 想定外のエラー・新しいバージョンのデータ・保存領域が使えない（5.5） | 1 |
+
+- 毎日使う画面（S1〜S5）は最初に読み込み、S6・S7 と第3段階の画面はルートの `lazy` で開いたときに読み込む（mochimono-check と同じ。プリキャッシュに入るのでオフラインでも開ける。pdf.js だけは除く）。
+
+### 5.2 画面遷移
+
+```
+                       ┌───────────── 戻る ─────────────┐
+                       ▼                                 │
+ [S1 ホーム] ──「続きから」────────────────▶ [S3 演習] ──最後の問題の「結果を見る」──▶ [S4 結果]
+   │  │  │                                      ▲   │×（中断。保存済み）            │  │
+   │  │  └─科目のカード／「問題を解く」─▶ [S2 出題条件] ─「n問で始める」─┘   ▼             │  │
+   │  │                                                    [S1]            │  │
+   │  │                                  「間違えた問題をもう一度」「とばした問題を解く」─┘  │
+   │  │                                               問題の ○× をタップ ─▶ [S5 問題の詳細]
+   │  └─「⚙」─▶ [S7 設定] ─「教材を取り込む」─▶ [S6 取り込み] ─保存─▶ [S1]
+   │
+   └─（教材が無いとき）「教材を取り込む」─▶ [S6]
+
+ 第2段階: [S1] ─「今日の復習」「間違いノート」─▶ [S8] ─「解く」─▶ [S3]、一覧の問題 ─▶ [S5]
+ 第3段階: [S1] ─「模試」─▶ [S9] ─▶ [S10] ─「終了して採点」／時間切れ ─▶ [S11] ─問題 ─▶ [S5]
+          [S1] ─「学習診断」─▶ [S12] ─「この分野を解く」─▶ [S3]
+```
+
+- S3 は1つのルートで、問題の切り替え・採点・解説の表示は画面の中で行う（1問ごとに画面遷移を挟まない）。現在の問題はセッション（IndexedDB）にあり、URL には入れない（戻る・再読み込みでも同じ問題に戻る）。
+- S3 の「×」はいつでも押せて、そのままホームに戻る（確認ダイアログは出さない。答えた分も位置も保存済み）。
+- S2 で始めるときに途中のセッションがあれば、確認ダイアログ「前回の続き（12 / 30問目）は終わりにして、新しく始めますか？ 答えた記録は残ります」を出す。
+
+### 5.3 各画面の簡単なレイアウト
+
+#### S1 ホーム
+```
+┌──────────────────────────────────┐
+│ G検定 学習                    ⚙  │ ヘッダー
+├──────────────────────────────────┤
+│ ┌──────────────────────────────┐ │
+│ │ 続きから                       │ │ ← 一番上。カード全体がボタン
+│ │ 機械学習・未回答・シャッフル     │ │
+│ │ 12 / 30問目  ▓▓▓▓▓░░░░░░░░    │ │
+│ │                  [ 続きから ] │ │
+│ └──────────────────────────────┘ │
+│ （途中が無いときは「すぐに解く」:   │
+│   全科目・未回答から10問 [始める]） │
+│                                    │
+│ 今日の復習（第2段階〜）              │
+│ ┌──────────────────────────────┐ │
+│ │ 間違いノート 8問   [ 復習する ] │ │
+│ └──────────────────────────────┘ │
+│ 試験まで 23日・今日の目標 27問（済 5）│（第2段階）
+│                                    │
+│ 科目                                │
+│ ┌──────────────────────────────┐ │
+│ │ GK01 人工知能の基礎・歴史・動向  │ │
+│ │ 45 / 150問  ▓▓▓░░░░░  正答率 72% │ │
+│ └──────────────────────────────┘ │
+│ …（6科目。取り込んでいない科目は    │
+│   「未取り込み」と［取り込む］）     │
+├──────────────────────────────────┤
+│ [ 問題を解く ]                      │ 下部に固定
+└──────────────────────────────────┘
+```
+- 教材が1冊も無いときは、続きからの代わりに「まず教材の PDF を取り込みます。解析はこの端末の中だけで行います」と［教材を取り込む］。
+- 正答率は「回答済みの問題のうち、最新の回答が正解の割合」（8.2 Q12）。回答が無ければ「—」。
+- 科目のカードをタップすると、その科目を選んだ S2 を開く。
+
+#### S2 出題条件
+```
+┌──────────────────────────────────┐
+│ ‹ ホーム      問題を解く            │
+├──────────────────────────────────┤
+│ 科目   [全科目] [基礎・歴史] [機械学習]│ 複数選べるチップ（短い名前）
+│        [DL基礎] [DL応用] [社会実装] … │
+│ 難易度 [基礎] [標準] [応用]          │ 選ばなければすべて
+│ 対象   (●すべて) (○未回答だけ)       │ 第2段階で 間違いノート・ブックマーク
+│ 順番   (●順番どおり) (○シャッフル)   │
+│ 問題数 [10] [20] [30] [すべて]       │
+│                                    │
+│ 該当 128問（このうち 10問を出します） │ 条件を変えるたびに数え直す
+├──────────────────────────────────┤
+│ [ 10問で始める ]                     │ 0問なら押せない
+└──────────────────────────────────┘
+```
+- 前回選んだ条件を覚えておき、次に開いたときの初期値にする（設定の `lastCriteria`。3.5）。
+
+#### S3 演習（答える前）
+```
+┌──────────────────────────────────┐
+│ ×     12 / 30            ☆（第2段階）│ 進み具合は細い棒でも出す
+│ GK02・架空の大分類A・標準              │ 小さく
+├──────────────────────────────────┤
+│ 問題文（大きめの文字・広めの行間）      │
+│ ……………………………………………………          │
+│                                    │
+│ ┌──────────────────────────────┐ │
+│ │ ア  選択肢の文……（複数行可）     │ │ 行全体がボタン（高さ 56pt 以上）
+│ └──────────────────────────────┘ │
+│ ┌ イ ……………………… ┐                 │ 選択肢のあいだは 12pt 以上あける
+│ ┌ ウ ……………………… ┐                 │ （誤タップを防ぐ）
+│ ┌ エ ……………………… ┐                 │
+├──────────────────────────────────┤
+│ [ とばす ]                           │ 下部に固定（答える前）
+└──────────────────────────────────┘
+```
+
+#### S3 演習（答えた後。同じ画面のまま）
+```
+├──────────────────────────────────┤
+│ ┌ ア ✗ あなたの回答 ……… ┐  赤い枠＋✗＋文字 │
+│ ┌ イ ……………………… ┐                     │
+│ ┌ ウ ○ 正解 ………………… ┐  緑の枠＋○＋文字 │
+│ ┌ エ ……………………… ┐                     │
+│ ┌──────────────────────────────┐ │
+│ │ ✗ 不正解　　正解は ウ            │ │ 色だけでなく記号と文字でも
+│ └──────────────────────────────┘ │
+│ ア（あなたの回答）の解説 ……          │ ① 選んだ肢
+│ ウ（正解）の解説 ……                  │ ② 正解の肢（正解したら①だけ）
+│ 総合解説 ……                          │ ③ そのまま下に続けて読める
+│ イの解説 …… / エの解説 ……             │ ④ 残りの肢
+│ 対象：架空のシラバス 2099年版（小さく）  │
+├──────────────────────────────────┤
+│ [ 次へ ]                             │ 下部に固定。解説を読み終えなくても押せる
+└──────────────────────────────────┘
+```
+- タップした瞬間に採点し、選択肢は答えたあと押せなくする（答えは変えられない）。結果の行が見えるように少しだけ自動で送る（`prefers-reduced-motion` なら即座に）。読み上げでは結果の行にフォーカスを移し、「不正解。正解はウ」と読ませる。
+- 解説の順（①〜④）はドメインの `explanationsInReadingOrder` で決める（8.2 Q5）。
+- 選択肢をシャッフルしているとき（表示の順が教材と違うとき）は、答えた後に各肢へ「教材ではイ」を小さく添える（総合解説が教材の記号で肢を指していても追えるように。8.2 Q4）。
+- 最後の問題では［次へ］の代わりに［結果を見る］。
+- 所要時間は問題を表示してから選ぶまで。アプリが裏に回っていた時間は除く（`useElapsed`。`visibilitychange` で止める）。再開したときは、表示し直した時点から数える。
+
+#### S4 演習の結果
+```
+│ 30問中 24問 正解（80%）  とばした 2問   │
+│ ┌ ○ GK02-0003 架空の大分類A・標準 ┐    │ タップで S5
+│ ┌ × GK02-0017 …                 ┐    │
+│ …                                     │
+├──────────────────────────────────┤
+│ [ 間違えた問題をもう一度 ] [ ホームへ ]   │
+```
+- 一覧の行には問題 ID・分類・難易度だけを出す（問題文の頭は出さない。画面が詰まるため）。
+
+#### S6 教材の取り込み
+```
+│ ‹ 設定       教材の取り込み           │
+│ 教材の PDF を選んでください（複数可）。  │
+│ 解析はこの端末の中だけで行い、教材は     │
+│ どこにも送りません。                    │
+│ [ PDF を選ぶ ]                          │
+│ 解析中 2 / 6冊　34 / 77ページ ▓▓▓░░     │
+│ ┌ ✓ GK01 人工知能の基礎…  150問中150問 ┐ │
+│ ┌ ⚠ GK02 機械学習・数理統計 150問中148問 ┐ │
+│ │   0042 肢ごとの解説が3つしか読めません │ │
+│ │   0107 正答と【正】の肢が違います     │ │
+│ │   参考: 難易度の内訳 基礎44・標準76… │ │
+│ └────────────────────────────┘ │
+│ ┌ ？ 科目が分かりませんでした [科目を選ぶ ▼]┐ │
+├──────────────────────────────────┤
+│ [ 保存する（2冊・298問）]               │
+```
+
+#### S7 設定
+```
+│ 演習      選択肢をシャッフル        [on] │
+│ 表示      文字の大きさ  (標準)(大)(特大) │
+│ 試験日    2027/03/01  [変更]（第2段階）   │
+│ 教材データ                              │
+│   GK01 150問 12/16 取り込み   [削除]      │
+│   …   [ 教材を取り込む ]                 │
+│ バックアップ（第2段階）[書き出す][読み込む] │
+│ この端末の保存  消されにくい設定: 有効     │
+│   ホーム画面に追加して使ってください       │
+│ 版  abc1234                              │
+```
+
+#### S10 模試（第3段階）
+```
+│ 模試  残り 38:12            12 / 58     │ 残り5分で色を変える
+│ 問題文 ……                              │
+│ ア／イ／ウ／エ（選ぶだけ。正誤は出さない）  │
+│ [ 見直す ☐ ]                            │
+├──────────────────────────────────┤
+│ [‹ 前] [ 問題一覧 ] [次 ›]               │
+│ [ 終了して採点 ]（確認ダイアログ）         │
+```
+
+#### S12 学習診断（第3段階）
+```
+│ 次にやるべき分野                          │
+│  1. GK03・架空の大分類B  正答率 48%  [解く] │
+│  2. GK05・架空の大分類C  未回答 22問 [解く] │
+│ 科目ごと   GK01 72% ▓▓▓▓░ …               │
+│ 難易度ごと 基礎 85% / 標準 70% / 応用 51%  │
+│ 大分類ごと（科目を開くと出る）              │
+```
+
+### 5.4 UI 方針
+
+- **片手・親指**: 主要な操作（次へ・始める・保存する）は画面下部の固定バー（`BottomActionBar`。`safe-area-inset-bottom` を考慮）。タップ領域は 48×48pt 以上、選択肢は行全体がボタンで高さ 56pt 以上、選択肢の間は 12pt 以上あける。
+- **「次へ」はいつでも押せる**: 解説を読み終えなくても押せる。押したら次の問題の先頭（画面の一番上）を出す。
+- **正誤は色だけで示さない**: 「○ 正解」「✗ 不正解」の記号と文字、枠の太さ・形でも示す。
+- **読みやすさを優先**（選択肢と解説が長い。1問の解説は平均約650字）:
+  - 文字の大きさ: 標準 17px（iOS の本文と同じ）・大 19px・特大 21px（設定）。行間は本文 1.75、選択肢 1.6。段落の間をあける。1行が長くなりすぎないよう、横長の画面では幅を 40em までにする。
+  - 文字の色は背景に対して 4.5:1 以上（ライト・ダークの両方）。
+  - 解説の見出し（「ウ（正解）の解説」「総合解説」）は太字で区切る。
+- **ダークモード**: `prefers-color-scheme` で切り替える（mochimono-check の `tokens.css` の作りを使い、色はこのアプリ用に変える）。
+- **読み上げ**: 固定バーは「操作」の領域、採点の結果は `role="status"`。ボタンの名前は見えている文字を含める。
+- **UI の文言は日本語**。
+- 削除・バックアップの読み込み・新しい演習で途中を終わらせるときは確認ダイアログ。
+
+### 5.5 PWA・新しい版・エラーの画面（mochimono-check から引き継ぐ）
+
+- **PWA**: `vite-plugin-pwa`、`display: standalone`、`start_url`・`scope` は `/g-kentei-study/`、iOS 用の `apple-touch-icon` と meta。アイコンは試験団体のロゴなどを使わない自作のもの。
+- **オフライン**: アプリ本体（HTML・JS・CSS・アイコン）はプリキャッシュする。問題と記録は IndexedDB にあるので、取り込んだ後はオフラインでも演習できる（通しのテストで確かめる。7.1）。pdf.js と補助ファイルはプリキャッシュしない（4.1）。
+- **保存領域の永続化**: 起動時に `navigator.storage.persist()` を頼む（`persistentStorage.ts`）。結果は設定の画面に出す。
+- **新しい版への切り替え**: Service Worker は `autoUpdate`。開いたままの古い版が、消えた分割ファイルを読み込もうとして失敗したら（`vite:preloadError`）、一度だけ読み込み直す（`staleVersion.ts`。10秒以内に読み込み直していたら繰り返さない）。演習の途中でも、回答と位置は答えるたびに保存しているので失われない。DB の版が上がったときの扱いは 3.4。
+- **エラーの画面**: 最上位の `ErrorBoundary` と、ルートのエラー（`NotFoundPage`）に、たたんだ「詳しい内容」（エラーの文・画面・版・日時。`ErrorDetails`）を出す。どこにも送らない。エラーの文に教材の文が入らないようにする（解析の問題点は番号と種類だけ）。
+- **保存領域が使えない**（プライベートブラウズ・容量不足など）: 「この端末に保存できません」と原因の見当（ホーム画面に追加して使う・空き容量）を出す。
+- **モーダル**: `<dialog>` の `showModal()` を使う mochimono-check の `Modal`（中央のダイアログ・下からのシート）をそのまま使う。
+
+---
+
+## 6. mochimono-check から流用するファイルの一覧
+
+mochimono-check は変更しない。必要なファイルを写して使う。名前・キーの接頭辞（`mochimono-check:` → `g-kentei-study:`）・コメントの参照先（design.md の節番号）は直す前提で、それ以外を変えないものを「そのまま」とした。テスト（`*.test.ts`）は対象と一緒に写す。
+
+### 6.1 そのまま使う
+
+| ファイル | 用途 |
+|---|---|
+| `src/domain/shared/Clock.ts`・`IdGenerator.ts` | 現在時刻・ID の抽象 |
+| `src/domain/shared/LocalDate.ts`（＋テスト） | 試験日・今日の目標・復習の日付 |
+| `src/infrastructure/SystemClock.ts`・`UuidGenerator.ts` | |
+| `src/infrastructure/persistentStorage.ts`（＋テスト） | 保存領域の永続化 |
+| `src/application/SerialExecutor.ts`（＋テスト） | 変更操作を1つずつ |
+| `src/infrastructure/backup/BackupFileGateway.ts`（＋テスト） | （第2段階）共有シート・ダウンロード・ファイル選択 |
+| `src/infrastructure/serialization/fieldReaders.ts`・`errors.ts`・`versionedRoot.ts` | 未検証のデータの読み取り・壊れたデータ・新しい形式のエラー |
+| `src/ui/components/Modal.tsx`・`ConfirmDialog.tsx`・`BottomActionBar.tsx`・`ErrorDetails.tsx`・`StatusMessage.tsx` | モーダル・確認・固定バー・エラーの詳しい内容 |
+| `src/ui/hooks/useFitToVisualViewport.ts`・`usePrefersReducedMotion.ts` | シートがキーボードに隠れない・動きを減らす設定 |
+| `src/ui/format/errorDetails.ts`（＋テスト） | 「詳しい内容」の行 |
+| `src/ui/ServiceContext.tsx` | サービスの配布 |
+| `src/ui/hooks/msUntilNextLocalMidnight.ts`（＋テスト） | 0時で「今日」を切り替える |
+
+### 6.2 直して使う
+
+| ファイル | 直すところ |
+|---|---|
+| `vite.config.ts` | `BASE = '/g-kentei-study/'`、テーマの色。pdf.js の補助ファイルを `pdfjs/` に置くプラグイン（`pdfjsAssets`）・版の ID（`__APP_BUILD_ID__`）はそのまま。PWA の manifest（名前「G検定 学習」・短い名前「G検定」・説明）、`workbox.cacheId: 'g-kentei-study'`、`globPatterns` から mp3 を外す、`importScripts: ['push-sw.js']` を外す。`checkSupabaseEnv` を外す。Vitest の `include` に `scripts/**/*.test.ts` を足す（`TZ=Asia/Tokyo` はそのまま） |
+| `package.json` | 名前・依存（`@supabase/supabase-js` を外す。開発用に `fake-indexeddb` を足す）。`check:materials` のスクリプトを足す |
+| `tsconfig.json`・`tsconfig.app.json`・`tsconfig.node.json`・`tsconfig.e2e.json` | `include` から `contract` を外し、`scripts` を足す |
+| `eslint.config.js` | 無視するパスから `worker/` を外す。domain の禁止に `Math.random`・`indexedDB` を足す。全体に `localStorage.clear`・`sessionStorage.clear` の禁止（`no-restricted-properties`）を足す |
+| `playwright.config.ts` | 開発サーバーは1つ（`VITE_FAKE_PDF=1`）。共有モードの project を外す。オフラインの確認用に本番ビルド（`vite preview`）の project を足す（仕上げの PR） |
+| `e2e/support.ts` | 時刻の固定は残し、天気・祝日の偽物を外して外部への通信をすべて止める。架空の教材の取り込みの手順を足す |
+| `.github/workflows/ci.yml` | worker の手順を外し、最初に教材チェック（`npm run check:materials`）を足す |
+| `.github/workflows/deploy.yml` | worker・Supabase の変数の手順を外し、最初に教材チェックを足す |
+| `.gitignore` | `*.pdf`（大文字も）・`tests/fixtures/` を必ず入れる |
+| `index.html` | 題名・説明・テーマの色・アイコンのパス・ホーム画面の名前 |
+| `src/main.tsx` | 共有モード・偽物の共有モードを外す。IndexedDB を開く（新しい版・使えないときのエラーの画面）。`VITE_FAKE_PDF` の分岐 |
+| `src/App.tsx` | ルート（5.1）。共有モードのゲート・通知の移動を外す |
+| `src/composition.ts` | 組み立ての形（`createServices(options)` で実装を差し替えられる）は残し、中身をこのアプリのサービスにする |
+| `src/vite-env.d.ts` | 環境変数を `VITE_FAKE_PDF` だけにする |
+| `src/application/errors.ts` | `UserFacingError` だけ残す（`OfflineError`・`RemoteServiceError` は外す） |
+| `src/application/BackupService.ts`（＋テスト）・`ChecklistSerializer.ts` → `BackupSerializer.ts` | （第2段階）中身を学習記録に。ファイル名の接頭辞 |
+| `src/application/info/PdfReader.ts` → `application/import/PdfReader.ts` | `readPageTexts`・`renderPages` を `readPages`（断片と座標）に置き換える |
+| `src/application/info/importErrors.ts` → `application/import/importErrors.ts` | `FileReadError`（PDF だけ）を残し、AI の読み取りのエラーを外す |
+| `src/infrastructure/pdf/PdfJsReader.ts` | 4.2。画像化（`renderPages`・canvas）を外し、座標を左上原点に変換して断片を返す。進み具合と中止 |
+| `src/infrastructure/pdf/textLayout.ts`（＋テスト） → `src/domain/textbook/lineLayout.ts` | 解析をドメインに置くため移す。y を下向きに、行を文字列でなく「y 付きの行」で返す、タブは使わない |
+| `src/infrastructure/pdf/PdfJsReader.fixture.test.ts` | 期待値ファイルをやめ、「全冊 150問合格」を確かめる。失敗の表示に教材の文を出さない |
+| `src/infrastructure/serialization/migrations.ts`（＋テスト） | 移行の書き方（版 n → n+1 を1つずつ、新しい形式は別のエラー）を残し、中身を IndexedDB のレコードの移行にする（3.4） |
+| `src/infrastructure/repository/LocalStorageKeyStore.ts` | 設定の1キーの読み書きに使う（エラーの型の import 先） |
+| `src/ui/staleVersion.ts`（＋テスト） | キー `g-kentei-study:stale-reload-at` |
+| `src/ui/components/ErrorBoundary.tsx` | ログの接頭辞 |
+| `src/ui/pages/NotFoundPage.tsx` | 題名・戻り先の文言（「ホームへ」） |
+| `src/ui/components/PageHeader.tsx`・`src/ui/navigation.ts` | 共有モードの帯（`PageHeaderBannerContext`）を外す |
+| `src/ui/components/icons.tsx` | 使うアイコン（戻る・設定・閉じる・○・✗・☆）だけ残す |
+| `src/ui/format/errorMessage.ts`（＋テスト） | このアプリのエラーの型にする |
+| `src/ui/hooks/useNow.ts` | 12時の切り替え（アドバイスの対象日）を外し、0時と前面に戻ったときだけにする |
+| `src/ui/styles/tokens.css`・`base.css`・`components.css`・`index.css` | 色（このアプリの色）・文字の大きさの設定・読みやすさの値。部品はボタン・モーダル・固定バー・ヘッダー・エラーの画面の分だけ写す |
+| `src/testing/fakes.ts` | 固定の Clock・IdGenerator だけ残す |
+
+### 6.3 使わない
+
+| 対象 | 理由 |
+|---|---|
+| Supabase・ログイン・世帯の共有（`supabase/**`、`src/infrastructure/supabase/**`、`src/application/auth/**`・`household/**`、`src/ui/shared/**`、`src/domain/household/**`・`account/**`、`compositionShared.ts`、`SharedSessionController`・`CurrentMemberProvider`・`ConnectionStatus`・`BrowserConnectionStatus`・`BrowserLifecycle`・`LocalUploadState*`、`src/dev/fakeSharedRuntime.ts`、`src/testing/Fake*`（固定の時計などを除く）、`e2e/shared/**`、`docs/supabase-setup.md`） | 持ち込まない（要件）。同期は見送り（8.3） |
+| Cloudflare Workers・Gemini（`worker/**`、`contract/**`、`src/infrastructure/relay/**`、`src/application/advice/**`・`info/**`（PdfReader・importErrors を除く）、`src/domain/advice/**`・`info/**`、`compositionAdvice.ts`、`src/config/advice*`、`src/infrastructure/image/**`、`docs/worker-setup.md`・`design-advice.md`） | 持ち込まない（要件）。教材を外部に送らない |
+| 天気（`src/domain/weather/**`、`src/infrastructure/weather/**`、`WeatherSky`） | 持ち込まない |
+| 祝日（`japaneseHolidays.ts`、`src/infrastructure/holidays/**`） | 持ち込まない |
+| プッシュ通知（`compositionPush.ts`、`src/application/push/**`、`src/infrastructure/push/**`、`src/domain/notification/**`、`public/push-sw.js`、`docs/push-setup.md`） | 持ち込まない |
+| 電車パレード・季節の飾り（`TrainParade`、`src/config/vehicles.ts`・`seasonalImages.ts`、`public/vehicles/**`・`seasonal/**`、`assets/**`、`scripts/*.py`、`src/infrastructure/motion/**`、`ParadeMotionPreference`・`SkyPreference`、`docs/vehicles.md`・`seasonal.md`） | 持ち込まない |
+| スタンプ（`src/domain/stamps/**`、`src/application/stamps/**`、`Stamp*`） | 持ち込まない |
+| `.github/workflows/keepalive.yml`・`db-test.yml` | 持ち込まない |
+| 持ち物チェックの本体（`src/domain/checklist/**`、`ChecklistService`、`ChecklistMapper`・`ChecklistDto`・`JsonChecklistSerializer`、`LocalStorage*Repository`（`LocalStorageKeyStore` を除く）、持ち物・リストの画面と部品、`public/item-icons/**`、`src/ui/item-icons/**`） | アプリが違う。考え方（導出・イミュータブル・集約単位の保存）だけ引き継ぐ |
+| 効果音（`src/infrastructure/sound/**`、`SoundFeedback.ts`、`public/sounds/**`） | 要件に無い（欲しくなったら `WebAudioSoundPlayer` を流用できる） |
+| 文章で送る（`TextShareGateway`） | 教材の文を外に出す入口になるので使わない |
+| `normalizeForMatching`・長押し・元に戻す・子どもモードなどの部品 | 使う場面が無い |
+
+---
+
+## 7. 実装の順番
+
+プルリクエスト1つずつの大きさに分ける。各 PR で「動く・テストが通る・教材チェックが通る」状態にする。第1段階を最短で使い始められるよう、**実物の PDF が読めるか（いちばん不確かなところ）を早めに確かめ**、取り込み → 演習の順に作る。
+
+| # | PR | 内容 | 完了条件 |
+|---|---|---|---|
+| 1 | 雛形と教材ガード | Vite + React + TS（strict）、Vitest、ESLint（レイヤー・domain の禁止・全消去の禁止）、Playwright の雛形、`.gitignore`、`scripts/check-no-materials.mjs`＋テスト、`ci.yml`、`storageKeys.ts`＋テスト、空のホーム | `npm run dev`・`test`・`lint`・`build`・`check:materials` が通る。CI が緑 |
+| 2 | 公開経路と PWA | `deploy.yml`、PWA（manifest・アイコン・Service Worker）、`index.html`、`staleVersion`・`ErrorBoundary`・`ErrorDetails`・`NotFoundPage`・`persistentStorage`、`tokens.css`（ダークモード・文字の大きさ） | 公開 URL で空のホームが見え、iPhone でホーム画面に追加できる |
+| 3 | ドメイン: 問題と解析 | `SubjectCode`・`QuestionId`・`Difficulty`・`ChoiceKey`・`Question`・`Textbook`、`lineLayout`・`TextbookParser`・`TextbookValidator`、`src/testing/fictionalTextbook.ts` | 架空の教材で、全問合格・各問題点・年の誤認・数え直しのテストが通る（UI なし） |
+| 4 | PDF の読み取り | `PdfJsReader`（座標の変換・進み具合・中止）、vite の pdf.js の補助ファイル、`PdfReader`・`FileReadError`、`PdfJsReader.fixture.test.ts` | **手元で実物6冊を `tests/fixtures/` に置くと、全冊「150問中150問」になる**（CI ではスキップ） |
+| 5 | 問題の保存 | `idb.ts`・`database.ts`（版・新しい版のエラー・開き直し・`versionchange`）、`IndexedDbQuestionRepository`・`InMemoryQuestionRepository`、`TextbookImportService`、`changeChannel` | `fake-indexeddb` で保存・置き換え・削除・新しい版の拒否のテストが通る |
+| 6 | 取り込みの画面 | S6（複数の PDF・進み具合・冊ごとの結果・科目の選択・保存）、S7 の教材データの欄、`FakePdfReader`（`VITE_FAKE_PDF=1`）、通しのテスト（取り込み） | iPhone で実物6冊を取り込め、ホームに科目ごとの問題数が出る |
+| 7 | ドメイン: 回答と出題 | `Answer`・`LearningRecord`・`LearningRecords`・`ChoiceOrder`・`Random`・`QuizCriteria`・`QuestionSelector`・`QuizSession`、`IndexedDb*`（answers・sessions）＋InMemory、`QuizService`・`LearningService`（overview）、`SettingsStore`・`LocalSettingsStore` | サービス経由で「始める → 答える → 次へ → 閉じて再開」がテストで確かめられる |
+| 8 | 演習の画面 | S3（即採点・解説の順・固定の［とばす］［次へ］・所要時間・シャッフルの記号の併記）、S4、S5、ホームに仮の［全科目・未回答から10問］と「続きから」 | **iPhone で勉強を始められる**（解いて記録が残り、閉じても続きから再開できる） |
+| 9 | ホームと出題条件・設定 | S1（続きから・すぐに解く・科目の一覧）、S2（科目・難易度・未回答・順番／シャッフル・問題数・該当 n問）、S7（選択肢のシャッフル・文字の大きさ）、通しのテスト（演習・再開） | **第1段階の機能要件をすべて満たす** |
+| 10 | 間違いノートとブックマーク | `isInMistakeNotebook`・`Bookmark`、出題条件の対象に追加、S8、S3 の☆、ホームの「今日の復習」 | 間違えた問題が2回連続の正解で卒業する |
+| 11 | バックアップ | `BackupService`・`JsonBackupSerializer`（レコードの移行を共用）・`BackupFileGateway`、S7 | 書き出したファイルに教材が入っていない・読み込みで元に戻せる |
+| 12 | 試験日と今日の目標 | `StudyPlan`、設定の試験日、ホームの表示、0時の切り替え（`useNow`） | 第2段階の機能要件をすべて満たす |
+| 13 | 模試 | `MockExam`・`selectForMockExam`・`MockExamService`、S9〜S11、D2 | 29問20分を最後まで解いて結果と解説が見られる。閉じても時間が進む |
+| 14 | 学習診断 | `LearningStats`・`recommend`、S12、診断から演習を始める | 科目・大分類・難易度の正答率と提案が出る |
+| 15 | 間隔をあけた復習 | `ReviewPolicy`・`IntervalReviewPolicy`、出題条件の「復習の日が来た問題」、ホームの「今日の復習」を予定日で | 第3段階の機能要件をすべて満たす |
+| 16 | 仕上げ | オフラインの通しのテスト（本番ビルド）、アクセシビリティ（Lighthouse・axe）、実機での片手操作の確認 | 実機で片手で使える |
+
+- PR 1〜2 は mochimono-check から写す量が多いので、写したことが分かるコミットにする。
+- PR 4 で実物が読めないと分かったら、PR 3 の定数・規則を直してから進む（設計と違う形式だったら、先に本書と要件を直す）。
+
+### 7.1 通しのテスト（Playwright）
+
+- 実行: `npm run e2e`。開発サーバーを `VITE_FAKE_PDF=1` で立ち上げ、PDF の読み取りを `FakePdfReader`（どのファイルを選んでも架空の教材の断片を返す）に差し替える。選ぶファイルはテストの中でその場で作る（中身は空でよい。リポジトリには置かない）。
+- 画面は iPhone の大きさ・日本時間・Chromium（mochimono-check と同じ）。時刻は固定する。外部への通信はすべて止める。
+- 確かめる流れ:
+  - 取り込み: 架空の教材（全問合格の冊と、問題のある冊）を選ぶ → 結果が出る → 保存 → ホームに問題数。
+  - 演習: 始める → 正解をタップ → ○と解説 → 次へ → 不正解 → ✗と正解の肢 → ×で閉じる → ホームの「続きから」→ 同じ問題 → 再読み込みしても同じ問題。
+  - オフライン（PR 16）: 本番ビルドで取り込んだ後、通信を切って再読み込みし、演習できる。
+- 失敗したら `test-results/`（スクリーンショット）を CI に残す。中身は架空の問題だけ。
+
+### 7.2 CI の教材チェック（`scripts/check-no-materials.mjs`）
+
+`npm run check:materials`。CI（`ci.yml`・`deploy.yml`）の最初の手順で動かし、1つでも見つかれば失敗させる。手元でもコミットの前に動かす。
+
+| 調べること | 対象 | 失敗の条件 |
+|---|---|---|
+| PDF | `git ls-files` の全部 | 拡張子が `.pdf`（大文字・小文字を問わない） |
+| 実物の置き場所 | 同上 | `tests/fixtures/` の下にファイルがある |
+| 教材名 | データファイル（`.json` `.jsonl` `.ndjson` `.csv` `.tsv` `.txt` `.yaml` `.yml` `.xml` `.html`）と、ソース（`src/`・`e2e/`・`scripts/`・`public/`） | 教材名を含む（教材名はスクリプトの中で文字コードの並びとして持ち、スクリプト自身が引っかからないようにする。`CLAUDE.md`・`docs/requirements.md` は対象外） |
+| 教材の解説の印 | データファイル | `【正】`・`【誤】`・`総合解説：`・`正答：` を含む（抽出した JSON・テキストを捕まえる。ソースのテストの架空の問題は `.ts` なので対象外） |
+| 大きなデータファイル | データファイル | 200KB を超える（抽出した JSON は約1.9MB。`package-lock.json` は対象外） |
+
+- 失敗したときは、ファイルの名前と理由だけを出す（中身は出さない）。
+- 判定は純粋な関数（`findViolations(files)`）にして、架空の内容でテストする（`scripts/check-no-materials.test.ts`）。
+- このチェックは最後の網。まず `.gitignore` とコミット前の確認で入れないことが前提（CLAUDE.md）。
+
+---
+
+## 8. 設計上の判断と、迷った点・確認したい点
+
+### 8.1 設計上の判断
+
+| 判断 | 理由 | 代替案 |
+|---|---|---|
+| 教材は利用者が端末で取り込み、アプリは教材を1文字も持たずに公開する | 公開リポジトリ・公開サイトに教材を載せない（規約） | ビルド時に教材を同梱（不可） |
+| 解析（`TextbookParser`・検証）はドメインの純粋な関数。pdf.js はインフラの `PdfJsReader` だけ | 架空の断片でテストでき、実物が無くても規則を確かめられる | 解析を `PdfJsReader` の中に書く（pdf.js が無いとテストできない） |
+| `PdfJsReader` は座標を左上原点・y 下向きにしてから渡す | ページの回転に解析が左右されない。上から下へ読む規則がそのまま書ける | pdf.js の座標（左下原点）のまま渡す |
+| 番号は「次に来るはずの番号」だけ採る＋大きい番号で数え直す | 年の誤認を防ぎつつ、1問の取りこぼしで後ろが全部失敗しないように | 次の番号だけ（取りこぼすと後ろが全部欠番になる） |
+| 不合格の問題は保存せず、合格分は保存できる | 欠けた問題で誤った採点をしない。1問の不具合で1冊が使えなくならない | 全問合格の冊だけ保存（8.2 Q3） |
+| 再取り込みは同じ ID の問題の置き換え（消さない）。学習記録は ID で引き継ぐ | 再取り込みしても記録が残る（要件）。不合格の問題は前の版が残る | 冊ごと消してから入れ直す |
+| 記録は回答（`Answer`）を追記するだけ。正答率・間違いノート・復習の予定は導出 | ルールを変えても移行が要らない。バックアップ・将来の同期が回答の和集合で済む | 習得状態・卒業の印を保存する |
+| 回答に答えたときの正誤（`isCorrect`）も残す | 後で問題を取り込み直して正答が変わっても、そのときの結果を残す | 毎回問題と照らして計算する |
+| 選んだ肢は教材の記号で記録し、表示の順と記号は `ChoiceOrder` | シャッフルの設定に記録の意味が左右されない | 表示の記号で記録する |
+| 表示の順はセッションを始めたときに決めて保存する | 再開しても同じ並びで出る | 開くたびに並べ替える |
+| 演習の途中のセッションは1つだけ | 「続きから」が1つに決まる。答えは回答として記録済みなので、終わらせても失われない | 複数のセッションを並べて持つ |
+| 回答前の操作は［とばす］（記録しない） | 「次へ」を常に下に置きつつ、分からない問題で止まらない | 回答するまで次へ進めない |
+| `answer` は回答を先に保存し、次にセッションを保存する | 間で閉じても回答は失われない（同じ問題がもう一度出るだけ） | 2つのストアを1トランザクションで（リポジトリをまたぐ仕組みが要る） |
+| 所要時間は裏にいた時間を除き、10分で切る | 放置した時間で平均が壊れない | そのままの経過時間 |
+| IndexedDB は1つの DB（`g-kentei-study:main`）に5つのストア。後の段階のストアも版1で作る | 段階ごとに DB の版を上げずに済む。空のストアは場所を取らない | 段階ごとに版を上げてストアを足す |
+| DB の版＝保存形式の `schemaVersion`。レコードの移行関数をバックアップと共用 | mochimono-check の「保存とバックアップで同じ移行」を守る | DB の版とレコードの版を別に持つ |
+| IndexedDB は自前の薄いラッパー（`idb.ts`） | 依存を増やさない。使う操作は少ない | `idb` ライブラリ |
+| 問題は全件をメモリに持つ | 900問・約1.9MB で十分小さい。出題・集計が簡単で速い | 毎回 IndexedDB に問い合わせる |
+| pdf.js と補助ファイルはプリキャッシュしない | 大きい（数 MB）。取り込みは最初の数回だけ | プリキャッシュしてオフラインでも取り込めるようにする（8.2 Q15） |
+| 保存の名前は `storageKeys.ts` に集め、全消去を ESLint で禁止 | 同じドメインの mochimono-check のデータを壊さない | 各ファイルに名前を書く |
+| 科目名は `src/config/subjects.ts`、分類の名前はアプリに持たず取り込んだ問題から出す | 科目名は要件の一覧（教材の問題・解説ではない）。分類の名前は教材の中身なのでリポジトリに入れない | 分類の一覧もコードに持つ |
+| バックアップは学習記録と設定だけ。問題は ID で参照 | 教材を書き出さない（要件）。ファイルが小さい | 問題も含める（不可） |
+| 乱数は `Random` で注入 | 出題・シャッフルのテストが決まった結果になる | `Math.random` を直接呼ぶ |
+| 選択肢のシャッフルは既定でオン（設定で切り替え） | 位置で答えを覚えるのを防ぐ。教材の記号は答えた後に併記する | 既定でオフ |
+| 状態管理ライブラリは使わない。Context + フック + リポジトリの購読 | mochimono-check と同じ。規模が小さい | Zustand など |
+| HashRouter | GitHub Pages のサブパスで 404 にならない | 404.html で振り向ける |
+| CI で教材チェック | 人の注意だけに頼らず、PDF・抽出データの混入を機械的に止める | `.gitignore` だけ |
+| 解析の問題点・エラー・ログに教材の文を入れない | エラーの画面のスクリーンショットやプルリクエストの説明から漏れない | 問題点に問題文の頭を出す（分かりやすいが漏れる） |
+
+### 8.2 迷った点・確認したい点
+
+仮の案で設計を進めている。回答に合わせて本書を直す。
+
+#### 未回答
+- **Q1. 科目コードの見分け方と科目名**: 要件に、各冊の科目コード（GK01〜GK06）を PDF のどこから知るかが書かれていない。**案: ページ上部の見出しに `GK0x` があればそれ、無ければファイル名、どちらにも無ければ取り込みの画面で選ぶ。** 見出しやファイル名に科目コードは入っているか。あわせて、科目名は要件の一覧どおり `src/config/subjects.ts` に持ってよいか（見出しから取る手もある）。
+- **Q2. 右側（答え・解説）の区切り方**: 要件の手順は左側の番号で上下を区切るところまで。**案: 右側も左側の番号の y（の14pt上）で同じように区切る**（右の枠が左の枠と同じ高さに並ぶ前提）。検証済みの方法と同じか。違えば、`正答：` の行で区切る方法に変える。
+- **Q3. 検証に失敗した問題があるときの保存**: **案: 合格した問題だけを保存できる**（不合格は保存せず、前に取り込んだ版があればそれを残す。画面に番号と理由）。全問合格の冊しか保存させない方がよければ変える。
+- **Q4. シャッフルしたときの記号のずれ**: 記号を並べ替え後に振り直すと、総合解説が「イが正しい」のように教材の記号で書いていた場合に、画面の記号と合わなくなる。**案: 答えた後に、各肢へ「教材ではイ」を小さく添える。シャッフルは既定でオン。** 総合解説は記号で肢を指しているか。
+- **Q5. 解説の並び**: 要件は「選んだ肢と正解の肢の解説を先に、残りの肢と総合解説は続けて読める」。**案: 正誤 → 選んだ肢 → 正解の肢 → 総合解説 → 残りの肢**（総合解説を残りの肢より先に）。逆がよければ変える。
+- **Q6. 答える前の「次へ」**: **案: 答える前の下のボタンは［とばす］（記録しない）。とばした問題は結果の画面から解き直せる。** 答えるまで進めない方がよいか。
+- **Q7. 間違いノートの卒業**: 「2回連続で正解したら卒業」を、第2段階では同じ日の2回でも卒業とする案。第3段階の間隔をあけた復習を入れたら、卒業にも日をあけた正解を求めるか。
+- **Q8. 間隔をあけた復習の対象**: **案: 一度でも間違えた問題だけ**（1・3・7・14・30日。予定日より前の正解では進めない）。初めて正解した問題（当てずっぽうの正解も含む）も復習に入れると、毎日の復習の数がかなり増える。どちらがよいか。
+- **Q9. 模試の時計**: **案: 閉じても止めない**（本番と同じ。開き直したときに時間切れなら締め切りで採点）。途中で止められる方がよいか。
+- **Q10. 模試の選び方**: 6科目から均等（余りは乱数の科目に1問）。**科目の中はランダム**とし、難易度の割合（基礎・標準・応用＝3:5:2）はそろえない案。そろえる・未回答の問題を優先する、などの希望はあるか。
+- **Q11. 今日の目標の「残り問題数」**: **案: 未回答の問題数**（取り込んだ問題 − 一度でも答えた問題）。今日の0時の時点で数え、今日はじめて答えた数を「済」として出す。間違いノートの復習は別に出す。
+- **Q12. 正答率の数え方**: **案: 科目の一覧と診断は「各問題の最新の回答」で数える**（今の実力に近い）。すべての回答の正答率は診断で参考に出す。
+- **Q13. 教材が改訂されたとき**: 再取り込みで問題の文・正答が変わっても、**ID が同じなら同じ問題として記録を引き継ぐ**案。改訂で正答が変わった問題の過去の回答は、答えたときの正誤のまま残る。
+- **Q14. テストとサンプル**: 開発・通しのテスト用の架空の問題（`src/dev/`）は**本番には出さない**案。教材を取り込む前に、架空のサンプルで操作を試せる入口も欲しいか。
+- **Q15. 取り込みにインターネット接続が要る**: pdf.js（と日本語の文字の対応表）はプリキャッシュしないので、取り込むときだけ接続が要る（教材は送らない）。それでよいか。
+
+#### 要件の読み方で決めたこと（違えば教えてほしい）
+- 「続きから」は、途中のセッションが無いときは「すぐに解く（全科目・未回答から10問）」に置き換える（すきま時間に1問から始められるように）。
+- 問題数の選択肢は 10・20・30・すべて。途中でやめても続きから再開できるので、少なめの既定（10問）にする。
+- 1回の回答の「選んだ肢」は教材の記号（ア〜エ）で記録する（表示の記号ではない）。
+- 模試の「解説は終了後にまとめて出す」は、模試の結果の画面で全問の正誤と解説を順に読めるようにする（解説の並びは演習と同じ）。
+- 模試の未回答は不正解として数え、学習記録には入れない（答えていないため）。
+- 模試で答えた問題は、演習と同じく学習記録に入れる（正答率・間違いノートに反映）。
+- 試験日は設定で入れる（G検定の日程はアプリに持たない）。
+
+### 8.3 見送りの差し替え口
+
+| 見送り | 今の設計で用意しておくこと | 注意 |
+|---|---|---|
+| 端末間の同期 | リポジトリはインターフェースで、非同期・購読付き（実装を差し替えられる）。回答は UUID 付きの追記だけ（和集合で合わせられる）。ブックマークは消さずに `bookmarked: false` と `updatedAt`（後勝ちで合わせられる）。設定も `updatedAt` を持つ | 同期先に送るのは学習記録だけ（問題は各端末で取り込む）。同期の仕組みはサーバーが要るので、その時点で設計する |
+| AI による追加解説 | 解説の表示は `ExplanationList` の1か所。追加の解説は「問題 ID → 文」の `ExplanationSupplement` インターフェース（application）で受け取れるようにする | **教材の中身を外部のサービスに送れない**ため、クラウドの AI には問題文・解説を渡せない。端末の中で動く仕組みに限られる。作る前に相談する |
+| 音声読み上げ | 読み上げる文の組み立て（問題文 → 選択肢 → 解説）はドメインかアプリケーション層で、読み上げは `SpeechGateway`（application のインターフェース、実装は Web Speech API） | 端末の中の音声（`SpeechSynthesisVoice.localService` が true）だけを使う（ネットワークの音声は文を外部に送るため） |
