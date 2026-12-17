@@ -2032,3 +2032,110 @@ a.result-row:active {
   color: var(--color-text-muted);
   font-size: 0.9rem;
 }
+
+/* ---- 学習カレンダー（design.md 5.3 S1・S13。PR 19） ---- */
+.calendar-summary {
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+}
+
+.calendar-summary__streak {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.calendar-summary__detail,
+.calendar__note {
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.calendar {
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+
+/* 13週 ＋ 曜日の列を iPhone の幅に収める（1マスは列の幅いっぱいの正方形） */
+.calendar__table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 3px;
+}
+
+.calendar__corner,
+.calendar__weekday {
+  width: 1.5em;
+}
+
+.calendar__weekday,
+.calendar__month {
+  padding: 0;
+  color: var(--color-text-muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.calendar__weekday {
+  text-align: left;
+}
+
+.calendar__month {
+  overflow: visible;
+  text-align: left;
+}
+
+.calendar__day {
+  padding: 0;
+}
+
+.calendar__cell {
+  display: block;
+  aspect-ratio: 1;
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  background: var(--color-surface);
+}
+
+/* 段階が上がるほど濃く（数は読み上げの文でも示す） */
+.calendar__cell[data-level='1'] {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--color-accent) 30%, var(--color-surface));
+}
+
+.calendar__cell[data-level='2'] {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--color-accent) 55%, var(--color-surface));
+}
+
+.calendar__cell[data-level='3'] {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--color-accent) 78%, var(--color-surface));
+}
+
+.calendar__cell[data-level='4'] {
+  border-color: transparent;
+  background: var(--color-accent);
+}
+
+.calendar__cell--today {
+  outline: 2px solid var(--color-text);
+  outline-offset: 1px;
+}
+
+.calendar__legend {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+}
+
+.calendar__legend .calendar__cell {
+  width: 14px;
+}

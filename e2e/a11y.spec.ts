@@ -72,6 +72,17 @@ test('ホーム（今日のメニュー・バックアップの知らせ。PR 18
   await expectAccessible(page, 'ホーム（今日のメニュー・バックアップの知らせ）');
 });
 
+test('学習カレンダー（PR 19）', async ({ page }) => {
+  await importFictionalBooks(page, [fakePdf('first.pdf', 'fake:GK01')]);
+  await page.getByRole('button', { name: '始める' }).click();
+  await correctChoice(page).click();
+  await expect(page.getByRole('status')).toHaveText(/正解/);
+  await page.getByRole('button', { name: '演習を中断してホームへ' }).click();
+  await page.getByRole('link', { name: /^学習カレンダー/ }).click();
+  await expect(page.getByRole('heading', { name: '1日連続・今日 1問' })).toBeVisible();
+  await expectAccessible(page, '学習カレンダー');
+});
+
 test('演習・結果・問題の詳細', async ({ page }) => {
   await importFictionalBooks(page, [fakePdf('first.pdf', 'fake:GK01')]);
   await page.getByRole('button', { name: '始める' }).click();

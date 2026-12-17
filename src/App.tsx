@@ -42,6 +42,8 @@ const mockExamPage = () => import('./ui/pages/MockExamPage');
 const mockExamResultPage = () => import('./ui/pages/MockExamResultPage');
 // 学習診断（第3段階）も開いたときに読み込む
 const statsPage = () => import('./ui/pages/StatsPage');
+// 学習カレンダー（PR 19）も開いたときに読み込む
+const calendarPage = () => import('./ui/pages/CalendarPage');
 
 // GitHub Pages のサブパスで 404 にならないよう HashRouter（#/quiz など。画面の一覧は design.md 5.1）
 const router = createHashRouter([
@@ -64,6 +66,7 @@ const router = createHashRouter([
       { path: '/exam/run', lazy: async () => ({ Component: (await mockExamPage()).MockExamPage }) },
       { path: '/exam/result/:id', lazy: async () => ({ Component: (await mockExamResultPage()).MockExamResultPage }) },
       { path: '/stats', lazy: async () => ({ Component: (await statsPage()).StatsPage }) },
+      { path: '/calendar', lazy: async () => ({ Component: (await calendarPage()).CalendarPage }) },
       { path: '*', element: <NotFoundPage /> },
     ],
   },
