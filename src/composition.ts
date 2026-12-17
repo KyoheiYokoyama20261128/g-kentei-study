@@ -1,3 +1,4 @@
+import { BackupService } from './application/backup/BackupService';
 import type { PdfReader } from './application/import/PdfReader';
 import { TextbookImportService } from './application/import/TextbookImportService';
 import { LearningService } from './application/learning/LearningService';
@@ -11,6 +12,8 @@ import type { QuizSessionRepository } from './domain/quiz/QuizSessionRepository'
 import type { Clock } from './domain/shared/Clock';
 import type { IdGenerator } from './domain/shared/IdGenerator';
 import type { Random } from './domain/shared/Random';
+import { BrowserBackupFileGateway, type BackupFileGateway } from './infrastructure/backup/BackupFileGateway';
+import { JsonBackupSerializer } from './infrastructure/backup/JsonBackupSerializer';
 import { BroadcastChangeChannel, browserBroadcastChannel, type BroadcastChannelLike } from './infrastructure/indexeddb/changeChannel';
 import { openAppDatabase } from './infrastructure/indexeddb/database';
 import type { Database } from './infrastructure/indexeddb/idb';
@@ -30,6 +33,10 @@ export interface Services {
   /** 読み込めなかった（壊れた）レコードの報告（ホームに1回出す。design.md 3.3） */
   skippedRecords: SkippedRecordsService;
   settings: SettingsStore;
+  /** 学習記録と設定のバックアップ（書き出し・読み込み。design.md 3.7） */
+  backup: BackupService;
+  /** バックアップファイルの保存（共有シート・ダウンロード）と選択（ブラウザの部分） */
+  backupFiles: BackupFileGateway;
   /** UI が日時の表示に使う現在時刻（テスト・開発で固定できるように） */
   clock: Clock;
   /** ほかのタブが新しい版で保存データを開いたか（開いたら、この画面は読み書きをやめて再読み込みを促す。design.md 3.4） */
@@ -59,6 +66,8 @@ export interface CreateServicesOptions {
   broadcastChannel?: (name: string) => BroadcastChannelLike;
   /** 既定は LocalSettingsStore（localStorage `g-kentei-study:settings:v1`） */
   settings?: SettingsStore;
+  /** 既定は BrowserBackupFileGateway（共有シート・ダウンロード・ファイルの選択） */
+  backupFiles?: BackupFileGateway;
   clock?: Clock;
   ids?: IdGenerator;
   random?: Random;
@@ -80,7 +89,7 @@ export function createServices(options: CreateServicesOptions = {}): Services {
   const learningRecords = options.learningRecords ?? new IndexedDbLearningRecordRepository(storage().db, { channel: storage().channel });
   const sessions = options.sessions ?? new IndexedDbQuizSessionRepository(storage().db, { channel: storage().channel });
   const settings = options.settings ?? new LocalSettingsStore(browserLocalStorage(), clock, { events: typeof window === 'undefined' ? undefined : window });
-  // 変更操作（取り込み・回答・復元）はサービスをまたいで1つずつ実行する（design.md 2.8）
+  // 変更操作（取り込み・回答・ブックマーク・バックアップの読み込み）はサービスをまたいで1つずつ実行する（design.md 2.8）
   const serial = new SerialExecutor();
   const reader = options.pdfReader ?? new PdfJsReader(PDFJS_ASSETS_BASE);
   const ids = options.ids ?? new UuidGenerator();
@@ -91,6 +100,8 @@ export function createServices(options: CreateServicesOptions = {}): Services {
     learning: new LearningService(questions, learningRecords, clock, serial),
     skippedRecords: new SkippedRecordsService(questions, learningRecords, sessions),
     settings,
+    backup: new BackupService(learningRecords, settings, clock, new JsonBackupSerializer(), serial),
+    backupFiles: options.backupFiles ?? new BrowserBackupFileGateway(),
     clock,
     dataVersion,
     persistentStorage: options.persistentStorage ?? Promise.resolve(false),

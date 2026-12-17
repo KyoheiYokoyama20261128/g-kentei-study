@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router';
+import type { BackupSummary } from '../../application/backup/BackupService';
 import type { FontSize } from '../../application/settings/SettingsStore';
 import { SUBJECT_NAMES } from '../../config/subjects';
 import type { Textbook } from '../../domain/question/Textbook';
@@ -7,6 +8,8 @@ import { ChoiceChips, type ChipOption } from '../components/Chips';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LoadError } from '../components/LoadError';
 import { PageHeader } from '../components/PageHeader';
+import { exportedNotice, restoreConfirmMessage, restoredNotice } from '../format/backup';
+import { errorMessage } from '../format/errorMessage';
 import { importedAtText, textbookCountText } from '../format/textbookSummary';
 import { useTextbooks } from '../hooks/useTextbooks';
 import { FORWARD } from '../navigation';
@@ -20,7 +23,7 @@ const FONT_SIZE_OPTIONS: readonly ChipOption<FontSize>[] = [
 
 /**
  * S7 設定（design.md 5.3）。演習（選択肢のシャッフル）・表示（文字の大きさ）・教材データ（取り込み済みの冊・取り込み・削除）・
- * この端末の保存・版。試験日・バックアップは第2段階で足す
+ * バックアップ（学習記録と設定の書き出し・読み込み）・この端末の保存・版。試験日は第2段階の PR 12 で足す
  */
 export function SettingsPage() {
   return (
@@ -29,6 +32,7 @@ export function SettingsPage() {
       <main className="page__content">
         <PreferenceSection />
         <TextbookSection />
+        <BackupSection />
         <StorageSection />
         <section className="section" aria-labelledby="settings-version-title">
           <h2 id="settings-version-title" className="section__title">
@@ -141,6 +145,89 @@ function TextbookSection() {
           setDeleting(null);
         }}
         onCancel={() => setDeleting(null)}
+      />
+    </section>
+  );
+}
+
+type Notice = { kind: 'ok' | 'error'; text: string } | null;
+
+/**
+ * バックアップ: 学習記録（回答・ブックマーク）と設定を1つのファイルに書き出す・読み込む（design.md 3.7）。
+ * 教材の問題は入れない。読み込みは中身を確かめてから確認ダイアログを出し、全部を置き換える（mochimono-check の設定の画面と同じ流れ）
+ */
+function BackupSection() {
+  const { backup, backupFiles } = useServices();
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice>(null);
+  /** 選んだファイル（中身を確かめた後。確認ダイアログに出す） */
+  const [pending, setPending] = useState<{ name: string; text: string; summary: BackupSummary } | null>(null);
+
+  const exportBackup = async () => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const { fileName, json, summary } = await backup.exportAll();
+      const text = exportedNotice(await backupFiles.save(fileName, json), fileName, summary);
+      if (text !== null) setNotice({ kind: 'ok', text });
+    } catch (e) {
+      setNotice({ kind: 'error', text: errorMessage(e) });
+    }
+    setBusy(false);
+  };
+
+  const pickBackup = () => {
+    setNotice(null);
+    // ファイルの選択はタップの処理の中ですぐに開く（ユーザーの操作の中でないと開けないブラウザがある）
+    backupFiles.pick().then(
+      (file) => {
+        if (file === null) return;
+        try {
+          setPending({ ...file, summary: backup.inspect(file.text) });
+        } catch (e) {
+          setNotice({ kind: 'error', text: errorMessage(e) });
+        }
+      },
+      () => setNotice({ kind: 'error', text: 'ファイルを読み込めませんでした' }),
+    );
+  };
+
+  const restore = async () => {
+    if (pending === null) return;
+    const summary = await backup.importReplacingAll(pending.text);
+    setPending(null);
+    setNotice({ kind: 'ok', text: restoredNotice(summary) });
+  };
+
+  return (
+    <section className="section" aria-labelledby="settings-backup-title">
+      <h2 id="settings-backup-title" className="section__title">
+        バックアップ
+      </h2>
+      <p className="settings-row settings-row--muted">
+        学習の記録（回答・ブックマーク）と設定を1つのファイルに保存します。教材の問題は入りません。機種変更のときは、新しい端末で教材を取り込み、このファイルを読み込んでください。iPhone では共有メニューから「“ファイル”に保存」を選べます。
+      </p>
+      {notice !== null && (
+        <p className={notice.kind === 'ok' ? 'notice' : 'form-error form-error--block'} role={notice.kind === 'ok' ? 'status' : 'alert'}>
+          {notice.text}
+        </p>
+      )}
+      <div className="settings-actions">
+        <button type="button" className="button button--primary" disabled={busy} onClick={() => void exportBackup()}>
+          書き出す
+        </button>
+        <button type="button" className="button button--secondary" disabled={busy} onClick={pickBackup}>
+          読み込む
+        </button>
+      </div>
+      <ConfirmDialog
+        open={pending !== null}
+        title="バックアップを読み込みますか？"
+        message={pending === null ? undefined : restoreConfirmMessage(pending.name, pending.summary)}
+        confirmLabel="読み込む"
+        danger
+        onConfirm={restore}
+        onCancel={() => setPending(null)}
       />
     </section>
   );

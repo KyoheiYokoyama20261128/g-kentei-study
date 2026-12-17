@@ -9,7 +9,10 @@ export type RawRecord = Record<string, unknown>;
 export type RecordMigration = (record: RawRecord) => RawRecord;
 export type RecordMigrations = Readonly<Record<string, Readonly<Record<number, RecordMigration>>>>;
 
-/** 今はまだ版1だけなので空。版2で answers の形を変えるなら `answers: { 1: (r) => ({ ...r, … }) }` のように足す */
+/**
+ * 今はまだ版1だけなので空。版2で answers の形を変えるなら `answers: { 1: (r) => ({ ...r, … }) }` のように足す。
+ * バックアップファイルの settings（端末の設定の一部。design.md 3.7）もファイルの schemaVersion で、ここの `settings` で移行する
+ */
 export const RECORD_MIGRATIONS: RecordMigrations = {};
 
 /**

@@ -74,6 +74,22 @@ export class IndexedDbLearningRecordRepository implements LearningRecordReposito
     this.changed();
   }
 
+  async replaceAll(data: { readonly answers: readonly Answer[]; readonly bookmarks: readonly Bookmark[] }): Promise<void> {
+    // 記録を作り直してから1つのトランザクションで消して入れる（途中で失敗したら中止され、元のまま）
+    const answers = data.answers.map(answerToRecord);
+    const bookmarks = data.bookmarks.map(bookmarkToRecord);
+    await this.db.run([STORES.answers, STORES.bookmarks], 'readwrite', async (tx) => {
+      const answerStore = tx.objectStore(STORES.answers);
+      const bookmarkStore = tx.objectStore(STORES.bookmarks);
+      // 消すのはこのアプリの DB の自分のストアだけ（design.md 3.6）
+      answerStore.clear();
+      bookmarkStore.clear();
+      for (const record of answers) answerStore.put(record);
+      for (const record of bookmarks) bookmarkStore.put(record);
+    });
+    this.changed();
+  }
+
   async takeSkippedCount(): Promise<number> {
     const count = this.pendingSkipped;
     this.pendingSkipped = 0;
