@@ -1,0 +1,148 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { choosePdfs, fakePdf, importFictionalBooks, setUp } from './support';
+
+/**
+ * アクセシビリティの確認（design.md 5.4・7.1）。主な画面とダイアログを axe で調べ、ライト・ダークの両方で違反が無いことを確かめる。
+ * 調べるのは WCAG 2.2 の A・AA と axe のおすすめ（best-practice）。架空の教材だけを使う。
+ * 失敗の表示は規則の名前と場所（セレクター）だけ
+ */
+
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
+
+test.beforeEach(async ({ page }) => {
+  await setUp(page);
+  // 色の切り替えの途中を調べないよう、動きを止める
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+});
+
+/** いまの画面をライト・ダークで調べる */
+async function expectAccessible(page: Page, where: string): Promise<void> {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    const { violations } = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+    // 色の濃さは数値（前景・背景の色と比）も出す。どちらも画面の文字は含まない
+    const found = violations.map(
+      (v) =>
+        `${v.id}（${v.impact ?? '-'}）: ${v.nodes
+          .map((n) => `${n.target.join(' ')}${v.id === 'color-contrast' ? ` [${n.any.map((a) => a.message).join(' ')}]` : ''}`)
+          .join(' / ')}`,
+    );
+    expect(found, `${where}・${colorScheme === 'light' ? 'ライト' : 'ダーク'}`).toEqual([]);
+  }
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+}
+
+const heading = (page: Page) => page.getByRole('heading', { level: 1 });
+const choices = (page: Page) => page.getByRole('list', { name: '選択肢' }).getByRole('button');
+const correctChoice = (page: Page) => choices(page).filter({ hasText: '一度だけ出す' });
+const wrongChoice = (page: Page) => choices(page).filter({ hasText: '何度も出し直す' }).first();
+
+test('ホーム・取り込み', async ({ page }) => {
+  await page.goto('./');
+  await expect(page.getByRole('link', { name: '教材を取り込む' })).toBeVisible();
+  await expectAccessible(page, 'ホーム（教材なし）');
+
+  await page.getByRole('link', { name: '教材を取り込む' }).click();
+  await choosePdfs(page, [fakePdf('first.pdf', 'fake:GK01'), fakePdf('second.pdf', 'fake:GK02:problems'), fakePdf('book.pdf', '')]);
+  await expect(page.getByText('科目が分かりませんでした')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^保存する（/ })).toBeEnabled();
+  await expectAccessible(page, '取り込み（結果）');
+
+  await page.getByRole('button', { name: /^保存する（/ }).click();
+  await expect(page.getByText(/を保存しました$/)).toBeVisible();
+  await expectAccessible(page, 'ホーム（教材あり）');
+});
+
+test('演習・結果・問題の詳細', async ({ page }) => {
+  await importFictionalBooks(page, [fakePdf('first.pdf', 'fake:GK01')]);
+  await page.getByRole('button', { name: '始める' }).click();
+  await expect(heading(page)).toHaveText('1 / 10');
+  await expectAccessible(page, '演習（答える前）');
+
+  await wrongChoice(page).click();
+  await expect(page.getByRole('status')).toHaveText(/不正解/);
+  await expectAccessible(page, '演習（不正解）');
+  await page.getByRole('button', { name: '次へ' }).click();
+  await correctChoice(page).click();
+  await expect(page.getByRole('status')).toHaveText(/正解/);
+  await page.getByRole('button', { name: 'ブックマーク' }).click();
+  await expectAccessible(page, '演習（正解・ブックマーク）');
+
+  // 残りはとばして結果へ
+  await page.getByRole('button', { name: '次へ' }).click();
+  for (let i = 3; i <= 10; i++) {
+    await expect(heading(page)).toHaveText(`${i} / 10`);
+    await page.getByRole('button', { name: 'とばす' }).click();
+  }
+  await expect(page.getByText(/^10問中 1問 正解/)).toBeVisible();
+  await expectAccessible(page, '結果');
+
+  await page.getByRole('list').getByRole('link', { name: /GK01-0001/ }).click();
+  await expect(heading(page)).toHaveText('GK01-0001');
+  await expectAccessible(page, '問題の詳細');
+});
+
+test('出題条件・確認ダイアログ・復習・学習診断・設定', async ({ page }) => {
+  await importFictionalBooks(page, [fakePdf('first.pdf', 'fake:GK01'), fakePdf('second.pdf', 'fake:GK02')]);
+  await page.getByRole('button', { name: '始める' }).click();
+  await wrongChoice(page).click();
+  await page.getByRole('button', { name: '次へ' }).click();
+  await correctChoice(page).click();
+  await page.getByRole('button', { name: '演習を中断してホームへ' }).click();
+
+  await page.goto('./#/quiz/new');
+  await expect(page.getByText(/^該当 \d+問/)).toBeVisible();
+  await expectAccessible(page, '出題条件');
+  await page.getByRole('button', { name: /問で始める$/ }).click();
+  await expect(page.getByRole('dialog', { name: '新しく始めますか？' })).toBeVisible();
+  await expectAccessible(page, '確認ダイアログ');
+  await page.getByRole('dialog').getByRole('button', { name: 'キャンセル' }).click();
+
+  for (const tab of ['due', 'mistakes', 'bookmarks']) {
+    await page.goto(`./#/notebook?tab=${tab}`);
+    await expect(heading(page)).toHaveText('復習');
+    await expectAccessible(page, `復習（${tab}）`);
+  }
+
+  await page.goto('./#/stats');
+  await expect(page.getByRole('region', { name: '次にやるべき分野' })).toBeVisible();
+  await page.locator('summary').first().click();
+  await expectAccessible(page, '学習診断');
+
+  await page.goto('./#/settings');
+  await expect(heading(page)).toHaveText('設定');
+  await expectAccessible(page, '設定');
+});
+
+test('模試（準備・解く・問題の一覧・結果）', async ({ page }) => {
+  await importFictionalBooks(page, [fakePdf('first.pdf', 'fake:GK01')]);
+  await page.goto('./#/exam');
+  await expect(page.getByRole('radio', { name: /29問/ })).toBeChecked();
+  await expectAccessible(page, '模試の準備');
+
+  await page.getByRole('button', { name: '29問・20分で始める' }).click();
+  await expect(heading(page)).toHaveText('1 / 29');
+  await correctChoice(page).click();
+  await page.getByRole('button', { name: '見直す' }).click();
+  await expectAccessible(page, '模試');
+
+  await page.getByRole('button', { name: '問題一覧' }).click();
+  await expect(page.getByRole('list', { name: '問題の番号' })).toBeVisible();
+  await expectAccessible(page, '模試の問題の一覧');
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: '終了して採点' }).click();
+  const dialog = page.getByRole('dialog', { name: '終了して採点しますか？' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: '採点する' }).click();
+  await expect(page.getByText(/^29問中 1問 正解/)).toBeVisible();
+  await page.locator('.exam-review__item summary').first().click();
+  await expectAccessible(page, '模試の結果');
+});
+
+test('見つからない画面', async ({ page }) => {
+  await page.goto('./#/no-such-page');
+  await expect(heading(page)).toBeVisible();
+  await expectAccessible(page, '見つからない画面');
+});

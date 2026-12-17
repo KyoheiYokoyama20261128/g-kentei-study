@@ -7,6 +7,9 @@ import { storageKeys } from '../infrastructure/storageKeys';
  * 公開すると新しい Service Worker がすぐに有効になり、古い版の分割ファイル（取り込み・設定の画面、pdf.js など）を
  * キャッシュから消す。GitHub Pages にも最新の版のファイルしか無いので、古い版の画面のまま設定などを開くと
  * 読み込みに失敗する。読み込み直せば新しい版の画面とファイルがそろう。
+ *
+ * 通信が無いときの失敗は古い版のせいではない（キャッシュに入れていない pdf.js を取り込みの画面で読めないなど）ので、
+ * 読み込み直さずにエラーをそのまま画面に渡す（読み込み直すと取り込みの画面の理由の表示が消える）。
  */
 
 /** 最後に読み込み直した時刻（ミリ秒）を入れる sessionStorage のキー */
@@ -39,6 +42,7 @@ export interface StaleVersionWindow {
   addEventListener(type: string, listener: () => void): void;
   readonly sessionStorage: ReloadStorage | undefined;
   readonly location: { reload(): void };
+  readonly navigator: { readonly onLine: boolean };
   setTimeout(handler: () => void, timeout?: number): unknown;
 }
 
@@ -59,6 +63,7 @@ export function installStaleVersionReload(win: StaleVersionWindow, now: () => Da
   reloadingOf = () => reloading;
   win.addEventListener('vite:preloadError', () => {
     if (reloading) return;
+    if (!win.navigator.onLine) return;
     let storage: ReloadStorage | undefined;
     try {
       storage = win.sessionStorage;

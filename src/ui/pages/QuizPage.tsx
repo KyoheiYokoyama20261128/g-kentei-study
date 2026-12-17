@@ -217,7 +217,7 @@ function QuestionBody({
       {answered && (
         <>
           <AnswerVerdict ref={verdictRef} isCorrect={question.isCorrect(chosenKey)} correctLabel={order.labelOf(question.correctKey)} />
-          <ExplanationList blocks={question.explanationsInReadingOrder(chosenKey, order)} order={order} syllabusNote={question.syllabusNote} />
+          <ExplanationList blocks={question.explanationsInReadingOrder(chosenKey, order)} order={order} syllabusNote={question.syllabusNote} headingLevel={2} />
         </>
       )}
     </>

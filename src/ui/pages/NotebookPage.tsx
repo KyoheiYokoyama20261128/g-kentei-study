@@ -138,7 +138,7 @@ export function NotebookPage() {
                 name="notebook-subject"
                 options={[
                   { value: null, label: `全科目 ${entries.length}` },
-                  ...counts.map((c) => ({ value: c.subject, label: `${SUBJECT_SHORT_NAMES[c.subject]} ${c.count}`, ariaLabel: `${c.subject} ${c.count}問` })),
+                  ...counts.map((c) => ({ value: c.subject, label: `${SUBJECT_SHORT_NAMES[c.subject]} ${c.count}`, ariaLabel: `${SUBJECT_SHORT_NAMES[c.subject]} ${c.count}問（${c.subject}）` })),
                 ]}
                 value={subject}
                 onChange={(next) => show({ tab, subject: next })}

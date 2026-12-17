@@ -102,7 +102,8 @@ function SetupForm({ imported }: { imported: readonly SubjectCode[] }) {
   const subjectOptions: ChipOption<SubjectCode>[] = SUBJECT_CODES.map((subject) => ({
     value: subject,
     label: SUBJECT_SHORT_NAMES[subject],
-    ariaLabel: imported.includes(subject) ? `${subject} ${SUBJECT_NAMES[subject]}` : `${subject} ${SUBJECT_NAMES[subject]}（未取り込み）`,
+    // 読み上げの名前は見えている短い名前から始める（音声で操作するときに見えている名前で押せるように）
+    ariaLabel: `${SUBJECT_SHORT_NAMES[subject]}（${subject} ${SUBJECT_NAMES[subject]}${imported.includes(subject) ? '' : '・未取り込み'}）`,
     disabled: !imported.includes(subject),
   }));
   const difficultyOptions = DIFFICULTIES.map((difficulty) => ({ value: difficulty, label: difficultyName(difficulty) }));
