@@ -53,6 +53,18 @@ describe('selectQuestions', () => {
     expect(selectQuestions(withAdded, none, criteria(), new SeededRandom(), REVIEW).slice(-3)).toEqual(['T1-0001', 'T1-0002', 'T2-0001']);
   });
 
+  it('時間がかかった問題: 最新の回答が正解で60秒より長い問題だけ（PR 21）', () => {
+    const q = (id: string) => questions.find((x) => x.id === id)!;
+    const records = LearningRecords.from([
+      answerTo(q('GK02-0003'), { at: '2026-12-01T00:00:00Z', correct: true, elapsedMs: 75_000 }),
+      answerTo(q('GK01-0005'), { at: '2026-12-01T00:00:00Z', correct: true, elapsedMs: 61_000 }),
+      answerTo(q('GK01-0006'), { at: '2026-12-01T00:00:00Z', correct: false, elapsedMs: 90_000 }),
+      answerTo(q('GK01-0007'), { at: '2026-12-01T00:00:00Z', correct: true, elapsedMs: 20_000 }),
+    ]);
+    expect(numbersOf(selectQuestions(questions, records, criteria({ status: 'slow' }), new SeededRandom(), REVIEW))).toBe('GK01-0005 GK02-0003');
+    expect(countMatching(questions, records, criteria({ status: 'slow', subjects: ['GK02'] }), REVIEW)).toBe(1);
+  });
+
   it('未回答だけ＋順番どおりなら、続きの未回答から出る', () => {
     const records = LearningRecords.from([
       answerTo(questions.find((q) => q.id === 'GK01-0001')!, { at: '2026-12-01T00:00:00Z', correct: false }),

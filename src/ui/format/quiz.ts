@@ -26,6 +26,7 @@ const STATUS_NAMES: Readonly<Record<QuizStatus, string | null>> = {
   bookmarked: 'ブックマーク',
   due: '復習の日',
   today: '今日のメニュー',
+  slow: '時間がかかった',
 };
 
 /** 出どころの短い名前（すべては書かない。design.md 4.8） */

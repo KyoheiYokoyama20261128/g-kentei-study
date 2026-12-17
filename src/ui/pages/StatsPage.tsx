@@ -1,13 +1,16 @@
 import { Link } from 'react-router';
+import { EXAM_PACE_MS } from '../../config/mockExam';
 import { SUBJECT_NAMES, SUBJECT_SHORT_NAMES } from '../../config/subjects';
-import type { LearningStats, Recommendation, StatsCounts } from '../../domain/learning/LearningStats';
+import { SLOW_ANSWER_MS } from '../../domain/learning/LearningRecord';
+import { averageElapsedMs, type LearningStats, type Recommendation, type StatsCounts } from '../../domain/learning/LearningStats';
+import { slowQuestionsCriteria } from '../../domain/quiz/QuizCriteria';
 import { LoadError } from '../components/LoadError';
 import { PageHeader } from '../components/PageHeader';
 import { ProgressBar } from '../components/ProgressBar';
 import { StartQuizConfirm } from '../components/StartQuizConfirm';
 import { errorMessage } from '../format/errorMessage';
 import { difficultyName } from '../format/quiz';
-import { accuracyText, reasonParts, statsDetailText } from '../format/stats';
+import { accuracyText, averageText, paceComparisonText, reasonParts, slowRuleText, statsDetailText } from '../format/stats';
 import { useLoad } from '../hooks/useLoad';
 import { useStartQuiz } from '../hooks/useStartQuiz';
 import { FORWARD } from '../navigation';
@@ -19,7 +22,8 @@ interface StatsData {
 }
 
 /**
- * S12 学習診断（design.md 5.3）。次にやるべき分野（［解く］でその分野の演習を始める）と、科目・難易度ごとの正答率。
+ * S12 学習診断（design.md 5.3）。次にやるべき分野（［解く］でその分野の演習を始める）、解くペース（平均の所要時間と時間がかかった問題。PR 21）と、
+ * 科目・難易度ごとの正答率。
  * 科目を開くと大分類ごとの正答率が出る。正答率は最新の回答で数え、すべての回答の正答率を参考に添える（8.2 Q12）
  */
 export function StatsPage() {
@@ -112,6 +116,8 @@ export function StatsPage() {
           )}
         </section>
 
+        <PaceSection counts={stats.total} pending={startQuiz.pending} onStart={() => void startQuiz.begin(slowQuestionsCriteria())} />
+
         <section className="section" aria-labelledby="stats-subjects-title">
           <h2 id="stats-subjects-title" className="section__title">
             科目ごと
@@ -159,6 +165,37 @@ export function StatsPage() {
       </main>
       <StartQuizConfirm {...startQuiz.confirm} />
     </div>
+  );
+}
+
+/** 解くペース（PR 21）: 1問あたりの平均と本番のペースとの比べ、時間がかかった問題と［n問を解く］ */
+function PaceSection({ counts, pending, onStart }: { counts: StatsCounts; pending: boolean; onStart: () => void }) {
+  const average = averageElapsedMs(counts);
+  return (
+    <section className="section" aria-labelledby="stats-pace-title">
+      <h2 id="stats-pace-title" className="section__title">
+        解くペース
+      </h2>
+      {average === null ? (
+        <p className="stats-note">まだ回答がありません。問題を解くと、1問あたりの平均の時間を本番のペースと比べます。</p>
+      ) : (
+        <div className="card pace">
+          <p className="pace__average">{averageText(counts)}</p>
+          <p className="pace__compare">{paceComparisonText(average, EXAM_PACE_MS)}</p>
+          <div className="pace__slow">
+            <p className="pace__slow-text">
+              <span className="pace__slow-count">{`時間がかかった問題 ${counts.slowCount}問`}</span>
+              <span className="pace__slow-rule">{slowRuleText(SLOW_ANSWER_MS)}</span>
+            </p>
+            {counts.slowCount > 0 && (
+              <button type="button" className="button button--secondary pace__start" disabled={pending} onClick={onStart}>
+                {`${counts.slowCount}問を解く`}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
 

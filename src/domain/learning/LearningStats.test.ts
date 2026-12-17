@@ -5,7 +5,7 @@ import type { Question } from '../question/Question';
 import type { SubjectCode } from '../question/SubjectCode';
 import type { Answer } from './Answer';
 import { LearningRecords } from './LearningRecords';
-import { allAttemptsAccuracy, categoriesOf, learningStats, recommend, unansweredCount, type DiagnosisRules } from './LearningStats';
+import { allAttemptsAccuracy, averageElapsedMs, categoriesOf, learningStats, recommend, unansweredCount, type DiagnosisRules } from './LearningStats';
 
 // 架空の教材: 番号 1〜30 が大分類A、31〜60 が大分類B（難易度は番号の1の位で 1〜3 基礎・4〜8 標準・9〜0 応用）
 const range = (subject: SubjectCode, from: number, to: number) =>
@@ -37,7 +37,17 @@ describe('learningStats', () => {
     ]);
     const stats = learningStats(questions, records);
 
-    expect(stats.total).toEqual({ questionCount: 7, answeredCount: 4, latestCorrectCount: 3, attemptCount: 8, correctAttemptCount: 5, mistakeCount: 2 });
+    // 所要時間はどの回答も30秒（answerTo の既定）。60秒以下なので時間がかかった問題は無い
+    expect(stats.total).toEqual({
+      questionCount: 7,
+      answeredCount: 4,
+      latestCorrectCount: 3,
+      attemptCount: 8,
+      correctAttemptCount: 5,
+      mistakeCount: 2,
+      totalElapsedMs: 8 * 30_000,
+      slowCount: 0,
+    });
     expect(stats.subjects.map((s) => s.subject)).toEqual(['GK01', 'GK02']);
     const gk02 = stats.subjects[1]!;
     expect(gk02).toMatchObject({ questionCount: 5, answeredCount: 3, latestCorrectCount: 2, attemptCount: 5, correctAttemptCount: 3, mistakeCount: 2 });
@@ -51,6 +61,22 @@ describe('learningStats', () => {
 
     // 難易度: どの問題も番号の1の位が 1〜3 なので基礎
     expect(stats.difficulties.map((d) => [d.difficulty, d.questionCount, d.answeredCount])).toEqual([['basic', 7, 4]]);
+  });
+
+  it('所要時間の合計（すべての回答）と、時間がかかった問題（最新の回答が正解で60秒より長い）の数（PR 21）', () => {
+    const questions = range('GK03', 1, 4);
+    const q = (id: string) => byId(questions, id);
+    const at = (m: number) => new Date(Date.UTC(2026, 11, 2, 0, m));
+    const records = LearningRecords.from([
+      answerTo(q('GK03-0001'), { at: at(1), correct: true, elapsedMs: 90_000 }), // 時間がかかった
+      answerTo(q('GK03-0002'), { at: at(2), correct: false, elapsedMs: 90_000 }), // 間違いは入れない
+      answerTo(q('GK03-0003'), { at: at(3), correct: true, elapsedMs: 90_000 }),
+      answerTo(q('GK03-0003'), { at: at(4), correct: true, elapsedMs: 20_000 }), // 次に速く正解して外れた
+    ]);
+    const stats = learningStats(questions, records);
+    expect(stats.total).toMatchObject({ attemptCount: 4, totalElapsedMs: 290_000, slowCount: 1 });
+    expect(averageElapsedMs(stats.total)).toBe(72_500);
+    expect(averageElapsedMs({ attemptCount: 0, totalElapsedMs: 0 })).toBeNull();
   });
 
   it('科目・難易度は問題があるものだけ。分野は大分類が問題の番号の順に初めて出てきた順', () => {
@@ -76,7 +102,7 @@ describe('learningStats', () => {
   it('問題が無ければ空', () => {
     const stats = learningStats([], LearningRecords.from([]));
     expect(stats).toEqual({
-      total: { questionCount: 0, answeredCount: 0, latestCorrectCount: 0, attemptCount: 0, correctAttemptCount: 0, mistakeCount: 0 },
+      total: { questionCount: 0, answeredCount: 0, latestCorrectCount: 0, attemptCount: 0, correctAttemptCount: 0, mistakeCount: 0, totalElapsedMs: 0, slowCount: 0 },
       subjects: [],
       difficulties: [],
     });

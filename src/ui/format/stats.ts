@@ -1,6 +1,6 @@
 import { latestAccuracy } from '../../domain/learning/LearningRecords';
-import { allAttemptsAccuracy, type RecommendationReason, type StatsCounts } from '../../domain/learning/LearningStats';
-import { ratioText } from './quiz';
+import { allAttemptsAccuracy, averageElapsedMs, type RecommendationReason, type StatsCounts } from '../../domain/learning/LearningStats';
+import { elapsedText, ratioText } from './quiz';
 
 /**
  * 学習診断（S12）の表示用の文言（design.md 5.3）。分類の名前は取り込んだ問題のものをそのまま出す（ここでは作らない）
@@ -26,9 +26,29 @@ export function accuracyText(counts: StatsCounts): string {
   return ratioText(latestAccuracy(counts));
 }
 
-/** 行の下の小さな文（「回答済み 45 / 150問・すべての回答では 65%」。答えていなければ回答済みだけ） */
+/** 行の下の小さな文（「回答済み 45 / 150問・すべての回答では 65%・平均 52秒」。答えていなければ回答済みだけ） */
 export function statsDetailText(counts: StatsCounts): string {
   const answered = `回答済み ${counts.answeredCount} / ${counts.questionCount}問`;
   const all = allAttemptsAccuracy(counts);
-  return all === null ? answered : `${answered}・すべての回答では ${ratioText(all)}`;
+  const average = averageElapsedMs(counts);
+  return all === null || average === null ? answered : `${answered}・すべての回答では ${ratioText(all)}・平均 ${elapsedText(average)}`;
+}
+
+/** 1問あたりの平均（「1問あたり 平均 52秒」。答えていなければ null。PR 21） */
+export function averageText(counts: StatsCounts): string | null {
+  const average = averageElapsedMs(counts);
+  return average === null ? null : `1問あたり 平均 ${elapsedText(average)}`;
+}
+
+/** 本番のペースとの比べ（秒にそろえて。「本番のペース（約41秒）より 11秒遅いです。」「本番のペース（約41秒）以内です。」） */
+export function paceComparisonText(averageMs: number, paceMs: number): string {
+  const pace = Math.round(paceMs / 1000);
+  const late = Math.round(averageMs / 1000) - pace;
+  return late > 0 ? `本番のペース（約${pace}秒）より ${late}秒遅いです。` : `本番のペース（約${pace}秒）以内です。`;
+}
+
+/** 時間がかかった問題の決まり（しきい値は SLOW_ANSWER_MS） */
+export function slowRuleText(slowAfterMs: number): string {
+  const limit = `${Math.round(slowAfterMs / 1000)}秒`;
+  return `正解したけれど、最後に答えたときに${limit}より長くかかった問題です。次に${limit}以内で正解すると外れます。`;
 }
