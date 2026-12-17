@@ -6,7 +6,7 @@ const last = quizCriteria({ subjects: ['GK02', 'GK04'], difficulties: ['basic'],
 
 describe('出題条件の初期値', () => {
   it('前回の条件が無ければ、全科目・すべて・順番どおり・10問', () => {
-    expect(initialSetup(null, null, ['GK01', 'GK02'])).toEqual({ subjects: [], difficulties: [], status: 'all', order: 'sequential', limit: 10, categories: [] });
+    expect(initialSetup(null, null, ['GK01', 'GK02'])).toEqual({ subjects: [], difficulties: [], status: 'all', order: 'sequential', limit: 10, categories: [], source: 'all' });
   });
 
   it('前回選んだ条件を使う（取り込んでいない科目は外す）', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from '../shared/errors';
-import { QuestionId } from './QuestionId';
+import { isPackCode, packCodeNumber, QuestionId } from './QuestionId';
 
 describe('QuestionId', () => {
   it('科目コードと番号から GK02-0003 の形を作る', () => {
@@ -26,11 +26,49 @@ describe('QuestionId', () => {
   it('科目と番号を取り出せる', () => {
     const id = QuestionId.parse('GK03-0042');
     expect(QuestionId.subjectOf(id)).toBe('GK03');
+    expect(QuestionId.codeOf(id)).toBe('GK03');
     expect(QuestionId.numberOf(id)).toBe(42);
+    expect(QuestionId.isAdded(id)).toBe(false);
   });
 
   it('科目 → 番号の順に並べる', () => {
     const ids = ['GK02-0010', 'GK01-0150', 'GK02-0002'].map(QuestionId.parse);
     expect([...ids].sort(QuestionId.compare)).toEqual(['GK01-0150', 'GK02-0002', 'GK02-0010']);
+  });
+
+  describe('追加した問題（T1-0001。design.md 4.8）', () => {
+    it('記号と番号から作り、文字列からも読める', () => {
+      expect(QuestionId.added('T1', 1)).toBe('T1-0001');
+      expect(QuestionId.added('T12', 345)).toBe('T12-0345');
+      expect(QuestionId.parse('T3-0007')).toBe('T3-0007');
+      expect(QuestionId.isValid('T999-9999')).toBe(true);
+    });
+
+    it('記号は T と数字（0 で始まらない・3桁まで）、番号は 1〜9999', () => {
+      for (const code of ['T0', 'T01', 'T1000', 'X1', 't1', 'T', 'GK01']) {
+        expect(() => QuestionId.added(code, 1), code).toThrow(ValidationError);
+        expect(isPackCode(code), code).toBe(false);
+      }
+      expect(() => QuestionId.added('T1', 0)).toThrow(ValidationError);
+      for (const text of ['T1-0000', 'T1-001', 'T01-0001', 'T1_0001', 'T1-0001 ']) {
+        expect(() => QuestionId.parse(text), text).toThrow(ValidationError);
+        expect(QuestionId.isValid(text), text).toBe(false);
+      }
+      expect(isPackCode('T1')).toBe(true);
+      expect(packCodeNumber('T12')).toBe(12);
+    });
+
+    it('ID に科目は無い（subjectOf は null）。記号と番号は取り出せる', () => {
+      const id = QuestionId.parse('T12-0042');
+      expect(QuestionId.isAdded(id)).toBe(true);
+      expect(QuestionId.subjectOf(id)).toBeNull();
+      expect(QuestionId.codeOf(id)).toBe('T12');
+      expect(QuestionId.numberOf(id)).toBe(42);
+    });
+
+    it('教材の問題の後に、記号の数字 → 番号の順に並べる（T2 は T10 より前）', () => {
+      const ids = ['T10-0001', 'GK06-0150', 'T2-0010', 'T2-0002', 'GK01-0001'].map(QuestionId.parse);
+      expect([...ids].sort(QuestionId.compare)).toEqual(['GK01-0001', 'GK06-0150', 'T2-0002', 'T2-0010', 'T10-0001']);
+    });
   });
 });

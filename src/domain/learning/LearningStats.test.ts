@@ -167,6 +167,7 @@ describe('recommend', () => {
       status: 'all',
       order: 'shuffled',
       limit: 10,
+      source: 'all',
     });
     expect(unanswered!.criteria).toMatchObject({ categories: [{ subject: 'GK01', major: '架空の大分類B' }], status: 'unanswered', order: 'sequential', limit: 10 });
     expect(mistakes!.criteria).toMatchObject({ categories: [{ subject: 'GK03', major: '架空の大分類B' }], status: 'mistakes', order: 'sequential', limit: 10 });

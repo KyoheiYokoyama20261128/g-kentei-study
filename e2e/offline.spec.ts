@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
+import { fictionalPackText } from '../src/testing/fictionalPack';
 import { fictionalPdf } from './fictionalPdf';
-import { bookCard, choosePdfs, setUp } from './support';
+import { bookCard, choosePacks, choosePdfs, packFile, setUp } from './support';
 
 /**
  * 本番ビルドでのオフライン（design.md 5.5・7.1。playwright.config.ts の preview の project で動く）。
@@ -59,7 +60,7 @@ test('取り込んだ後は、通信を切って開き直しても演習でき�
   await expect(page.getByText('1 / 150問')).toBeVisible();
 });
 
-test('通信が無いときに取り込もうとすると、接続が必要だと知らせる', async ({ page, context }) => {
+test('通信が無いときに PDF を取り込もうとすると、接続が必要だと知らせる。追加問題ファイルは取り込める', async ({ page, context }) => {
   await context.setOffline(true);
   await page.reload();
   await page.getByRole('link', { name: '教材を取り込む' }).click();
@@ -72,4 +73,10 @@ test('通信が無いときに取り込もうとすると、接続が必要だ�
   // （選べてしまったときも）pdf.js を読み込めないので、その冊に理由を出す
   await choosePdfs(page, [fictionalPdf('GK01')]);
   await expect(bookCard(page, 'fictional-GK01.pdf')).toContainText('取り込みにはインターネット接続が必要です（教材は送信しません）');
+
+  // 追加問題ファイルは pdf.js を使わないので、通信が無くても取り込める（design.md 4.8）
+  await choosePacks(page, [packFile('T1.gkq.json', fictionalPackText({ count: 6 }))]);
+  await expect(bookCard(page, 'T1 架空の教科書 T1')).toContainText('6問中6問');
+  await page.getByRole('button', { name: '保存する（追加1件・6問）' }).click();
+  await expect(page.getByText('追加1件・6問を保存しました')).toBeVisible();
 });

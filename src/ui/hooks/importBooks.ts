@@ -1,14 +1,15 @@
-import type { ImportDraft } from '../../application/import/TextbookImportService';
+import type { ImportDraft, PackDraft } from '../../application/import/TextbookImportService';
 import type { SubjectCode } from '../../domain/question/SubjectCode';
 
 /**
- * 取り込みの画面（S6）で選んだ冊の状態（画面の中だけ。保存はサービスが行う。design.md 4.1・4.5）。
- * 読むのは1冊ずつ順に（waiting → reading → read / failed）
+ * 取り込みの画面（S6）で選んだ冊・追加問題ファイルの状態（画面の中だけ。保存はサービスが行う。design.md 4.1・4.5・4.8）。
+ * 読むのは1つずつ順に（waiting → reading → read（PDF）/ pack（追加問題ファイル）/ failed）
  */
 export type ImportBook =
   | { readonly id: number; readonly fileName: string; readonly status: 'waiting' }
   | { readonly id: number; readonly fileName: string; readonly status: 'reading'; readonly page: number; readonly pages: number }
   | { readonly id: number; readonly fileName: string; readonly status: 'read'; readonly draft: ImportDraft }
+  | { readonly id: number; readonly fileName: string; readonly status: 'pack'; readonly pack: PackDraft }
   | { readonly id: number; readonly fileName: string; readonly status: 'failed'; readonly error: unknown };
 
 export interface ImportState {
@@ -21,6 +22,8 @@ export type ImportAction =
   | { readonly type: 'add'; readonly books: readonly { id: number; fileName: string }[] }
   | { readonly type: 'progress'; readonly id: number; readonly page: number; readonly pages: number }
   | { readonly type: 'read'; readonly id: number; readonly draft: ImportDraft }
+  /** 追加問題ファイルを読んで検証した */
+  | { readonly type: 'pack'; readonly id: number; readonly pack: PackDraft }
   | { readonly type: 'failed'; readonly id: number; readonly error: unknown }
   /** 科目を選んだ・選び直した（draft は選んだ科目で検証し直したもの） */
   | { readonly type: 'subject'; readonly id: number; readonly draft: ImportDraft }
@@ -43,6 +46,8 @@ export function importReducer(state: ImportState, action: ImportAction): ImportS
     case 'read':
     case 'subject':
       return update(action.id, (b) => ({ id: b.id, fileName: b.fileName, status: 'read', draft: action.draft }));
+    case 'pack':
+      return update(action.id, (b) => ({ id: b.id, fileName: b.fileName, status: 'pack', pack: action.pack }));
     case 'failed':
       return update(action.id, (b) => ({ id: b.id, fileName: b.fileName, status: 'failed', error: action.error }));
     case 'prefer': {
@@ -86,10 +91,39 @@ export function chosenDrafts(state: ImportState): ImportDraft[] {
   return state.books.flatMap((b) => (isSavable(b) && chosen.has(b.id) ? [b.draft] : []));
 }
 
-/** 保存する冊と問題の数（ボタンの「2冊・298問」） */
-export function chosenCount(state: ImportState): { textbooks: number; questions: number } {
+/** 保存できる追加問題ファイル（読めて、ファイルの問題点が無く、合格した問題が1問以上ある） */
+function savablePacks(state: ImportState): Extract<ImportBook, { status: 'pack' }>[] {
+  return state.books.flatMap((b) => (b.status === 'pack' && b.pack.report.canSave() ? [b] : []));
+}
+
+/**
+ * 同じ記号か同じファイル（packId）の追加問題ファイルがほかにもあれば、その記号（無ければ null）。
+ * どれを保存すればよいか分からないので、どちらも保存しない（外してもらう）
+ */
+export function packDuplicateOf(state: ImportState, id: number): string | null {
+  const packs = savablePacks(state);
+  const book = packs.find((b) => b.id === id);
+  if (book === undefined) return null;
+  const { code, packId } = book.pack.report;
+  const same = packs.filter((b) => b.pack.report.code === code || b.pack.report.packId === packId);
+  return same.length > 1 ? code : null;
+}
+
+/** 保存する追加問題ファイル（並びは選んだ順。重なっているものは入れない） */
+export function chosenPacks(state: ImportState): PackDraft[] {
+  return savablePacks(state).flatMap((b) => (packDuplicateOf(state, b.id) === null ? [b.pack] : []));
+}
+
+/** 保存する冊・追加問題ファイルと問題の数（ボタンの「2冊・追加1件・310問」） */
+export function chosenCount(state: ImportState): { textbooks: number; packs: number; questions: number } {
   const drafts = chosenDrafts(state);
-  return { textbooks: drafts.length, questions: drafts.reduce((sum, d) => sum + (d.report?.questions.length ?? 0), 0) };
+  const packs = chosenPacks(state);
+  return {
+    textbooks: drafts.length,
+    packs: packs.length,
+    questions:
+      drafts.reduce((sum, d) => sum + (d.report?.questions.length ?? 0), 0) + packs.reduce((sum, p) => sum + p.report.questions.length, 0),
+  };
 }
 
 /** 同じ科目の冊がほかにもあれば、その科目と、この冊を保存するか（無ければ null） */
@@ -102,7 +136,7 @@ export function duplicateOf(state: ImportState, id: number): { subject: SubjectC
   return { subject, chosen: chosenBySubject(state).get(subject) === id };
 }
 
-/** 読んでいる冊の進み具合（何冊目か・全部で何冊か・ページ）。読んでいなければ null */
+/** 読んでいる冊の進み具合（何冊目か・全部で何冊か・ページ。追加問題ファイルも1つと数える）。読んでいなければ null */
 export function readingProgress(state: ImportState): { book: number; books: number; page: number; pages: number } | null {
   const index = state.books.findIndex((b) => b.status === 'reading' || b.status === 'waiting');
   if (index < 0) return null;

@@ -11,6 +11,7 @@ import { SegmentedControl } from '../components/Chips';
 import { ExplanationList } from '../components/ExplanationList';
 import { LoadError } from '../components/LoadError';
 import { PageHeader } from '../components/PageHeader';
+import { QuestionMeta } from '../components/QuestionMeta';
 import { ProgressBar } from '../components/ProgressBar';
 import { StatusMessage } from '../components/StatusMessage';
 import {
@@ -22,7 +23,7 @@ import {
   presetLabel,
   subjectScoreText,
 } from '../format/mockExam';
-import { difficultyName, questionMetaText } from '../format/quiz';
+import { difficultyName } from '../format/quiz';
 import { useLoad } from '../hooks/useLoad';
 import { FORWARD } from '../navigation';
 import { useServices } from '../ServiceContext';
@@ -217,7 +218,7 @@ function ReviewBody({ question, chosen, order }: { question: Question; chosen: C
   const correctLabel = order.labelOf(question.correctKey);
   return (
     <div className="exam-review__body quiz">
-      <p className="quiz__meta">{questionMetaText(question)}</p>
+      <QuestionMeta question={question} />
       <p className="quiz__stem">{question.stem}</p>
       <ol className="choice-list" aria-label="選択肢">
         {order.keys.map((key) => {
@@ -247,7 +248,7 @@ function ReviewBody({ question, chosen, order }: { question: Question; chosen: C
       ) : (
         <AnswerVerdict isCorrect={question.isCorrect(chosen)} correctLabel={correctLabel} />
       )}
-      <ExplanationList blocks={question.explanationsInReadingOrder(chosen ?? question.correctKey, order)} order={order} syllabusNote={question.syllabusNote} headingLevel={3} />
+      <ExplanationList blocks={question.explanationsInReadingOrder(chosen ?? question.correctKey, order)} order={order} syllabusNote={question.syllabusNote} reference={question.reference} headingLevel={3} />
       <Link to={`/questions/${question.id}`} state={FORWARD} className="text-button exam-review__detail">
         問題の詳細・回答の履歴 ›
       </Link>

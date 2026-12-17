@@ -289,6 +289,14 @@
   color: var(--color-text-muted);
 }
 
+/* まとまりの中の小見出し（設定の教材データの「追加問題」） */
+.section__subtitle {
+  margin-top: var(--space-2);
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--color-text-muted);
+}
+
 .card-list {
   display: flex;
   flex-direction: column;
@@ -814,6 +822,18 @@
   color: var(--color-text-muted);
   font-size: 0.85rem;
   line-height: 1.5;
+}
+
+/* 追加した問題の印（design.md 4.8。色だけでなく枠と文字で示す） */
+.quiz__added {
+  display: inline-block;
+  margin-right: var(--space-2);
+  padding: 0 0.4em;
+  border: 1px solid var(--color-accent);
+  border-radius: 4px;
+  color: var(--color-accent);
+  font-weight: 700;
+  line-height: 1.4;
 }
 
 /* 問題文・選択肢・解説の段落は \n で区切って持つ */
@@ -2005,4 +2025,10 @@ a.result-row:active {
 
 .stats-item__body .stats-row__name {
   font-size: 0.95rem;
+}
+
+/* ---- 取り込み（S6）の追加問題ファイルの案内（design.md 4.8） ---- */
+.import-pack-note {
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
 }

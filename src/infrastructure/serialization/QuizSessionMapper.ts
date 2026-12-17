@@ -3,7 +3,7 @@ import { ChoiceOrder } from '../../domain/question/ChoiceOrder';
 import type { Difficulty } from '../../domain/question/Difficulty';
 import type { QuestionId } from '../../domain/question/QuestionId';
 import type { SubjectCode } from '../../domain/question/SubjectCode';
-import { quizCriteria, type QuizCategory, type QuizCriteria, type QuizOrder, type QuizStatus } from '../../domain/quiz/QuizCriteria';
+import { quizCriteria, type QuizCategory, type QuizCriteria, type QuizOrder, type QuizSource, type QuizStatus } from '../../domain/quiz/QuizCriteria';
 import { QuizSession, type RetryOrigin, type SessionResult } from '../../domain/quiz/QuizSession';
 import { CorruptDataError } from './errors';
 import {
@@ -31,6 +31,11 @@ export interface QuizCriteriaRecord {
    * バックアップには入れない。design.md 3.3）。PR 14 で足した項目で、無いレコードは空として読む（足しただけなので版は上げない）
    */
   readonly categories: readonly { readonly subject: string; readonly major: string }[];
+  /**
+   * 出どころ（`'all' | 'textbook' | 'added'`。design.md 4.8）。PR 17 で足した項目で、無いレコードは `'all'` として読む
+   * （足しただけなので版は上げない）
+   */
+  readonly source: string;
 }
 
 export type SessionResultRecord =
@@ -71,6 +76,7 @@ export function criteriaToRecord(criteria: QuizCriteria): QuizCriteriaRecord {
     order: criteria.order,
     limit: criteria.limit,
     categories: criteria.categories.map((c) => ({ subject: c.subject, major: c.major })),
+    source: criteria.source,
   };
 }
 
@@ -84,6 +90,8 @@ export function criteriaFromRaw(raw: unknown, path: string): QuizCriteria {
     order: requireString(raw, 'order', path) as QuizOrder,
     limit: requireNumberOrNull(raw, 'limit', path),
     categories: categoriesFromRaw(raw.categories, `${path}.categories`),
+    // 項目が無ければ（PR 17 より前に保存したもの）すべて
+    source: (raw.source === undefined ? 'all' : requireString(raw, 'source', path)) as QuizSource,
   };
   return asCorrupt(path, () => quizCriteria(params));
 }

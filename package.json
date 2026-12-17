@@ -12,7 +12,8 @@
     "lint": "eslint .",
     "typecheck": "tsc -b",
     "e2e": "playwright test",
-    "check:materials": "node scripts/check-no-materials.mjs"
+    "check:materials": "node scripts/check-no-materials.mjs",
+    "check:pack": "node scripts/check-pack.mjs"
   },
   "dependencies": {
     "pdfjs-dist": "^6.5.438",

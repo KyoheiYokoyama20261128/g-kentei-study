@@ -43,6 +43,7 @@
 - `npm run build` 本番ビルド（型チェック込み）
 - `npm run e2e` 通しのテスト（Playwright。開発サーバーと、オフラインの確認用の本番ビルド（vite preview）を自分で立ち上げる。design.md 7.1）
 - `npm run check:materials` 教材が混ざっていないかの確認（コミットの前に必ず。design.md 7.2）
+- `npm run check:pack <ファイル>` 追加問題ファイルの検証（取り込みと同じ検証。作ったファイルを利用者に渡す前に必ず。design.md 4.8）
 
 ## アーキテクチャ（レイヤー）
 依存の向き: `ui → application → domain ← infrastructure`。依存の組み立ては `src/composition.ts` だけで行う。

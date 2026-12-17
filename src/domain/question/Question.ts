@@ -52,9 +52,26 @@ function optionalText(field: string, value: unknown): string | null {
   return requireText(field, value);
 }
 
+/** 教材の PDF の問題の ID（科目と番号から作る。渡した ID は同じでなければならない） */
+function textbookIdOf(params: QuestionParams): QuestionId {
+  const id = QuestionId.of(params.subject, params.number);
+  if (params.id !== undefined && params.id !== id) throw new ValidationError('id', `ID が科目・番号と合いません（${params.id}）`);
+  return id;
+}
+
+/** 追加した問題の ID（`T1-0001` の形。番号は ID の4桁と同じ） */
+function addedIdOf(params: QuestionParams): QuestionId {
+  const text = params.id;
+  if (text === undefined || !QuestionId.isValid(text) || !QuestionId.isAdded(text)) {
+    throw new ValidationError('id', '追加した問題の ID は「記号-4桁の番号」（T1-0001 の形）です');
+  }
+  if (QuestionId.numberOf(text) !== params.number) throw new ValidationError('number', 'ID と番号が合いません');
+  return text;
+}
+
 /**
  * 取り込んだ1問（不変。design.md 2.2）。中身の整合性（選択肢が a〜d の4つ・正答が選択肢のどれか・文が空でない・
- * ID と科目・番号が合う）は作るときに確かめる。分類の名前は教材の中身なので、アプリのコードには持たない
+ * ID と科目・番号が合う。追加した問題は ID が `T1-0001` の形で、もとにした箇所がある）は作るときに確かめる。分類の名前は教材の中身なので、アプリのコードには持たない
  */
 export class Question {
   private constructor(
@@ -73,13 +90,16 @@ export class Question {
     readonly source: QuestionSource,
   ) {}
 
-  /** 検証して作る。合わなければ ValidationError（文言に教材の文は入れない） */
+  /**
+   * 検証して作る。合わなければ ValidationError（文言に教材の文は入れない）。
+   * 教材の PDF の問題は ID を科目と番号から作り（渡した ID は同じでなければならない）、追加した問題は渡した `T1-0001` の形の ID を使う
+   * （番号は ID の4桁と同じ。もとにした箇所が要る。design.md 4.8）
+   */
   static create(params: QuestionParams): Question {
     if (!isSubjectCode(params.subject)) throw new ValidationError('subject', '科目コードが違います');
-    const id = QuestionId.of(params.subject, params.number);
-    if (params.id !== undefined && params.id !== id) throw new ValidationError('id', `ID が科目・番号と合いません（${params.id}）`);
-    if (!isDifficulty(params.difficulty)) throw new ValidationError('difficulty', '難易度が違います');
     if (params.source !== 'textbook' && params.source !== 'added') throw new ValidationError('source', '出どころが違います');
+    const id = params.source === 'textbook' ? textbookIdOf(params) : addedIdOf(params);
+    if (!isDifficulty(params.difficulty)) throw new ValidationError('difficulty', '難易度が違います');
 
     if (params.choices.length !== CHOICE_KEYS.length) {
       throw new ValidationError('choices', `選択肢が ${params.choices.length} つです（4つ必要）`);
@@ -93,6 +113,8 @@ export class Question {
       });
     });
     if (!isChoiceKey(params.correctKey)) throw new ValidationError('correctKey', '正答の記号が違います');
+    const reference = optionalText('reference', params.reference);
+    if (params.source === 'added' && reference === null) throw new ValidationError('reference', '追加した問題のもとにした箇所が空です');
 
     return new Question(
       id,
@@ -106,7 +128,7 @@ export class Question {
       params.correctKey,
       requireText('overallExplanation', params.overallExplanation),
       optionalText('syllabusNote', params.syllabusNote),
-      optionalText('reference', params.reference),
+      reference,
       params.source,
     );
   }

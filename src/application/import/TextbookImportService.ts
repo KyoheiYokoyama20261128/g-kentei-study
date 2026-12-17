@@ -1,3 +1,5 @@
+import type { ImportedPack } from '../../domain/question/ImportedPack';
+import { duplicateCodes, packConflicts, packFromReport, readQuestionPack, type QuestionPackReport } from '../../domain/question/questionPack';
 import type { QuestionRepository } from '../../domain/question/QuestionRepository';
 import type { SubjectCode } from '../../domain/question/SubjectCode';
 import type { Textbook } from '../../domain/question/Textbook';
@@ -23,7 +25,23 @@ export interface ImportDraft {
   readonly report: TextbookReport | null;
 }
 
-/** 教材の取り込み（読む → 解析・検証 → 冊ごとに保存。design.md 2.8・4.1） */
+/** 追加問題ファイル（`.gkq.json`）を読んで検証した結果（保存の前。design.md 4.8） */
+export interface PackDraft {
+  readonly fileName: string;
+  readonly report: QuestionPackReport;
+}
+
+/** 保存した数（ホームの知らせ「2冊・1ファイル・310問を保存しました」） */
+export interface ImportSaved {
+  readonly textbooks: number;
+  readonly packs: number;
+  readonly questions: number;
+}
+
+/**
+ * 教材の取り込み（読む → 解析・検証 → 冊ごとに保存。design.md 2.8・4.1）。
+ * 追加問題ファイル（design.md 4.8）も同じ画面で選び、同じ保存で一緒に保存する
+ */
 export class TextbookImportService {
   constructor(
     private readonly reader: PdfReader,
@@ -48,10 +66,20 @@ export class TextbookImportService {
   }
 
   /**
-   * 合格した問題を冊ごとに保存する（1冊ずつ1つのトランザクション。同じ ID は置き換え、ほかは残す。学習記録には触らない）。
-   * 科目が決まっていない冊・保存できる問題が無い冊・同じ科目の冊が2つあれば、何も保存せずに ValidationError
+   * 追加問題ファイルを検証する（保存はしない。design.md 4.8）。取り込み済みのファイルと記号が重なれば、ファイルの問題点として出す。
+   * 中身はこの端末の中だけで読む
    */
-  save(drafts: readonly ImportDraft[]): Promise<{ textbooks: number; questions: number }> {
+  async readPack(file: { readonly name: string; readonly text: string }): Promise<PackDraft> {
+    return { fileName: file.name, report: readQuestionPack(file.text, await this.questions.listPacks()) };
+  }
+
+  /**
+   * 合格した問題を冊ごと・追加問題ファイルごとに保存する（1つずつ1つのトランザクション。学習記録には触らない）。
+   * 冊は同じ ID の問題を置き換え、ほかは残す。追加問題ファイルはそのファイルの問題をすべて置き換える。
+   * 科目が決まっていない冊・保存できる問題が無い冊やファイル・同じ科目の冊が2つ・同じ記号のファイルが2つ・
+   * 取り込み済みのファイルと記号が重なるファイルがあれば、何も保存せずに ValidationError
+   */
+  save(drafts: readonly ImportDraft[], packs: readonly PackDraft[] = []): Promise<ImportSaved> {
     return this.serial.run(async () => {
       const reports = drafts.map((draft) => {
         if (draft.report === null) throw new ValidationError('subject', '科目が決まっていない冊があります');
@@ -60,16 +88,38 @@ export class TextbookImportService {
       });
       const duplicated = duplicateSubjects(reports.map((r) => r.subject));
       if (duplicated.length > 0) throw new ValidationError('subject', `同じ科目の冊が2つあります（${duplicated.join('・')}）`);
-
       const importedAt = this.clock.now();
+      const packsToSave = this.packsToSave(packs, await this.questions.listPacks(), importedAt);
+
       let saved = 0;
       for (const [i, report] of reports.entries()) {
         const textbook = textbookFromReport(report, drafts[i]!.fileName, importedAt);
         await this.questions.saveTextbook(textbook, report.questions);
         saved += report.questions.length;
       }
-      return { textbooks: reports.length, questions: saved };
+      for (const { pack, report } of packsToSave) {
+        await this.questions.savePack(pack, report.questions);
+        saved += report.questions.length;
+      }
+      return { textbooks: reports.length, packs: packsToSave.length, questions: saved };
     });
+  }
+
+  /** 保存する追加問題ファイル（保存の前に、選んだファイルどうし・取り込み済みのファイルとの重なりを確かめ直す） */
+  private packsToSave(packs: readonly PackDraft[], stored: readonly ImportedPack[], importedAt: Date) {
+    const reports = packs.map((draft) => {
+      if (!draft.report.canSave()) throw new ValidationError('pack', '保存できない追加問題ファイルがあります');
+      return draft.report;
+    });
+    const sameCode = duplicateCodes(reports.map((r) => r.code!));
+    if (sameCode.length > 0) throw new ValidationError('pack', `同じ記号の追加問題ファイルが2つあります（${sameCode.join('・')}）`);
+    if (duplicateCodes(reports.map((r) => r.packId!)).length > 0) throw new ValidationError('pack', '同じ追加問題ファイル（packId）が2つあります');
+    for (const report of reports) {
+      if (packConflicts(report.packId!, report.code!, stored).length > 0) {
+        throw new ValidationError('code', `記号 ${report.code!} は取り込み済みのほかのファイルと重なります`);
+      }
+    }
+    return reports.map((report) => ({ pack: packFromReport(report, importedAt), report }));
   }
 
   listTextbooks(): Promise<Textbook[]> {
@@ -84,5 +134,15 @@ export class TextbookImportService {
   /** その科目の問題を消す（学習記録は残り、取り込み直せばまた結びつく。design.md 4.6） */
   deleteTextbook(subject: SubjectCode): Promise<void> {
     return this.serial.run(() => this.questions.deleteTextbook(subject));
+  }
+
+  /** 取り込んだ追加問題ファイル（記号の数字の順） */
+  listPacks(): Promise<ImportedPack[]> {
+    return this.questions.listPacks();
+  }
+
+  /** その追加問題ファイルの問題と情報を消す（学習記録は残り、同じファイルを取り込み直せばまた結びつく。design.md 4.8） */
+  deletePack(packId: string): Promise<void> {
+    return this.serial.run(() => this.questions.deletePack(packId));
   }
 }

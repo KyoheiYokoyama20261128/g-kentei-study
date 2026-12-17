@@ -25,6 +25,8 @@ describe('criteriaText / sessionTitle', () => {
   it('科目・難易度・対象・順番を短く', () => {
     expect(criteriaText(testCriteria())).toBe('全科目');
     expect(criteriaText(testCriteria({ subjects: ['GK02'], status: 'unanswered', order: 'shuffled' }))).toBe('機械学習・未回答・シャッフル');
+    expect(criteriaText(testCriteria({ source: 'added', status: 'unanswered' }))).toBe('全科目・追加だけ・未回答');
+    expect(criteriaText(testCriteria({ subjects: ['GK02'], source: 'textbook' }))).toBe('機械学習・教材だけ');
     expect(criteriaText(testCriteria({ subjects: ['GK01', 'GK06'], difficulties: ['basic', 'advanced'] }))).toBe('基礎・歴史・法規・倫理・基礎・応用');
     expect(criteriaText(testCriteria({ subjects: ['GK01', 'GK02', 'GK03'] }))).toBe('3科目');
     expect(criteriaText(testCriteria({ status: 'mistakes' }))).toBe('全科目・間違いノート');

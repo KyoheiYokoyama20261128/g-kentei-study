@@ -1,3 +1,4 @@
+import { ImportedPack } from '../../domain/question/ImportedPack';
 import { Question, type Choice } from '../../domain/question/Question';
 import type { SubjectCode } from '../../domain/question/SubjectCode';
 import { Textbook } from '../../domain/question/Textbook';
@@ -30,6 +31,16 @@ export interface TextbookRecord {
   readonly problemCount: number;
   readonly importedAt: string;
   readonly fileName: string;
+}
+
+/** IndexedDB の questionPacks のレコード（版1。ストアは版1で作ってあり、PR 17 で使い始めた。design.md 4.8） */
+export interface QuestionPackRecord {
+  readonly packId: string;
+  readonly code: string;
+  readonly title: string;
+  readonly questionCount: number;
+  readonly problemCount: number;
+  readonly importedAt: string;
 }
 
 export function questionToRecord(question: Question, importedAt: Date): QuestionRecord {
@@ -106,6 +117,34 @@ export function textbookFromRecord(raw: unknown): Textbook {
       problemCount: requireNumber(raw, 'problemCount', path),
       importedAt: parseDate(raw, 'importedAt', path),
       fileName: requireString(raw, 'fileName', path),
+    }),
+  );
+}
+
+export function packToRecord(pack: ImportedPack): QuestionPackRecord {
+  const s = pack.toSnapshot();
+  return {
+    packId: s.packId,
+    code: s.code,
+    title: s.title,
+    questionCount: s.questionCount,
+    problemCount: s.problemCount,
+    importedAt: s.importedAt.toISOString(),
+  };
+}
+
+/** レコード → 取り込んだ追加問題ファイルの情報。形が違えば CorruptDataError（文言は項目の名前だけ） */
+export function packFromRecord(raw: unknown): ImportedPack {
+  if (!isRecord(raw)) throw new CorruptDataError('questionPack の形式が不正です');
+  const path = 'questionPack';
+  return asCorrupt(path, () =>
+    ImportedPack.create({
+      packId: requireString(raw, 'packId', path),
+      code: requireString(raw, 'code', path),
+      title: requireString(raw, 'title', path),
+      questionCount: requireNumber(raw, 'questionCount', path),
+      problemCount: requireNumber(raw, 'problemCount', path),
+      importedAt: parseDate(raw, 'importedAt', path),
     }),
   );
 }

@@ -4,7 +4,7 @@ import { labelOfChoiceKey, type ChoiceKey } from '../../domain/question/ChoiceKe
 import type { ChoiceOrder } from '../../domain/question/ChoiceOrder';
 import type { Difficulty } from '../../domain/question/Difficulty';
 import type { ExplanationBlock, Question } from '../../domain/question/Question';
-import type { QuizCriteria, QuizStatus } from '../../domain/quiz/QuizCriteria';
+import type { QuizCriteria, QuizSource, QuizStatus } from '../../domain/quiz/QuizCriteria';
 import type { QuizSession, SessionProgress } from '../../domain/quiz/QuizSession';
 
 /**
@@ -27,8 +27,11 @@ const STATUS_NAMES: Readonly<Record<QuizStatus, string | null>> = {
   due: '復習の日',
 };
 
+/** 出どころの短い名前（すべては書かない。design.md 4.8） */
+const SOURCE_NAMES: Readonly<Record<QuizSource, string | null>> = { all: null, textbook: '教材だけ', added: '追加だけ' };
+
 /**
- * 出題条件を短く（「全科目・未回答・シャッフル」。問題数は進み具合で出すので入れない）。
+ * 出題条件を短く（「全科目・未回答・シャッフル」「全科目・追加だけ・未回答」。問題数は進み具合で出すので入れない）。
  * 学習診断から始めた演習は分野（「機械学習・大分類の名前」。2つ以上なら「2分野」）
  */
 export function criteriaText(criteria: QuizCriteria): string {
@@ -39,6 +42,8 @@ export function criteriaText(criteria: QuizCriteria): string {
   else if (criteria.subjects.length === 0) parts.push('全科目');
   else if (criteria.subjects.length <= 2) parts.push(criteria.subjects.map((s) => SUBJECT_SHORT_NAMES[s]).join('・'));
   else parts.push(`${criteria.subjects.length}科目`);
+  const source = SOURCE_NAMES[criteria.source];
+  if (source !== null) parts.push(source);
   if (criteria.difficulties.length > 0) parts.push(criteria.difficulties.map(difficultyName).join('・'));
   const status = STATUS_NAMES[criteria.status];
   if (status !== null) parts.push(status);

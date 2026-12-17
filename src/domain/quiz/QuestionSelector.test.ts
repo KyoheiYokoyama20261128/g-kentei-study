@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { answerTo } from '../../testing/answers';
+import { fictionalAddedQuestionModel } from '../../testing/fictionalPack';
 import { fictionalQuestionModel } from '../../testing/fictionalTextbook';
 import { SeededRandom } from '../../testing/SeededRandom';
 import { Bookmark } from '../learning/Bookmark';
@@ -41,6 +42,15 @@ describe('selectQuestions', () => {
     const inB = criteria({ categories: [{ subject: 'GK01', major: '架空の大分類B' }] });
     expect(numbersOf(selectQuestions(withB, none, inB, new SeededRandom(), REVIEW))).toBe('GK01-0031 GK01-0032 GK01-0033');
     expect(countMatching(withB, none, inB, REVIEW)).toBe(3);
+  });
+
+  it('出どころ（教材・追加）で絞る。追加した問題は教材の問題の後に、記号 → 番号の順', () => {
+    const withAdded = [fictionalAddedQuestionModel('T2', 1, 'GK02'), ...questions, fictionalAddedQuestionModel('T1', 2, 'GK01'), fictionalAddedQuestionModel('T1', 1, 'GK02')];
+    expect(numbersOf(selectQuestions(withAdded, none, criteria({ source: 'added' }), new SeededRandom(), REVIEW))).toBe('T1-0001 T1-0002 T2-0001');
+    expect(numbersOf(selectQuestions(withAdded, none, criteria({ source: 'added', subjects: ['GK02'] }), new SeededRandom(), REVIEW))).toBe('T1-0001 T2-0001');
+    expect(countMatching(withAdded, none, criteria({ source: 'textbook' }), REVIEW)).toBe(20);
+    expect(countMatching(withAdded, none, criteria(), REVIEW)).toBe(23);
+    expect(selectQuestions(withAdded, none, criteria(), new SeededRandom(), REVIEW).slice(-3)).toEqual(['T1-0001', 'T1-0002', 'T2-0001']);
   });
 
   it('未回答だけ＋順番どおりなら、続きの未回答から出る', () => {

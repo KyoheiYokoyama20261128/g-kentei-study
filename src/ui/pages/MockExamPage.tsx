@@ -10,11 +10,11 @@ import { CloseIcon } from '../components/icons';
 import { LoadError } from '../components/LoadError';
 import { MockExamGridSheet } from '../components/MockExamGridSheet';
 import { PageHeader } from '../components/PageHeader';
+import { QuestionMeta } from '../components/QuestionMeta';
 import { ProgressBar } from '../components/ProgressBar';
 import { StatusMessage } from '../components/StatusMessage';
 import { errorMessage } from '../format/errorMessage';
 import { finishConfirmMessage, isRemainingLow, remainingText } from '../format/mockExam';
-import { questionMetaText } from '../format/quiz';
 import { useActiveMockExam } from '../hooks/useActiveMockExam';
 import { useElapsed } from '../hooks/useElapsed';
 import { useRemainingMs } from '../hooks/useRemainingMs';
@@ -243,7 +243,7 @@ function ExamQuestion({
   const selection = exam.currentSelection();
   return (
     <>
-      <p className="quiz__meta">{questionMetaText(question)}</p>
+      <QuestionMeta question={question} />
       <p className="quiz__stem">{question.stem}</p>
       <ol className="choice-list" aria-label="選択肢">
         {order.keys.map((key) => (

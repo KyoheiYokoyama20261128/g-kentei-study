@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { choosePdfs, fakePdf, importFictionalBooks, setUp } from './support';
+import { fictionalPackText } from '../src/testing/fictionalPack';
+import { choosePacks, choosePdfs, fakePdf, importFictionalBooks, packFile, setUp } from './support';
 
 /**
  * アクセシビリティの確認（design.md 5.4・7.1）。主な画面とダイアログを axe で調べ、ライト・ダークの両方で違反が無いことを確かめる。
@@ -139,6 +140,44 @@ test('模試（準備・解く・問題の一覧・結果）', async ({ page }) 
   await expect(page.getByText(/^29問中 1問 正解/)).toBeVisible();
   await page.locator('.exam-review__item summary').first().click();
   await expectAccessible(page, '模試の結果');
+});
+
+test('追加問題（取り込み・出題条件・演習・設定）', async ({ page }) => {
+  await page.goto('./#/import');
+  await choosePdfs(page, [fakePdf('first.pdf', 'fake:GK01')]);
+  // 合格・読めない・記号の重なり（同じ記号 T1 の別のファイル）
+  await choosePacks(page, [
+    packFile('T1.gkq.json', fictionalPackText({ count: 6 })),
+    packFile('broken.gkq.json', '{'),
+    packFile('other.gkq.json', fictionalPackText({ packId: '0f6b2d1e-8c3a-4e5f-a7b9-1d2c3e4f5a6b', title: '別の架空の教科書' })),
+  ]);
+  await expect(page.getByText(/^同じ記号（T1）か同じファイルが2つあります/)).toHaveCount(2);
+  await expect(page.getByText('JSON として読めませんでした')).toBeVisible();
+  await expectAccessible(page, '取り込み（追加問題ファイル）');
+
+  await page.getByRole('button', { name: 'other.gkq.json を外す' }).click();
+  await page.getByRole('button', { name: '保存する（1冊・追加1件・156問）' }).click();
+  await expect(page.getByText(/を保存しました$/)).toBeVisible();
+
+  await page.goto('./#/quiz/new');
+  await page.getByRole('group', { name: '出どころ' }).getByRole('radio', { name: '追加だけ' }).check();
+  await expect(page.getByText('該当 6問（すべて出します）')).toBeVisible();
+  await expectAccessible(page, '出題条件（出どころ）');
+
+  await page.getByRole('button', { name: '6問で始める' }).click();
+  await expect(page.locator('.quiz__added')).toBeVisible();
+  await expectAccessible(page, '演習（追加した問題）');
+  await correctChoice(page).click();
+  await expect(page.getByText(/^もとにした箇所: /)).toBeVisible();
+  await expectAccessible(page, '演習（追加した問題・解説）');
+  await page.getByRole('button', { name: '演習を中断してホームへ' }).click();
+
+  await page.goto('./#/settings');
+  await expect(page.getByText('次に作るファイルの記号: T2')).toBeVisible();
+  await expectAccessible(page, '設定（追加問題）');
+  await page.getByRole('button', { name: 'T1 を削除' }).click();
+  await expect(page.getByRole('dialog', { name: 'T1 の追加問題を削除しますか？' })).toBeVisible();
+  await expectAccessible(page, '追加問題の削除の確認');
 });
 
 test('見つからない画面', async ({ page }) => {

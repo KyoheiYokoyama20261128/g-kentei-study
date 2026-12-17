@@ -6,6 +6,7 @@ import { QuestionId } from '../../domain/question/QuestionId';
 import { LocalDate } from '../../domain/shared/LocalDate';
 import { answerTo } from '../../testing/answers';
 import { FixedClock } from '../../testing/fakes';
+import { fictionalAddedQuestionModel } from '../../testing/fictionalPack';
 import { fictionalBook } from '../../testing/questionRepositoryContract';
 import { SerialExecutor } from '../SerialExecutor';
 import { LearningService } from './LearningService';
@@ -68,6 +69,16 @@ describe('LearningService', () => {
     expect(await service.dueForReview(LocalDate.of(2026, 12, 18))).toHaveLength(3);
     await questions.deleteTextbook('GK02');
     expect(await service.dueForReview(LocalDate.of(2026, 12, 18))).toEqual([]);
+  });
+
+  it('recordedPackCodes: 回答・ブックマークに残っている追加した問題の記号（問題を消した後も。教材の問題は入れない）', async () => {
+    const { service, records, book } = await setup();
+    expect(await service.recordedPackCodes()).toEqual([]);
+    await records.addAnswer(answerTo(book.questions[0]!, { at: '2026-12-17T00:00:00.000Z', correct: true }));
+    await records.addAnswer(answerTo(fictionalAddedQuestionModel('T2', 1, 'GK02'), { at: '2026-12-17T00:00:00.000Z', correct: true }));
+    await records.addAnswer(answerTo(fictionalAddedQuestionModel('T2', 3, 'GK02'), { at: '2026-12-17T00:01:00.000Z', correct: false }));
+    await service.setBookmark(QuestionId.added('T5', 1), true);
+    expect(await service.recordedPackCodes()).toEqual(['T2', 'T5']);
   });
 
   it('recordOf: 1問の履歴（記録が無ければ空）', async () => {

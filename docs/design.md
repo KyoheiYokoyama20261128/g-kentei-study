@@ -44,7 +44,7 @@ G検定の受験勉強を、iPhone のすきま時間に片手で進める。手
 | 第1段階 | 教材の取り込み（検証つき）、演習（即採点・解説）、出題条件、選択肢のシャッフル、続きから再開、回答の記録 | これだけで勉強を始められる |
 | 第2段階 | 間違いノート・ブックマーク、学習記録のバックアップ、試験日までの日数と今日の目標 | 毎日続ける・データを守る |
 | 第3段階 | 模試モード、学習診断（次にやるべき分野）、間隔をあけた復習 | 本番に近づける・苦手をつぶす |
-| 予定 | 問題の追加（6冊の PDF とは別の教科書をもとに、Claude が問題を作る。取り込み方は 4.8） | 問題を増やす |
+| 追加 | 問題の追加（6冊の PDF とは別の教科書をもとに、Claude が問題を作る。取り込み方は 4.8。PR 17） | 問題を増やす |
 | 見送り | 端末間の同期、AI による追加解説、音声読み上げ | 差し替え口だけ用意する（8.3） |
 
 ### 0.5 レイヤー構成（全体像）
@@ -99,7 +99,8 @@ g-kentei-study/
 │   ├── check-no-materials.mjs    # 教材が混ざっていないかの確認（CI と手元。7.2）
 │   ├── check-no-materials.test.ts
 │   ├── render-icons.mjs          # アイコンの PNG を SVG から作り直す（アイコンを変えたときだけ手元で）
-│   └── (予定) check-pack.mjs     # 追加問題ファイルの形式の検証（npm run check:pack。4.8）
+│   ├── check-pack.mjs            # 追加問題ファイルの検証（npm run check:pack。取り込みと同じ検証を Node で。4.8）
+│   └── check-pack.test.ts
 ├── tests/
 │   └── fixtures/                 # 実物の教材 PDF を置く場所（コミットしない。.gitignore 済み）
 ├── private/                      # 作った追加問題ファイルの置き場所（コミットしない。.gitignore 済み。4.8）
@@ -116,8 +117,9 @@ g-kentei-study/
 │   ├── mockExam.spec.ts          # 模試（解く・問題の一覧・時間・結果）
 │   ├── stats.spec.ts             # 学習診断
 │   ├── review.spec.ts            # 間隔をあけた復習
+│   ├── packs.spec.ts             # 問題の追加（追加問題ファイルの取り込み・出どころで絞る・「追加」の印・置き換え・記号の重なり・削除。PR 17）
 │   ├── a11y.spec.ts              # アクセシビリティ（axe。主な画面とダイアログ・ライトとダーク。PR 16）
-│   └── offline.spec.ts           # 本番ビルドでオフラインでも解ける・オフラインでは取り込めないと知らせる（PR 16）
+│   └── offline.spec.ts           # 本番ビルドでオフラインでも解ける・オフラインでは PDF を取り込めないと知らせる（PR 16）・追加問題ファイルは取り込める（PR 17）
 ├── public/
 │   └── icons/                    # PWA のアイコン（自作。icon.svg・icon-maskable.svg から 192・512・maskable・apple-touch-icon 180・favicon の PNG を作る）
 ├── index.html
@@ -151,13 +153,14 @@ g-kentei-study/
     │   │   └── errors.ts         # DomainError / ValidationError
     │   ├── question/
     │   │   ├── SubjectCode.ts    # 'GK01'〜'GK06'
-    │   │   ├── QuestionId.ts     # 'GK02-0003'・（予定）追加した問題の 'T1-0001'
+    │   │   ├── QuestionId.ts     # 'GK02-0003'・追加した問題の 'T1-0001'
     │   │   ├── Difficulty.ts     # basic / standard / advanced（基礎・標準・応用）
     │   │   ├── ChoiceKey.ts      # 教材の記号 a〜d（ア〜エ）
     │   │   ├── ChoiceOrder.ts    # 表示の順（シャッフル）と表示の記号
     │   │   ├── Question.ts       # 問題（不変）
     │   │   ├── Textbook.ts       # 取り込んだ1冊の情報
-    │   │   ├── (予定) questionPack.ts # 追加問題ファイルの形式と検証（4.8）
+    │   │   ├── ImportedPack.ts   # 取り込んだ追加問題ファイルの情報（packId・記号・名前・問題数。4.8）
+    │   │   ├── questionPack.ts   # 追加問題ファイルの形式と検証・記号の重なり・次に作るファイルの記号（4.8）
     │   │   └── QuestionRepository.ts
     │   ├── textbook/             # 教材 PDF の解析と検証（pdf.js に依存しない）
     │   │   ├── PageText.ts       # ページの大きさと文字の断片の型
@@ -230,6 +233,7 @@ g-kentei-study/
     │   └── fictionalSamples.ts   # 架空の問題を数問
     ├── testing/                  # テストの補助
     │   ├── fictionalTextbook.ts  # 架空の教材を実物と同じ配置の断片にする（4.7）
+    │   ├── fictionalPack.ts      # 架空の追加問題ファイル（テストの中で文字列として作る。4.8）
     │   ├── minimalPdf.ts         # テストの中で小さな PDF を作る（フォントは埋め込まない。4.7）
     │   ├── SeededRandom.ts       # 決まった乱数
     │   ├── fakes.ts              # 固定の Clock・IdGenerator など
@@ -261,10 +265,12 @@ g-kentei-study/
         │   ├── BookmarkButton.tsx    # ヘッダーの ☆（S3・S5。押した値をすぐ見せ、保存の通知で読み直す）
         │   ├── Chips.tsx             # 複数選べるチップ（ToggleChips）・1つを選ぶチップ（ChoiceChips。ラジオボタン）・画面の中のタブ（SegmentedControl）
         │   ├── ImportReportView.tsx  # 取り込みの冊ごとの結果（✓ ⚠ ？ ✗・番号と理由・科目の選択・同じ科目）
+        │   ├── PackReportView.tsx    # 取り込みの追加問題ファイルごとの結果（ID と理由・記号の重なり。4.8）
+        │   ├── QuestionMeta.tsx      # 問題の上の小さな行（科目・大分類・難易度。追加した問題は「追加」の印）
         │   ├── LoadError.tsx / DataVersionScreen.tsx # 読み込めない（新しい版のデータ・保存できない）・ほかのタブが新しい版で開いた
         │   ├── Modal.tsx / ConfirmDialog.tsx / StartQuizConfirm.tsx（新しく始めますか？）/ BottomActionBar.tsx / PageHeader.tsx
         │   ├── ErrorBoundary.tsx / ErrorDetails.tsx / StatusMessage.tsx / icons.tsx
-        ├── format/                   # 表示専用の整形（割合・時間・問題点の文言・難易度の名前など。演習・結果・詳細・出題条件の文言は quiz.ts、ホームは home.ts、間違いノート・ブックマークは notebook.ts、バックアップは backup.ts、試験日と今日の目標は studyPlan.ts、模試は mockExam.ts、学習診断は stats.ts）
+        ├── format/                   # 表示専用の整形（割合・時間・問題点の文言・難易度の名前など。演習・結果・詳細・出題条件の文言は quiz.ts、ホームは home.ts、間違いノート・ブックマークは notebook.ts、バックアップは backup.ts、試験日と今日の目標は studyPlan.ts、模試は mockExam.ts、学習診断は stats.ts、追加問題ファイルの検証の結果は packReport.ts（check:pack と共用））
         ├── hooks/                    # useActiveQuiz（途中の演習と今の問題）・useActiveMockExam（途中の模試と問題）・useRemainingMs（模試の残り時間。1秒ごとと前面に戻ったとき）・useLoad（読み込みと変更の通知での読み直し）・useTextbooks・useElapsed（elapsedTimer.ts）・useFontSizeSetting（文字の大きさを html に）・useNow（0時と前面に戻ったときに「今日」を切り替える。msUntilNextLocalMidnight.ts）・useStartQuiz（S2・S8・S12 から演習を始める。途中の演習があれば確認）など。importBooks.ts（取り込みの画面の状態）・quizSetup.ts（出題条件の初期値）
         ├── staleVersion.ts           # 新しい版の公開後に一度だけ読み込み直す
         ├── ServiceContext.tsx
@@ -295,8 +301,8 @@ g-kentei-study/
 
 #### `QuestionId`（値。ブランド付きの文字列）
 - 形: 教材の PDF の問題は `GK02-0003`（科目コード＋`-`＋4桁の番号）。追加した問題（4.8）は `T1-0001`（追加問題ファイルの記号＋`-`＋4桁の番号）で、科目は ID に入れない（作った後で科目を直しても ID が変わらず、記録が切れないように）。IndexedDB のキー・`Map` のキーにそのまま使えるよう、中身は文字列にする（`string & { __brand }`）。
-- `QuestionId.of(subject, number)` / `QuestionId.parse(text)`（形が違えば `ValidationError`）/ `QuestionId.subjectOf(id)` / `QuestionId.numberOf(id)` / `QuestionId.compare(a, b)`（科目 → 番号の順）。
-- 追加した問題の形（`T1-0001`）を受け付けるのは、追加問題ファイルを作る 7章 #17 から（それまでは `GK0[1-6]-` の形だけ）。
+- `QuestionId.of(subject, number)` / `QuestionId.added(code, number)`（追加した問題。PR 17）/ `QuestionId.parse(text)`（どちらの形でもなければ `ValidationError`）/ `QuestionId.isAdded(id)` / `QuestionId.subjectOf(id)`（教材の問題の科目。追加した問題は `null`）/ `QuestionId.codeOf(id)`（`GK02`・`T1`）/ `QuestionId.numberOf(id)` / `QuestionId.compare(a, b)`（教材の問題が先で科目 → 番号、追加した問題は記号の数字 → 番号の順）。
+- 記号の形は `T` と 1〜999 の数字（`T1`・`T12`。`T0`・`T01` は不可。`isPackCode`）。
 
 #### `Difficulty`（型）
 `'basic' | 'standard' | 'advanced'`。教材の「基礎」「標準」「応用」に対応する（`difficultyFromLabel(label)`。画面の名前は `ui/format`）。
@@ -325,9 +331,9 @@ g-kentei-study/
 
 | プロパティ | 型 | 説明 |
 |---|---|---|
-| `id` | `QuestionId` | `GK02-0003` |
-| `subject` | `SubjectCode` | |
-| `number` | `number` | 冊の中の番号（1〜150） |
+| `id` | `QuestionId` | `GK02-0003`・`T1-0001` |
+| `subject` | `SubjectCode` | 追加した問題は、ファイルに書いた科目（ID には入れない） |
+| `number` | `number` | 冊の中の番号（1〜150）。追加した問題はファイルの中の番号（ID の4桁） |
 | `majorCategory` | `string` | 大分類（教材の文字のまま） |
 | `minorCategory` | `string` | 小分類（教材の文字のまま） |
 | `difficulty` | `Difficulty` | |
@@ -341,7 +347,7 @@ g-kentei-study/
 
 | メソッド | 説明 |
 |---|---|
-| `static create(params): Question` | 検証して作る（選択肢が a〜d の4つ、文が空でない、ID と科目・番号が合う）。合わなければ `ValidationError` |
+| `static create(params): Question` | 検証して作る（選択肢が a〜d の4つ、文が空でない、ID と科目・番号が合う）。合わなければ `ValidationError`。追加した問題（`source: 'added'`）は ID が `T1-0001` の形で番号が合うこと、`reference` が空でないことも確かめる（PR 17） |
 | `isCorrect(key): boolean` | |
 | `choice(key): Choice` | |
 | `explanationsInReadingOrder(chosen, order): ExplanationBlock[]` | 採点後に出す解説の順（選んだ肢 → 正解の肢 → 総合解説 → 残りの肢。正解を選んだら選んだ肢＝正解の肢を1回だけ。5.3 S3）。順を決めるのは業務ルールなのでドメインに置く。`ChoiceOrder` と同じ 7章 #7 で足す |
@@ -359,6 +365,19 @@ g-kentei-study/
 | `importedAt` | `Date` | 最後に取り込んだ日時 |
 | `fileName` | `string` | 選んだファイルの名前（この端末の中だけ。画面の「取り込み済み」に出す） |
 | `problemCount` | `number` | 取り込みのときに不合格だった問題の数（0 なら全問合格） |
+
+#### `ImportedPack`（取り込んだ追加問題ファイルの情報。PR 17）
+
+| プロパティ | 型 | 説明 |
+|---|---|---|
+| `packId` | `string` | キー（ファイルの UUID。小文字にそろえる） |
+| `code` | `string` | 記号（`T1`。取り込み済みのファイルの中で重ならない） |
+| `title` | `string` | ファイルの名前（`title`。設定の画面に出す） |
+| `questionCount` | `number` | 保存した問題の数 |
+| `problemCount` | `number` | 不合格だった問題の数 |
+| `importedAt` | `Date` | 最後に取り込んだ日時 |
+
+追加問題ファイルの形式と検証（`questionPack.ts`）は 4.8。
 
 ### 2.3 教材の解析と検証（`domain/textbook/`）
 
@@ -489,7 +508,8 @@ export function dueForReview(questions, records, context: ReviewContext): Review
 | `difficulties` | `readonly Difficulty[]` | 空ならすべて |
 | `status` | `'all' \| 'unanswered' \| 'mistakes' \| 'bookmarked' \| 'due'` | 対象。間違いノートは `isInMistakeNotebook`、ブックマークは `isBookmarked` で選ぶ（PR 10）。復習の日が来た問題（`'due'`。第3段階。PR 15）は `isDueForReview`（2.4） |
 | `categories` | `readonly QuizCategory[]`（`{ subject, major }`。第3段階。PR 14） | 分野（科目と大分類）。空ならすべて。学習診断の提案から始めるときだけ使う（S2 では選べず、前回の条件にも持ち込まない）。`quizCriteria` では省けて（空）、重複を除いて科目の順に並べる。「続きから」のカードでは「DL基礎・大分類の名前・未回答」（2つ以上なら「2分野」） |
-| `order` | `'sequential' \| 'shuffled'` | 順番どおり（科目 → 番号）／シャッフル |
+| `source` | `'all' \| 'textbook' \| 'added'` | 出どころ（PR 17。4.8）。すべて／教材の PDF の問題だけ／追加した問題だけ。`quizCriteria` では省けて（`'all'`）、保存済みの条件に無ければ `'all'` と読む。「続きから」のカードでは「教材だけ」「追加だけ」（すべては書かない） |
+| `order` | `'sequential' \| 'shuffled'` | 順番どおり（科目 → 番号。追加した問題は教材の問題の後に記号 → 番号）／シャッフル |
 | `limit` | `number \| null` | 問題数（null はすべて） |
 
 - `quickStartCriteria(unansweredCount, limit)`: ホームの「すぐに解く」の条件（5.3 S1）。未回答があれば全科目の未回答から順番どおりに `limit` 問（続きの未回答から出る）、未回答が無ければ全科目からシャッフルで `limit` 問。`limit` は `QUICK_START_LIMIT`（`src/config/quiz.ts`。10問）。
@@ -593,14 +613,20 @@ export class TextbookImportService {
        signal?: AbortSignal): Promise<ImportDraft>;
   /** 科目を選び直す（見つからなかった・違っていたとき） */
   withSubject(draft: ImportDraft, subject: SubjectCode): ImportDraft;
-  /** 合格した問題を冊ごとに保存する（同じ ID は置き換え、ほかは残す。学習記録には触らない） */
-  save(drafts: readonly ImportDraft[]): Promise<{ textbooks: number; questions: number }>;
+  /** （PR 17）追加問題ファイルを読んで検証する（保存はしない。取り込み済みのファイルとの記号の重なりも見る。4.8） */
+  readPack(file: { name: string; text: string }): Promise<PackDraft>;
+  /** 合格した問題を冊ごと・追加問題ファイルごとに保存する（冊が先。学習記録には触らない） */
+  save(drafts: readonly ImportDraft[], packs?: readonly PackDraft[]): Promise<{ textbooks: number; packs: number; questions: number }>;
   listTextbooks(): Promise<Textbook[]>;
-  deleteTextbook(subject: SubjectCode): Promise<void>;   // 学習記録は消さない
+  deleteTextbook(subject: SubjectCode): Promise<void>;   // 学習記録・追加した問題は消さない
+  listPacks(): Promise<ImportedPack[]>;                   // （PR 17）
+  deletePack(packId: string): Promise<void>;             // （PR 17）学習記録は消さない
 }
 // ImportDraft = { fileName, parsed: ParsedTextbook, report: TextbookReport | null（科目が決まるまで null） }
+// PackDraft = { fileName, report: QuestionPackReport }
 ```
 - `save` は、科目が決まっていない冊・保存できる問題が無い冊（`report.canSave()` が false）・同じ科目の冊が2つ（`duplicateSubjects`）があれば、何も保存せずに `ValidationError`（画面はその前に止める。4.5）。
+- `save` は追加問題ファイルについても、保存できないファイル・同じ記号か同じ `packId` のファイルが2つ・取り込み済みのほかのファイルとの記号の重なり（保存の直前に読み直して確かめる）があれば、何も保存せずに `ValidationError`（4.8）。
 - 冊の情報は `textbookFromReport`（`domain/textbook/importPlan.ts`）で作る。`problemCount` は「150問のうち今回保存しなかった問題の数」（不合格・欠番・重複）、`importedAt` は保存した時刻（`Clock`）。
 
 #### `QuizService`
@@ -635,6 +661,7 @@ export class QuizService {
 - `setBookmark(id, bookmarked)`（☆ を付ける・外す。`Bookmark.create(id, bookmarked, clock.now())` を `serial` の中で保存する）。
 - `subscribe` は回答・ブックマーク・問題の変更を知らせる（別のタブでの変更も）。
 - （第2段階）`todayGoal(examDate, today): Promise<TodayGoal>`（ホームの試験までの日数と今日の目標。いま取り込んである問題と回答から `StudyPlan` で導く。試験日は設定から、今日は画面の `useNow`（0時で切り替わる）から受け取る）。
+- （PR 17）`recordedPackCodes(): Promise<string[]>`（回答・ブックマークに残っている追加した問題の記号。設定の画面の「次に作るファイルの記号」で、消したファイルの記号を避ける。4.8）。
 - （第3段階）`stats(): Promise<LearningStats>`・`recommendations(): Promise<Recommendation[]>`（学習診断。PR 14。しきい値は `DIAGNOSIS_RULES`）・`dueForReview(today): Promise<ReviewEntry[]>`（復習の日が来た問題。ホームの「今日の復習」・S8 の復習の日のタブ。PR 15。今日は画面の `useNow` から受け取る）。
 
 #### `SkippedRecordsService`
@@ -694,8 +721,17 @@ export interface QuestionRepository {
   listTextbooks(): Promise<Textbook[]>;
   /** 1冊分を1つのトランザクションで保存する。同じ ID の問題は置き換え、ほかの問題は残す */
   saveTextbook(textbook: Textbook, questions: readonly Question[]): Promise<void>;
-  /** その科目の問題と冊の情報を消す（学習記録は別のストアなので残る） */
+  /** その科目の教材の問題と冊の情報を消す（追加した問題は消さない。学習記録は別のストアなので残る） */
   deleteTextbook(subject: SubjectCode): Promise<void>;
+  /** （PR 17）取り込んだ追加問題ファイルの情報（記号の数字の順。4.8） */
+  listPacks(): Promise<ImportedPack[]>;
+  /**
+   * （PR 17）追加問題ファイル1つ分を1つのトランザクションで保存する。その記号の問題はすべて置き換える（今回保存しない問題は消す）。
+   * 記号をほかのファイル（別の packId）が使っている・同じファイルを前は別の記号で取り込んでいたら、何も保存せずに ValidationError
+   */
+  savePack(pack: ImportedPack, questions: readonly Question[]): Promise<void>;
+  /** （PR 17）そのファイルの問題と情報を消す（学習記録は残る） */
+  deletePack(packId: string): Promise<void>;
   /** 読み込めなかった（壊れた）レコードがあれば1回だけ報告する（{ count, subjects }。3.3） */
   takeSkippedReport(): Promise<SkippedQuestionsReport | null>;
   subscribe(listener: () => void): () => void;
@@ -771,12 +807,12 @@ export class StorageUnavailableError extends Error {}
 
 | ストア | キー | インデックス | 中身 | 段階 |
 |---|---|---|---|---|
-| `questions` | `id`（`GK02-0003`） | `subject` | 問題（3.3） | 1 |
+| `questions` | `id`（`GK02-0003`・`T1-0001`） | `subject` | 問題（3.3。教材の問題も追加した問題も） | 1 |
 | `textbooks` | `subject` | — | 取り込んだ冊の情報 | 1 |
 | `answers` | `id`（UUID） | `questionId`・`answeredAt` | 回答 | 1 |
 | `sessions` | `id`（UUID） | `kind`・`updatedAt` | 演習のセッション（`kind: 'practice'`）と模試（`kind: 'mock'`。PR 13） | 1 |
 | `bookmarks` | `questionId` | — | ブックマーク | 2（ストアは版1で作っておく） |
-| `questionPacks` | `packId` | `code`（一意） | 取り込んだ追加問題ファイルの情報（記号 `T1`・名前・問題数・取り込んだ日時。4.8） | 予定（ストアは版1で作っておく） |
+| `questionPacks` | `packId` | `code`（一意） | 取り込んだ追加問題ファイルの情報（記号 `T1`・名前・問題数・取り込んだ日時。4.8） | PR 17（ストアは版1で作ってある） |
 
 - 教材の中身は `questions` だけにある。`answers`・`bookmarks` は問題 ID・記号・時刻・数値だけで、教材の文を持たない（バックアップをこの2つと設定から作れば教材が混ざらない）。`sessions` も問題の文は持たないが、学習診断から始めた演習の条件（`criteria.categories`）だけは大分類の名前を持つ（端末の中だけ。バックアップには入れない。PR 14）。
 - 第2段階・第3段階で使うストアも版1で作っておく（空のストアは場所を取らず、段階ごとに DB の版を上げずに済む）。
@@ -804,16 +840,24 @@ export class StorageUnavailableError extends Error {}
   "correctKey": "c",
   "overallExplanation": "架空の総合解説。",
   "syllabusNote": "架空のシラバス 2099年版",
+  "reference": null,
   "source": "textbook",
   "importedAt": "2026-12-16T12:00:00.000Z"
 }
 ```
+- 追加した問題（PR 17）は `"id": "T1-0001"`・`"number": 1`・`"source": "added"` で、`reference` にもとにした箇所が入る（`syllabusNote` は `null` のことが多い）。教材の問題と同じストア・同じ形なので、版は上げない。
 - 肢別の解説の先頭の「ア：」と【正】【誤】の印は外して持つ（印は `correctKey` と同じ意味なので重ねて持たない。印の数と正答の一致は取り込みのときに確かめる。4.4）。
 
 `textbooks`
 ```json
 { "subject": "GK02", "questionCount": 150, "problemCount": 0, "importedAt": "2026-12-16T12:00:00.000Z", "fileName": "（選んだファイルの名前）" }
 ```
+
+`questionPacks`（PR 17 で使い始めた。ストアは版1で作ってあるので DB の版は上げない）
+```json
+{ "packId": "7a0c3f52-…", "code": "T1", "title": "架空の教科書 第1〜3章", "questionCount": 12, "problemCount": 0, "importedAt": "2026-12-17T12:00:00.000Z" }
+```
+- 読み書きは `QuestionMapper`（`packToRecord`・`packFromRecord`）。壊れたレコードは読み飛ばす（`console.warn` は項目の名前だけ。同じファイルを取り込み直せば作り直せる）。
 
 `answers`
 ```json
@@ -837,6 +881,7 @@ export class StorageUnavailableError extends Error {}
 - `retryOf` は結果の画面からのやり直しなら `{ "sessionId": "…", "which": "wrong" }`（`"skipped"` も）。PR 8 で足した項目で、項目が無いレコード（PR 7 の版で保存したもの）は `null` として読む。読み方を広げただけなので DB の版は上げない。
 - `criteria.categories` は分野の並び（`[{ "subject": "GK03", "major": "架空の大分類B" }]`。ふだんは `[]`）。PR 14 で足した項目で、項目が無いレコード（PR 13 までの版）は `[]` として読む（同じく版は上げない）。中身があるのは学習診断から始めた演習だけ。設定の `lastCriteria` も同じ形だが、出題条件（S2）では分野を選べないので、いつも `[]`。
 - `criteria.status` の `"due"`（復習の日が来た問題）は PR 15 で足した値。読める値を広げただけなので版は上げない（演習のセッション・設定の `lastCriteria`・バックアップの設定で同じ）。
+- `criteria.source`（`"all"`・`"textbook"`・`"added"`）は PR 17 で足した項目で、項目が無いレコード（PR 16 までの版）は `"all"` として読む（同じく版は上げない。設定の `lastCriteria` も同じ）。
 
 `sessions`（模試。第3段階。PR 13 で使い始めた。版1のストアに新しい `kind` を足しただけなので DB の版は上げない）
 ```json
@@ -1131,6 +1176,16 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 - 学習記録・バックアップは教材の問題と同じ（ID で参照し、バックアップに問題は入れない）。追加問題ファイルそのものはアプリから書き出さない（教材データの書き出し機能を作らないルール）。利用者がファイルを手元に持っておく。
 - 実装は第1段階の後（7章 #17）。形式の検証は純粋な関数（`domain/question/questionPack.ts`）にし、Claude がファイルを作ったときにも同じ検証を手元で動かせるようにする（`npm run check:pack <ファイル>`）。
 
+#### 実装で決めたこと（PR 17）
+- **選ぶ欄**: S6 に［PDF を選ぶ］とは別に［追加問題ファイルを選ぶ］を置く。追加問題ファイルの欄は種類で絞らない（`accept` を付けない。iOS の「ファイル」では `.json` を指定すると JSON のファイルが選べなくなるため。バックアップの読み込みと同じ）。名前が `.json` で終わるファイルは追加問題ファイルとして読み（`isPackFileName`。iOS が名前に「 2」などを足しても読めるよう `.gkq.json` までは見ない）、それ以外は PDF として読む。どちらの欄で選んでも同じ。追加問題ファイルは pdf.js を使わないので、オフラインでも取り込める。
+- **検証**（`validateQuestionPack(raw, imported)`）: 先にファイルの形（JSON か・オブジェクトか・`format`・`schemaVersion`）を見て、違えば問題は見ない。アプリより新しい版なら「新しい版（2）の追加問題ファイルです。アプリを再読み込みして…」。次に `packId`（UUID）・`code`・`title`・`createdAt`・`questions`（1問以上）。問題ごとには、ID の形（`T1-0001`）・教材の問題の ID の形でない・ファイルの記号で始まる・重複しない（同じ ID が2つあれば両方とも不合格）を見てから `Question.create`（`source: 'added'`。`syllabusNote` と `reference` は項目が無ければ `null` と読み、`reference` が空なら不合格）。ファイルの問題点が1つでもあれば保存できない。問題点の文言（`ui/format/packReport.ts`）は ID（読めなければ「n問目」）・項目の名前・種類だけ。
+- **記号の重なり**: 取り込み済みのほかのファイル（別の `packId`）が同じ記号を使っていれば保存できない（「記号 T1 は取り込み済みのほかのファイルが使っています。別の記号で作り直してください」）。同じファイル（同じ `packId`）を前と違う記号で選んでも保存できない（「このファイルは記号 T1 で取り込み済みです。同じ記号で作り直してください」）。一度に選んだ中で記号か `packId` が重なる2つは、どちらも保存しない（どちらかを外すまで「同じ記号（T1）か同じファイルが2つあります…」）。保存の直前（`TextbookImportService.save`）とトランザクションの中（`savePack`）でもう一度確かめる。
+- **置き換え**: 取り込み直すと、その記号の問題をすべて消してから、今回合格した問題を入れる（今回不合格だった問題も消える。直したファイルを取り込み直せば戻る）。冊と追加問題ファイルは、冊を先に保存する。
+- **消す**: 教材の冊を消しても、同じ科目の追加した問題は消さない。追加問題ファイルを消すと、その記号の問題とファイルの情報だけを消す。
+- **次に作るファイルの記号**（`nextPackCode`）: 取り込み済みの記号と、学習記録（回答・ブックマーク）に残っている追加した問題の記号（`LearningService.recordedPackCodes`）の、数字のいちばん大きいものの次。消したファイルの記号を別のファイルに使うと、前の問題への回答が新しい問題に結びついてしまうので避ける。設定の画面のこの記号を Claude に伝えてファイルを作る（消したファイルと同じ記号のファイルを別の `packId` で作って取り込むことはアプリでは断れないので、作る側で守る）。
+- **出題**: 出題条件の `source`（すべて・教材だけ・追加だけ。2.5）で絞る。S2 の「出どころ」は追加問題ファイルがあるときだけ出す。ホーム・S2 の「教材がまだありません」と科目のチップの「未取り込み」は教材の冊だけで決める。模試には出さない（`selectForMockExam`。2.6）。診断・間違いノート・復習・ブックマークは教材の問題と同じに扱う（分類の名前が違えば別の分野）。
+- **`npm run check:pack <ファイル>…`**（`scripts/check-pack.mjs`）: 取り込みと同じ `validateQuestionPack` と同じ文言を、Vite の `runnerImport` で Node から動かす。出すのはファイル名・記号・問題数・問題点だけで、名前（`title`）と問題の文は出さない。取り込み済みの記号との重なりは端末の中にしか無いので見ない（S6 で見る）。名前が `.gkq.json` で終わらなければ注意を出す。終了コードは全部合格で 0、問題が1つでもあれば 1、ファイルの指定が無ければ 2。
+
 ---
 
 ## 5. 画面
@@ -1241,6 +1296,8 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 ├──────────────────────────────────┤
 │ 科目   [全科目] [基礎・歴史] [機械学習]│ 複数選べるチップ（短い名前）
 │        [DL基礎] [DL応用] [社会実装] … │
+│ 出どころ (●すべて) (○教材だけ)       │ 追加問題ファイルがあるときだけ（PR 17）
+│        (○追加だけ)                  │
 │ 難易度 [基礎] [標準] [応用]          │ 選ばなければすべて
 │ 対象   (●すべて) (○未回答だけ)       │
 │        (○間違いノート) (○ブックマーク) │
@@ -1259,7 +1316,8 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 - 問題数の選択肢は `QUESTION_COUNT_OPTIONS`（`src/config/quiz.ts`。10・20・30・すべて）。
 - 対象は「すべて」「未回答だけ」「間違いノート」「ブックマーク」（PR 10）「復習の日が来た問題」（PR 15。今日は開いたときの端末ローカルの日付）。「続きから」のカードの見出しでは「全科目・間違いノート」「全科目・復習の日」のように出す（`criteriaText`）。
 - 「該当 n問」は `QuizService.countMatching`（問題数は数えない）。出す数が該当より少なければ「（このうち 10問を出します）」、そうでなければ「（すべて出します）」。0問なら「条件に合う問題がありません。条件を変えてください」を添え、［始める］は押せない。
-- 教材が1冊も無いときは、ホームと同じ取り込みの案内を出す。
+- 出どころ（PR 17。4.8）は追加問題ファイルを1つ以上取り込んだときだけ、科目の次に出す（すべて・教材だけ・追加だけ）。無いときは前回の条件にあっても「すべて」にする。「続きから」のカードの見出しでは「全科目・追加だけ・未回答」のように出す。科目のチップの「未取り込み」は教材の冊だけで決める（追加した問題の科目は見ない）。
+- 教材が1冊も無いときは、ホームと同じ取り込みの案内を出す（追加問題ファイルだけでは演習を始めない。追加した問題は教材の問題に足して使うもののため）。
 
 #### S3 演習（答える前）
 ```
@@ -1309,6 +1367,7 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 - 正解の肢は緑の実線の枠＋「○ 正解」、選んだ誤りの肢は赤の破線の枠＋「✗ あなたの回答」（色の見分けにくい人にも線の形と文字で分かるように）。
 - 選択肢をシャッフルしているとき（表示の順が教材と違うとき）は、答えた後に各肢へ「教材ではイ」を小さく添える（総合解説が教材の記号で肢を指していても追えるように。8.2 Q4）。
 - 最後の問題では［次へ］の代わりに［結果を見る］。
+- 追加した問題（PR 17。4.8）は、問題の上の小さな行の先頭に枠付きの「追加」の印を出し（`QuestionMeta`。S5・S10・S11 も同じ）、解説の最後（「対象：」の行の位置）に「もとにした箇所: 架空の教科書 第2章 2.3（p.45）」を小さく出す（`ExplanationList` の `reference`）。
 - 所要時間は問題を表示してから選ぶまで。アプリが裏に回っていた時間は除く（`useElapsed`。`visibilitychange` で止める）。再開したときは、表示し直した時点から数える。
 
 #### S4 演習の結果
@@ -1378,6 +1437,8 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 │ 解析はこの端末の中だけで行い、教材は     │
 │ どこにも送りません。                    │
 │ [ PDF を選ぶ ]                          │
+│ 追加問題ファイル（.gkq.json）も、ここで取り込めます。│ 小さく（PR 17）
+│ [ 追加問題ファイルを選ぶ ]               │
 │ 解析中 2 / 6冊　34 / 77ページ ▓▓▓░░     │
 │ ┌ ✓ GK01 人工知能の基礎…  150問中150問 ┐ │
 │ ┌ ⚠ GK02 機械学習・数理統計 150問中148問 ┐ │
@@ -1386,9 +1447,12 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 │ │   参考: 難易度の内訳が「基礎45…」と違う │ │
 │ └────────────────────────────┘ │
 │ ┌ ？ 科目が分かりませんでした [科目を選ぶ ▼]┐ │
+│ ┌ ✓ T1 架空の教科書 第1〜3章  12問中12問 ┐ │ 追加問題ファイル（PR 17）
 ├──────────────────────────────────┤
-│ [ 保存する（2冊・298問）]               │
+│ [ 保存する（2冊・追加1件・310問）]       │
 ```
+- 追加問題ファイル（PR 17。4.8）は冊と同じ一覧に、同じ形のカードで出す（見出しは「T1 名前」。記号か名前が読めなければファイル名）。下の行は「追加問題ファイル・ファイル名」。結果は「12問中12問（全問読めました）」「（読めなかったn問は保存しません）」か「保存できません」と、理由・読めなかった問題（ID か「n問目」と、項目の名前・種類だけ。問題文は出さない）。
+- 保存のボタンと、保存した後のホームの知らせは「2冊・追加1件・310問」（冊が無ければ「追加1件・12問」）。保存できるものが無ければ「保存できる教材がありません」。
 
 #### S7 設定
 ```
@@ -1397,6 +1461,10 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 │ 試験日    [ 2027/03/01 ]  [消す]（第2段階）│
 │ 教材データ                              │
 │   GK01 150問 12/16 取り込み   [削除]      │
+│   追加問題（PR 17）                       │
+│   T1 架空の教科書 第1〜3章                 │
+│      12問・12/17 取り込み     [削除]      │
+│   次に作るファイルの記号: T2               │
 │   …   [ 教材を取り込む ]                 │
 │ バックアップ                            │
 │   学習の記録と設定を1つのファイルに…      │
@@ -1405,6 +1473,7 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 │   ホーム画面に追加して使ってください       │
 │ 版  abc1234                              │
 ```
+- 追加問題（PR 17。4.8）: 教材の冊の一覧の下に小見出し「追加問題」と、取り込んだ追加問題ファイルの一覧（「T1 名前」・問題数・取り込んだ日）と［削除］。無ければ「取り込んだ追加問題ファイルはありません。」。その下に「次に作るファイルの記号: T2」（利用者が Claude に伝える）。削除は確認ダイアログ「T1 の追加問題を削除しますか？」「取り込んだ追加問題を、この端末から削除します。回答の記録は残り、同じファイルを取り込み直せばまた結びつきます。」［削除する］。
 - 選択肢のシャッフルはスイッチ（`role="switch"`）。変えると次に始める演習から（途中の演習の並びは始めたときに決めたまま。8.2 Q4）。
 - 文字の大きさは1つを選ぶチップ（標準・大・特大）。選ぶとすぐに変わる（`html` の `data-font-size`。起動したときは最初の描画の前に反映する）。
 - 試験日（PR 12）: 日付の入力欄（`<input type="date">`。iPhone ではカレンダーで選ぶ）と、試験日があるときの［消す］。選んだらすぐに保存する。今日より前の日付は選べない（`min`。保存済みの過ぎた日付はそのまま出す）。説明「ホームに、試験までの日数と今日の目標（未回答の問題の数 ÷ 残りの日数）を出します。」（未設定のときは先頭に「未設定です。欄をタップして日付を選ぶと、」）。G検定の日程はアプリに持たない（8.2）。
@@ -1658,12 +1727,14 @@ mochimono-check は変更しない。必要なファイルを写して使う。�
   - 模試（PR 13）: 6冊を取り込む → ホームの模試のカード → S9（既定は 29問・20分）→ 始める → 選ぶだけで採点が出ない・見直すの印 → 26問に答えて3問を残す → D2 で「答えた 26問・未回答 3問・見直す 1問」と番号から移る → 時間が進む → ×でホームに戻ると「途中の模試があります」と締め切りの時刻 → 続きから → 終了して採点（確認に未回答・見直すの数）→ S11 の得点・科目ごと（5・5・5・5・5・4）・開くと解説・間違い・未回答だけに絞る → 戻ると S9 の結果の一覧 → ホームの間違いノートに模試で間違えた数。時間（時計を進められるようにして `fastForward`）: 1冊だけなら取り込んだ科目だけの知らせ → 閉じている間に進む（開き直すと残りが減っている）→ 残り5分から「残りわずか」→ 開いたまま 0 になると時間切れで結果へ。閉じている間に締め切りを過ぎた模試は、ホームでは途中の模試にならず結果の一覧に入る。
   - 学習診断（PR 14）: 2冊を取り込む → ホームの学習診断のカード → 答えていないので未回答の多い分野（30問）から3つ → 「すぐに解く」で大分類A の10問を4問正解 → 大分類A が「正答率 40%（回答済み 10問）」で一番上、次が未回答の分野 → 科目の行（40%・すべての回答では 40%）を開くと大分類ごと → 難易度ごと（基礎 100%・標準 20%・応用 0%）→［解く］で大分類A の演習（S3 の分類の行）→ ×でホーム（「続きから」の見出しに分野）→ 未回答の分野の［解く］は途中の演習を確かめてから、続きの未回答から順番どおり。教材が無ければ取り込みの案内。
   - 間隔をあけた復習（PR 15）: 12/10 に間違える → その日はホームの「復習の日が来た問題」が 0問 → 翌日に前面に戻ると（`focus`）1問 → 12/13 に S8 の復習の日のタブ（「予定日 2日前」と決まりの説明）→［1問を解く］（途中の演習の確認）→ 正解 → 0問で空（間違いノートには残る）→ 12/15 もまだ空 → 12/16 に「予定日 今日」。S2 の対象「復習の日が来た問題」は当日 0問・翌日は間違えた 2問だけ → 始める → ホームの「続きから」の見出しに「復習の日」。
-  - オフライン（PR 16。`preview` の project）: Service Worker がこのページを受け持つまで待つ → 架空の教材の PDF を本物の pdf.js で取り込む → 通信を切って（`context.setOffline`）再読み込み → ホームと問題数 → 「すぐに解く」で答える・次へ・×で「続きから」→ 遅れて読み込む画面（学習診断・設定）も開ける → 開き直しても記録が残る。通信が無いときは［PDF を選ぶ］で「取り込みにはインターネット接続が必要です（教材は送信しません）」、選べてしまっても冊に同じ理由が出る（読み込み直さない。5.5）。
+  - 問題の追加（PR 17。`e2e/packs.spec.ts`）: 架空の追加問題ファイルはテストの中で作る（`src/testing/fictionalPack.ts`。ファイルにしない）。1冊と追加問題ファイル（6問）と読めないファイルを選ぶ → カード「T1 架空の教科書 T1」「6問中6問」・読めないファイルは「JSON として読めませんでした」で外す →「保存する（1冊・追加1件・156問）」→ ホームの知らせ → S2 の出どころ（すべて 156問・教材だけ 150問・追加だけ 6問）→ 始める → S3 の「追加」の印・答えると「もとにした箇所: …」→ S7 の一覧と「次に作るファイルの記号: T2」→ 削除（確認ダイアログ）→ 記録が残るので記号は T2 のまま → S2 に出どころが出ない。置き換えと重なり: 同じファイルの8問の版を取り込むと 8問に置き換わる → 別のファイル（別の packId）が T1 を使うと「記号 T1 は取り込み済みのほかのファイルが使っています…」で保存できない → 一度に選んだ2つが同じ記号 T2 ならどちらも保存しない・1つ外すと保存できる → 次の記号は T3。
+  - オフライン（PR 16。`preview` の project）: Service Worker がこのページを受け持つまで待つ → 架空の教材の PDF を本物の pdf.js で取り込む → 通信を切って（`context.setOffline`）再読み込み → ホームと問題数 → 「すぐに解く」で答える・次へ・×で「続きから」→ 遅れて読み込む画面（学習診断・設定）も開ける → 開き直しても記録が残る。通信が無いときは［PDF を選ぶ］で「取り込みにはインターネット接続が必要です（教材は送信しません）」、選べてしまっても冊に同じ理由が出る（読み込み直さない。5.5）。追加問題ファイルは通信が無くても取り込める（PR 17）。
   - アクセシビリティ（PR 16。`e2e/a11y.spec.ts`）: 次の画面を axe（`@axe-core/playwright`）で調べ、WCAG 2.2 の A・AA と axe のおすすめ（best-practice）の違反が無いことを、ライトとダークの両方で確かめる。動きは止める（`reducedMotion: 'reduce'`）。失敗の表示は規則の名前と場所（色の濃さは色と比）だけ。
     - ホーム（教材なし・あり）・取り込み（全問合格・問題のある冊・科目が分からない冊）
     - 演習（答える前・不正解・正解とブックマーク）・結果・問題の詳細
     - 出題条件・新しく始めるときの確認ダイアログ・復習の3つのタブ・学習診断（科目を開いたところ）・設定
     - 模試の準備・模試・問題の一覧・結果（問題を開いたところ）・見つからない画面
+    - 追加問題（PR 17）: 取り込み（合格・読めない・記号が重なる追加問題ファイル）・出題条件の出どころ・演習（「追加」の印・もとにした箇所）・設定の追加問題の一覧と削除の確認ダイアログ
 - Lighthouse（PR 16）: 依存には入れず、公開の前などに手元で本番ビルドを調べる（`npx vite build && npx vite preview --port 5186` を動かし、`npx lighthouse http://localhost:5186/g-kentei-study/ --only-categories=performance,accessibility,best-practices,seo`。Chrome が要る）。教材が入っていない状態の画面（ホーム・取り込み・設定・出題条件）しか見られないので、教材が入った画面は axe の通しのテストで見る。PR 16 の時点ではどれもアクセシビリティ・おすすめ・SEO が 100、速さが 99〜100。
 - 失敗したら `test-results/`（スクリーンショット）を CI に残す。中身は架空の問題だけ。
 

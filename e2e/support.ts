@@ -27,7 +27,19 @@ export function fakePdf(name: string, spec: string) {
 
 /** 取り込みの画面で架空の教材を選ぶ */
 export async function choosePdfs(page: Page, files: ReturnType<typeof fakePdf>[]): Promise<void> {
-  await page.locator('input[type="file"]').setInputFiles(files);
+  await page.getByLabel('PDF を選ぶ', { exact: true }).setInputFiles(files);
+}
+
+/**
+ * 架空の追加問題ファイル（design.md 4.8）。中身はテストの中で作る（src/testing/fictionalPack.ts。`*.gkq.json` はリポジトリに置かない）
+ */
+export function packFile(name: string, text: string) {
+  return { name, mimeType: 'application/json', buffer: Buffer.from(text, 'utf8') };
+}
+
+/** 取り込みの画面で追加問題ファイルを選ぶ */
+export async function choosePacks(page: Page, files: ReturnType<typeof packFile>[]): Promise<void> {
+  await page.getByLabel('追加問題ファイルを選ぶ', { exact: true }).setInputFiles(files);
 }
 
 /** ホームから架空の教材を取り込んで保存する（ほかの通しのテストの準備） */

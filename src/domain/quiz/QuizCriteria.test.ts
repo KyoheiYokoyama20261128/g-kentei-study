@@ -32,6 +32,12 @@ describe('quizCriteria', () => {
     expect(Object.isFrozen(criteria.categories[0])).toBe(true);
   });
 
+  it('出どころは省けばすべて。教材だけ・追加だけも選べる（PR 17）', () => {
+    expect(quizCriteria(base).source).toBe('all');
+    expect(quizCriteria({ ...base, source: 'added' }).source).toBe('added');
+    expect(quizCriteria({ ...base, source: 'textbook' }).source).toBe('textbook');
+  });
+
   it('同じ分野は科目と大分類の両方が同じもの', () => {
     expect(isSameCategory({ subject: 'GK01', major: '架空の大分類A' }, { subject: 'GK01', major: '架空の大分類A' })).toBe(true);
     expect(isSameCategory({ subject: 'GK01', major: '架空の大分類A' }, { subject: 'GK02', major: '架空の大分類A' })).toBe(false);
@@ -47,6 +53,7 @@ describe('quizCriteria', () => {
     ['問題数 小数', { limit: 2.5 }],
     ['分野の科目', { categories: [{ subject: 'GK07', major: '架空の大分類A' }] }],
     ['分野の大分類が空', { categories: [{ subject: 'GK01', major: ' ' }] }],
+    ['出どころ', { source: 'web' }],
   ])('%s が違えば ValidationError', (_, change) => {
     expect(() => quizCriteria({ ...base, ...(change as Partial<QuizCriteriaParams>) })).toThrow(ValidationError);
   });
@@ -54,7 +61,7 @@ describe('quizCriteria', () => {
 
 describe('quickStartCriteria', () => {
   it('未回答があれば全科目の未回答から順番どおり、無ければ全科目からシャッフル', () => {
-    expect(quickStartCriteria(5, 10)).toEqual({ subjects: [], difficulties: [], status: 'unanswered', order: 'sequential', limit: 10, categories: [] });
-    expect(quickStartCriteria(0, 10)).toEqual({ subjects: [], difficulties: [], status: 'all', order: 'shuffled', limit: 10, categories: [] });
+    expect(quickStartCriteria(5, 10)).toEqual({ subjects: [], difficulties: [], status: 'unanswered', order: 'sequential', limit: 10, categories: [], source: 'all' });
+    expect(quickStartCriteria(0, 10)).toEqual({ subjects: [], difficulties: [], status: 'all', order: 'shuffled', limit: 10, categories: [], source: 'all' });
   });
 });
