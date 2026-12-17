@@ -8,6 +8,7 @@ import { bookmarkFromRecord, bookmarkToRecord, type BookmarkRecord } from '../se
 import { CorruptDataError } from '../serialization/errors';
 import { isRecord, parseDate, requireArray, requireBoolean } from '../serialization/fieldReaders';
 import { migrateRecord, RECORD_MIGRATIONS, type RecordMigrations } from '../serialization/migrations';
+import { examDateFromRaw } from '../settings/LocalSettingsStore';
 
 /** バックアップファイルの app（ほかのアプリ（同じドメインの mochimono-check など）のファイルを読まないように） */
 export const BACKUP_APP = 'g-kentei-study';
@@ -19,7 +20,8 @@ export interface BackupRoot {
   readonly exportedAt: string;
   readonly answers: readonly AnswerRecord[];
   readonly bookmarks: readonly BookmarkRecord[];
-  readonly settings: { readonly shuffleChoices: boolean; readonly fontSize: string };
+  /** examDate は "YYYY-MM-DD" か null（PR 11 の版で書き出したファイルには無い。無ければ試験日なしとして読む） */
+  readonly settings: { readonly shuffleChoices: boolean; readonly fontSize: string; readonly examDate: string | null };
 }
 
 const isFontSize = (value: unknown): value is FontSize => typeof value === 'string' && (FONT_SIZES as readonly string[]).includes(value);
@@ -42,7 +44,11 @@ export class JsonBackupSerializer implements BackupSerializer {
       exportedAt: exportedAt.toISOString(),
       answers: contents.answers.map(answerToRecord),
       bookmarks: contents.bookmarks.map(bookmarkToRecord),
-      settings: { shuffleChoices: contents.settings.shuffleChoices, fontSize: contents.settings.fontSize },
+      settings: {
+        shuffleChoices: contents.settings.shuffleChoices,
+        fontSize: contents.settings.fontSize,
+        examDate: contents.settings.examDate?.toString() ?? null,
+      },
     };
     return JSON.stringify(root, null, 2);
   }
@@ -94,6 +100,11 @@ export class JsonBackupSerializer implements BackupSerializer {
     const shuffleChoices = requireBoolean(settings, 'shuffleChoices', 'backup.settings');
     const fontSize = settings.fontSize;
     if (!isFontSize(fontSize)) throw new CorruptDataError('backup.settings.fontSize が不正です');
-    return { shuffleChoices, fontSize };
+    // 試験日は PR 12 で足した（同じ schemaVersion の前のファイルには無い）。無ければ試験日なし
+    const examDate = settings.examDate === undefined || settings.examDate === null ? null : examDateFromRaw(settings.examDate);
+    if (examDate === null && settings.examDate !== undefined && settings.examDate !== null) {
+      throw new CorruptDataError('backup.settings.examDate が不正です');
+    }
+    return { shuffleChoices, fontSize, examDate };
   }
 }

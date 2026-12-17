@@ -1,0 +1,112 @@
+import { expect, test, type Page } from '@playwright/test';
+import { fakePdf, importFictionalBooks, setUp } from './support';
+
+/**
+ * 試験日と今日の目標の通しのテスト（design.md 7.1・7章の12）。架空の教材（1冊150問）だけを使う。
+ * 時刻は 2026-12-10(木) 20:00（日本時間）。試験日を 12/20 にすると、残りは 10日（12/10〜12/19）で、目標は 150 ÷ 10 = 15問
+ */
+
+/** ホームの「試験まで◯日・今日の目標◯問（済◯）」の行（折り返す区切りごとに span に分かれているので、行の p で探す） */
+const goal = (page: Page) => page.locator('p').filter({ hasText: /^試験まで/ });
+const examDateInput = (page: Page) => page.getByRole('textbox', { name: '試験日' });
+const correctChoice = (page: Page) => page.getByRole('list', { name: '選択肢' }).getByRole('button').filter({ hasText: '一度だけ出す' });
+
+/** 設定の画面で試験日を入れて、ホームに戻る */
+async function setExamDate(page: Page, date: string): Promise<void> {
+  await page.goto('./#/settings');
+  await examDateInput(page).fill(date);
+  await expect(examDateInput(page)).toHaveValue(date);
+  await page.goto('./#/');
+}
+
+/** ホームの［始める］（すぐに解く。全科目・未回答から10問）で、n問に正解してホームに戻る */
+async function answer(page: Page, count: number): Promise<void> {
+  await page.getByRole('button', { name: '始める' }).click();
+  for (let i = 0; i < count; i++) {
+    if (i > 0) await page.getByRole('button', { name: '次へ' }).click();
+    await correctChoice(page).click();
+    await expect(page.getByRole('status')).toHaveText(/正解/);
+  }
+  await page.getByRole('button', { name: '演習を中断してホームへ' }).click();
+}
+
+test.describe('時刻を固定して', () => {
+  test.beforeEach(async ({ page }) => {
+    await setUp(page);
+    await importFictionalBooks(page, [fakePdf('first.pdf', 'fake:GK01')]);
+  });
+
+  test('ホームの案内から試験日を入れると、試験までの日数と今日の目標が出て、答えると「済」が増える', async ({ page }) => {
+    await page.goto('./#/');
+    const prompt = page.getByRole('link', { name: '試験日を設定すると、試験までの日数と今日の目標を出します' });
+    await prompt.click();
+    await expect(page).toHaveURL(/#\/settings$/);
+    // 今日より前の日付は選べない
+    await expect(examDateInput(page)).toHaveAttribute('min', '2026-12-10');
+    await examDateInput(page).fill('2026-12-20');
+    await page.getByRole('button', { name: 'ホーム' }).click();
+
+    await expect(goal(page)).toHaveText('試験まで 10日・今日の目標 15問（済 0）');
+    await answer(page, 3);
+    await expect(goal(page)).toHaveText('試験まで 10日・今日の目標 15問（済 3）');
+    await page.reload();
+    await expect(goal(page)).toHaveText('試験まで 10日・今日の目標 15問（済 3）');
+
+    // 試験日を消すと案内に戻る
+    await page.goto('./#/settings');
+    await page.getByRole('button', { name: '試験日を消す' }).click();
+    await expect(examDateInput(page)).toHaveValue('');
+    await page.goto('./#/');
+    await expect(page.getByRole('link', { name: /^試験日を設定すると/ })).toBeVisible();
+    await expect(goal(page)).toHaveCount(0);
+  });
+
+  test('前面に戻ったときに日付が変わっていれば、昨日答えた分を除いて出し直す。試験日の当日と過ぎた後は目標を出さない', async ({ page }) => {
+    // 残り 2日（12/10・12/11）: 150 ÷ 2 = 75問
+    await setExamDate(page, '2026-12-12');
+    await expect(goal(page)).toHaveText('試験まで 2日・今日の目標 75問（済 0）');
+    await answer(page, 2);
+    await expect(goal(page)).toHaveText('試験まで 2日・今日の目標 75問（済 2）');
+
+    // 翌朝にアプリが前面に戻る → 残り 1日・昨日答えた 2問を除いた 148問
+    await page.clock.setFixedTime(new Date('2026-12-11T07:00:00+09:00'));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(goal(page)).toHaveText('試験まで 1日・今日の目標 148問（済 0）');
+
+    // 試験日の当日・過ぎた後（過ぎたら設定へのリンク）
+    await page.clock.setFixedTime(new Date('2026-12-12T07:00:00+09:00'));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.getByText('今日は試験日です')).toBeVisible();
+    await page.clock.setFixedTime(new Date('2026-12-13T07:00:00+09:00'));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.getByRole('link', { name: '試験日が過ぎました。設定で試験日を設定し直してください' }).click();
+    await expect(page).toHaveURL(/#\/settings$/);
+    await expect(examDateInput(page)).toHaveValue('2026-12-12');
+  });
+
+  test('目標の数に届くと「達成」と出る', async ({ page }) => {
+    // 残り 150日（〜2027-05-09）: 目標は 1問
+    await setExamDate(page, '2027-05-09');
+    await expect(goal(page)).toHaveText('試験まで 150日・今日の目標 1問（済 0）');
+    await answer(page, 1);
+    await expect(goal(page)).toHaveText('試験まで 150日・今日の目標 1問（済 1・達成）');
+  });
+});
+
+test('ホームを開いたまま0時を過ぎると、「今日」が変わって目標を出し直す', async ({ page }) => {
+  // 時計を進められるようにして 23:50 から始める（setUp の固定の時計は使わない）
+  await page.clock.install({ time: new Date('2026-12-10T23:50:00+09:00') });
+  await page.route(
+    (url) => url.hostname !== 'localhost',
+    (route) => route.abort(),
+  );
+  await importFictionalBooks(page, [fakePdf('first.pdf', 'fake:GK01')]);
+  await setExamDate(page, '2026-12-20');
+  await expect(goal(page)).toHaveText('試験まで 10日・今日の目標 15問（済 0）');
+  await answer(page, 1);
+  await expect(goal(page)).toHaveText('試験まで 10日・今日の目標 15問（済 1）');
+
+  // 0時を過ぎる（0時の予約で読み直す）→ 残り 9日・昨日答えた 1問を除いた 149問 ÷ 9 = 17問
+  await page.clock.fastForward('15:00');
+  await expect(goal(page)).toHaveText('試験まで 9日・今日の目標 17問（済 0）');
+});

@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import type { SkippedRecordsReport } from '../../application/learning/SkippedRecordsService';
 import { QUICK_START_LIMIT } from '../../config/quiz';
 import { SUBJECT_CODES } from '../../domain/question/SubjectCode';
 import { quickStartCriteria, quizCriteria } from '../../domain/quiz/QuizCriteria';
+import { LocalDate } from '../../domain/shared/LocalDate';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { ContinueCard } from '../components/ContinueCard';
 import { GearIcon } from '../components/icons';
@@ -11,10 +12,12 @@ import { LoadError } from '../components/LoadError';
 import { PageHeader } from '../components/PageHeader';
 import { QuickStartCard } from '../components/QuickStartCard';
 import { ReviewCard } from '../components/ReviewCard';
+import { StudyGoalCard } from '../components/StudyGoalCard';
 import { SubjectCard } from '../components/SubjectCard';
 import { skippedRecordsLines } from '../format/home';
 import { importedNotice } from '../format/textbookSummary';
 import { useLoad } from '../hooks/useLoad';
+import { useNow } from '../hooks/useNow';
 import { useTextbooks } from '../hooks/useTextbooks';
 import { FORWARD, type NavState } from '../navigation';
 import { useServices } from '../ServiceContext';
@@ -22,26 +25,34 @@ import { useServices } from '../ServiceContext';
 const UNANSWERED = quizCriteria({ subjects: [], difficulties: [], status: 'unanswered', order: 'sequential', limit: null });
 
 /**
- * S1 ホーム（design.md 5.3）。一番上に「続きから」（途中の演習が無ければ「すぐに解く」）、その下に今日の復習（間違いノート・ブックマーク）と、
- * 科目ごとの進み具合と正答率。
+ * S1 ホーム（design.md 5.3）。一番上に「続きから」（途中の演習が無ければ「すぐに解く」）、その下に今日の復習（間違いノート・ブックマーク）、
+ * 試験までの日数と今日の目標（「今日」は端末ローカルの0時と、アプリが前面に戻ったときに切り替える）、科目ごとの進み具合と正答率。
  * 下部の［問題を解く］と科目のカードから出題条件（S2）へ
  */
 export function HomePage() {
   const state = useTextbooks();
-  const { quiz, learning, skippedRecords } = useServices();
+  const { quiz, learning, skippedRecords, settings } = useServices();
+  const examDate = useSyncExternalStore(
+    (listener) => settings.subscribe(listener),
+    () => settings.get().examDate,
+  );
+  // 日付が変わったときだけ読み直す（前面に戻るたびに now は新しくなる）
+  const today = LocalDate.fromDate(useNow()).toString();
   const quizState = useLoad(
     async () => {
-      const [active, unanswered, overview, notebook] = await Promise.all([
+      const [active, unanswered, overview, notebook, goal] = await Promise.all([
         quiz.activeSession(),
         quiz.countMatching(UNANSWERED),
         learning.overview(),
         learning.notebook(),
+        examDate === null ? null : learning.todayGoal(examDate, LocalDate.parse(today)),
       ]);
       return {
         active,
         quickStart: quickStartCriteria(unanswered, QUICK_START_LIMIT),
         overview,
         review: { mistakes: notebook.mistakes.length, bookmarks: notebook.bookmarks.length },
+        goal,
       };
     },
     (listener) => {
@@ -50,7 +61,7 @@ export function HomePage() {
         for (const unsubscribe of unsubscribes) unsubscribe();
       };
     },
-    [quiz, learning],
+    [quiz, learning, examDate, today],
   );
   const hasBooks = state.status === 'ready' && state.data.length > 0;
   // カードと科目の一覧は、両方を読み終えてから出す（後からカードが出て一覧が下にずれないように）
@@ -115,7 +126,12 @@ export function HomePage() {
           quizState.data.active !== null ? <ContinueCard session={quizState.data.active} /> : <QuickStartCard criteria={quizState.data.quickStart} />
         )}
         {hasBooks && quizState.status === 'error' && <LoadError error={quizState.error} />}
-        {ready && quizState.status === 'ready' && <ReviewCard counts={quizState.data.review} />}
+        {ready && quizState.status === 'ready' && (
+          <>
+            <ReviewCard counts={quizState.data.review} />
+            <StudyGoalCard goal={quizState.data.goal} />
+          </>
+        )}
         {state.status === 'ready' && ready && (
           <section className="section" aria-labelledby="home-subjects-title">
             <h2 id="home-subjects-title" className="section__title">

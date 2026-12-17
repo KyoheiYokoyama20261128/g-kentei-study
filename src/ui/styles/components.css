@@ -1415,3 +1415,74 @@ a.result-row:active {
 .review-card__count {
   font-weight: 700;
 }
+
+/* ---- 試験日と今日の目標（design.md 5.3 S1・S7） ---- */
+/* ホームの「試験まで 23日・今日の目標 27問（済 5）」 */
+.study-goal {
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+}
+
+.study-goal__text {
+  font-weight: 700;
+}
+
+.study-goal__part {
+  display: inline-block;
+}
+
+.study-goal .progress-bar {
+  border-radius: 2px;
+}
+
+/* 目標に届いた日は、棒を緑にする（文字の「達成」でも示す） */
+.study-goal--met .progress-bar__fill {
+  background: var(--color-success);
+}
+
+/* 試験日が無い・過ぎたときは、設定へのリンク */
+.study-goal--link {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--row-min);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.study-goal--link .study-goal__text {
+  flex: 1;
+  font-weight: 600;
+}
+
+.study-goal--link:active {
+  background: var(--color-surface-pressed);
+}
+
+/* 設定の試験日（iOS は16px 未満の入力欄で拡大するので 1rem 以上） */
+.date-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.date-input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--tap-min);
+  padding: 0 var(--space-3);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 1rem;
+  text-align: left;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+/* iOS は日付を中央に寄せるので左にそろえる */
+.date-input::-webkit-date-and-time-value {
+  text-align: left;
+}

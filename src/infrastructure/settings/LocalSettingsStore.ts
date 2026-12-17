@@ -1,5 +1,6 @@
 import { DEFAULT_SETTINGS, FONT_SIZES, type FontSize, type Settings, type SettingsStore } from '../../application/settings/SettingsStore';
 import type { Clock } from '../../domain/shared/Clock';
+import { LocalDate } from '../../domain/shared/LocalDate';
 import { criteriaFromRaw, criteriaToRecord, type QuizCriteriaRecord } from '../serialization/QuizSessionMapper';
 import { isRecord } from '../serialization/fieldReaders';
 import { storageKeys } from '../storageKeys';
@@ -12,6 +13,8 @@ export interface SettingsRecord {
   readonly schemaVersion: number;
   readonly shuffleChoices: boolean;
   readonly fontSize: string;
+  /** "YYYY-MM-DD"（端末ローカルの年月日）か null。PR 11 までの版で保存したものには無い（無ければ null として読む） */
+  readonly examDate: string | null;
   readonly lastCriteria: QuizCriteriaRecord | null;
   readonly updatedAt: string;
 }
@@ -27,6 +30,16 @@ export interface LocalSettingsStoreOptions {
 }
 
 const isFontSize = (value: unknown): value is FontSize => typeof value === 'string' && (FONT_SIZES as readonly string[]).includes(value);
+
+/** 保存した試験日（"YYYY-MM-DD"）を読む。形式が違う・無い日付なら null（バックアップの読み込みでも使う） */
+export function examDateFromRaw(value: unknown): LocalDate | null {
+  if (typeof value !== 'string') return null;
+  try {
+    return LocalDate.parse(value);
+  } catch {
+    return null;
+  }
+}
 
 /**
  * 設定を localStorage に JSON で保存する（design.md 3.5）。
@@ -109,6 +122,12 @@ export class LocalSettingsStore implements SettingsStore {
     const broken: string[] = [];
     const shuffleChoices = typeof raw.shuffleChoices === 'boolean' ? raw.shuffleChoices : (broken.push('shuffleChoices'), DEFAULT_SETTINGS.shuffleChoices);
     const fontSize = isFontSize(raw.fontSize) ? raw.fontSize : (broken.push('fontSize'), DEFAULT_SETTINGS.fontSize);
+    let examDate = DEFAULT_SETTINGS.examDate;
+    if (raw.examDate !== null && raw.examDate !== undefined) {
+      const parsed = examDateFromRaw(raw.examDate);
+      if (parsed === null) broken.push('examDate');
+      else examDate = parsed;
+    }
     let lastCriteria = DEFAULT_SETTINGS.lastCriteria;
     if (raw.lastCriteria !== null && raw.lastCriteria !== undefined) {
       try {
@@ -118,7 +137,7 @@ export class LocalSettingsStore implements SettingsStore {
       }
     }
     if (broken.length > 0) this.logger.warn(`設定の一部が不正です（既定値で動きます）: ${broken.join('・')}`);
-    return Object.freeze({ shuffleChoices, fontSize, lastCriteria });
+    return Object.freeze({ shuffleChoices, fontSize, examDate, lastCriteria });
   }
 
   private write(settings: Settings): void {
@@ -127,6 +146,7 @@ export class LocalSettingsStore implements SettingsStore {
       schemaVersion: SETTINGS_SCHEMA_VERSION,
       shuffleChoices: settings.shuffleChoices,
       fontSize: settings.fontSize,
+      examDate: settings.examDate?.toString() ?? null,
       lastCriteria: settings.lastCriteria === null ? null : criteriaToRecord(settings.lastCriteria),
       updatedAt: this.clock.now().toISOString(),
     };

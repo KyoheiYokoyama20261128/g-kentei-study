@@ -114,7 +114,7 @@ test('オフラインで「PDF を選ぶ」を押すと、インターネット�
 test('設定の画面で冊を削除すると、ホームでその科目が未取り込みになる', async ({ page }) => {
   await importFictionalBooks(page, [fakePdf('a.pdf', 'fake:GK01'), fakePdf('b.pdf', 'fake:GK02')]);
 
-  await page.getByRole('link', { name: '設定' }).click();
+  await page.getByRole('link', { name: '設定', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: '設定' })).toBeVisible();
   const rows = page.getByRole('list', { name: '取り込んだ教材' }).getByRole('listitem');
   await expect(rows).toHaveCount(2);
