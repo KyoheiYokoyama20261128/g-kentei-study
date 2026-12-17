@@ -4,7 +4,7 @@ import { QUESTION_COUNT_OPTIONS } from '../../config/quiz';
 import { SUBJECT_NAMES, SUBJECT_SHORT_NAMES } from '../../config/subjects';
 import { DIFFICULTIES } from '../../domain/question/Difficulty';
 import { SUBJECT_CODES, type SubjectCode } from '../../domain/question/SubjectCode';
-import { quizCriteria, type QuizCriteria, type QuizOrder, type QuizStatus } from '../../domain/quiz/QuizCriteria';
+import { quizCriteria, type QuizCriteria, type QuizOrder, type QuizSource, type QuizStatus } from '../../domain/quiz/QuizCriteria';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { ChoiceChips, ToggleChips, type ChipOption } from '../components/Chips';
 import { LoadError } from '../components/LoadError';
@@ -25,6 +25,13 @@ const STATUS_OPTIONS: readonly ChipOption<QuizStatus>[] = [
   { value: 'mistakes', label: '間違いノート' },
   { value: 'bookmarked', label: 'ブックマーク' },
   { value: 'due', label: '復習の日が来た問題' },
+];
+
+/** 出どころ（追加問題ファイルを取り込んだときだけ出す。design.md 4.8） */
+const SOURCE_OPTIONS: readonly ChipOption<QuizSource>[] = [
+  { value: 'all', label: 'すべて' },
+  { value: 'textbook', label: '教材だけ' },
+  { value: 'added', label: '追加だけ' },
 ];
 
 const ORDER_OPTIONS: readonly ChipOption<QuizOrder>[] = [
@@ -72,7 +79,14 @@ export function QuizSetupPage() {
 }
 
 function SetupForm({ imported }: { imported: readonly SubjectCode[] }) {
-  const { quiz, settings } = useServices();
+  const { quiz, settings, textbookImport } = useServices();
+  // 追加問題ファイルがあるときだけ「出どころ」を出す（無ければ、前回の条件にあってもすべてにする）
+  const packs = useLoad(
+    () => textbookImport.listPacks(),
+    (listener) => textbookImport.subscribe(listener),
+    [textbookImport],
+  );
+  const hasPacks = packs.status === 'ready' && packs.data.length > 0;
   const [params] = useSearchParams();
   const lastCriteria = useSyncExternalStore(
     (listener) => settings.subscribe(listener),
@@ -82,7 +96,7 @@ function SetupForm({ imported }: { imported: readonly SubjectCode[] }) {
   const [criteria, setCriteria] = useState<QuizCriteria>(() => initialSetup(lastCriteria, params.get('subject'), imported));
   const change = (changes: Partial<QuizCriteria>) => setCriteria((current) => quizCriteria({ ...current, ...changes }));
   // 取り込みを消した科目を選んでいたら外して数える（別のタブで消したときなど）
-  const effective = quizCriteria({ ...criteria, subjects: criteria.subjects.filter((s) => imported.includes(s)) });
+  const effective = quizCriteria({ ...criteria, subjects: criteria.subjects.filter((s) => imported.includes(s)), source: hasPacks ? criteria.source : 'all' });
   const criteriaKey = JSON.stringify(effective);
 
   const matching = useLoad(
@@ -119,6 +133,9 @@ function SetupForm({ imported }: { imported: readonly SubjectCode[] }) {
             onToggle={(subject) => change({ subjects: toggled(effective.subjects, subject) })}
             all={{ label: '全科目', onSelect: () => change({ subjects: [] }) }}
           />
+          {hasPacks && (
+            <ChoiceChips legend="出どころ" name="setup-source" options={SOURCE_OPTIONS} value={effective.source} onChange={(source) => change({ source })} />
+          )}
           <ToggleChips
             legend="難易度"
             note="選ばなければすべて"

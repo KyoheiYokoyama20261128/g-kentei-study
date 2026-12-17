@@ -92,7 +92,7 @@ test('「正答：」が1つも読めない冊は、見つかった数と調査�
   const card = bookCard(page, /^GK06 /);
   await expect(card).toContainText('150問見つかりましたが、正しく読めた問題がありません');
   await expect(card).toContainText('0001 ページの「正答：」の数が問題の数と合いません');
-  await expect(page.getByRole('button', { name: '保存できる冊がありません' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '保存できる教材がありません' })).toBeDisabled();
 
   await card.getByText('調査用の情報（教材の文は含みません）').click();
   const debug = card.locator('.import-book__debug');

@@ -1,14 +1,16 @@
+import type { ImportedPack } from '../../domain/question/ImportedPack';
 import type { Question } from '../../domain/question/Question';
-import type { QuestionId } from '../../domain/question/QuestionId';
+import { QuestionId } from '../../domain/question/QuestionId';
 import type { QuestionRepository, SkippedQuestionsReport } from '../../domain/question/QuestionRepository';
 import type { SubjectCode } from '../../domain/question/SubjectCode';
 import type { Textbook } from '../../domain/question/Textbook';
-import { assertTextbookQuestions, sortQuestions, sortTextbooks } from './questionOrder';
+import { assertNoPackConflict, assertPackQuestions, assertTextbookQuestions, sortPacks, sortQuestions, sortTextbooks } from './questionOrder';
 
 /** メモリに持つ QuestionRepository（テスト・開発用。design.md 3.1） */
 export class InMemoryQuestionRepository implements QuestionRepository {
   private readonly questions = new Map<QuestionId, Question>();
   private readonly textbooks = new Map<SubjectCode, Textbook>();
+  private readonly packs = new Map<string, ImportedPack>();
   private readonly listeners = new Set<() => void>();
 
   async findAll(): Promise<Question[]> {
@@ -40,9 +42,34 @@ export class InMemoryQuestionRepository implements QuestionRepository {
   }
 
   async deleteTextbook(subject: SubjectCode): Promise<void> {
-    for (const [id, question] of this.questions) if (question.subject === subject) this.questions.delete(id);
+    for (const [id, question] of this.questions) if (question.subject === subject && question.source === 'textbook') this.questions.delete(id);
     this.textbooks.delete(subject);
     this.emit();
+  }
+
+  async listPacks(): Promise<ImportedPack[]> {
+    return sortPacks([...this.packs.values()]);
+  }
+
+  async savePack(pack: ImportedPack, questions: readonly Question[]): Promise<void> {
+    assertPackQuestions(pack, questions);
+    assertNoPackConflict(pack, [...this.packs.values()]);
+    this.removePackQuestions(pack.code);
+    for (const question of questions) this.questions.set(question.id, question);
+    this.packs.set(pack.packId, pack);
+    this.emit();
+  }
+
+  async deletePack(packId: string): Promise<void> {
+    const pack = this.packs.get(packId);
+    if (pack === undefined) return;
+    this.removePackQuestions(pack.code);
+    this.packs.delete(packId);
+    this.emit();
+  }
+
+  private removePackQuestions(code: string): void {
+    for (const id of this.questions.keys()) if (QuestionId.isAdded(id) && QuestionId.codeOf(id) === code) this.questions.delete(id);
   }
 
   async takeSkippedReport(): Promise<SkippedQuestionsReport | null> {

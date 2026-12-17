@@ -3,6 +3,8 @@ import { Link } from 'react-router';
 import type { BackupSummary } from '../../application/backup/BackupService';
 import type { FontSize } from '../../application/settings/SettingsStore';
 import { SUBJECT_NAMES } from '../../config/subjects';
+import type { ImportedPack } from '../../domain/question/ImportedPack';
+import { nextPackCode } from '../../domain/question/questionPack';
 import type { Textbook } from '../../domain/question/Textbook';
 import { LocalDate } from '../../domain/shared/LocalDate';
 import { ChoiceChips, type ChipOption } from '../components/Chips';
@@ -13,6 +15,7 @@ import { exportedNotice, restoreConfirmMessage, restoredNotice } from '../format
 import { errorMessage } from '../format/errorMessage';
 import { dateInputValue, parseDateInput } from '../format/studyPlan';
 import { importedAtText, textbookCountText } from '../format/textbookSummary';
+import { useLoad } from '../hooks/useLoad';
 import { useNow } from '../hooks/useNow';
 import { useTextbooks } from '../hooks/useTextbooks';
 import { FORWARD } from '../navigation';
@@ -147,11 +150,26 @@ function ExamDateSection() {
   );
 }
 
-/** 教材データ: 取り込んだ冊の一覧と削除（学習記録は残る。design.md 4.6）、取り込みの画面へ */
+/**
+ * 教材データ: 取り込んだ冊・追加問題ファイルの一覧と削除（学習記録は残る。design.md 4.6・4.8）、取り込みの画面へ。
+ * 追加問題ファイルは次に作るファイルの記号も出す（Claude に伝えて、記号が重ならないように）
+ */
 function TextbookSection() {
-  const { textbookImport } = useServices();
+  const { textbookImport, learning } = useServices();
   const state = useTextbooks();
+  const packs = useLoad(
+    () => textbookImport.listPacks(),
+    (listener) => textbookImport.subscribe(listener),
+    [textbookImport],
+  );
+  // 次に作るファイルの記号は、取り込み済みの記号と学習記録に残る記号（消したファイルの分）を避ける（design.md 4.8）
+  const recordedCodes = useLoad(
+    () => learning.recordedPackCodes(),
+    (listener) => learning.subscribe(listener),
+    [learning],
+  );
   const [deleting, setDeleting] = useState<Textbook | null>(null);
+  const [deletingPack, setDeletingPack] = useState<ImportedPack | null>(null);
 
   return (
     <section className="section" aria-labelledby="settings-textbooks-title">
@@ -185,6 +203,41 @@ function TextbookSection() {
           ))}
         </ul>
       )}
+      <h3 id="settings-packs-title" className="section__subtitle">
+        追加問題
+      </h3>
+      {packs.status === 'loading' && <div aria-busy="true" />}
+      {packs.status === 'error' && <LoadError error={packs.error} />}
+      {packs.status === 'ready' && packs.data.length > 0 && (
+        <ul className="settings-list" aria-labelledby="settings-packs-title">
+          {packs.data.map((pack) => (
+            <li key={pack.packId} className="settings-row textbook-row">
+              <div className="textbook-row__text">
+                <p className="textbook-row__title">
+                  {pack.code} {pack.title}
+                </p>
+                <p className="textbook-row__meta">
+                  {textbookCountText(pack)}・{importedAtText(pack.importedAt)}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="button button--secondary textbook-row__delete"
+                onClick={() => setDeletingPack(pack)}
+                aria-label={`${pack.code} を削除`}
+              >
+                削除
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {packs.status === 'ready' && recordedCodes.status !== 'loading' && (
+        <p className="settings-row settings-row--muted">
+          {packs.data.length === 0 && '取り込んだ追加問題ファイルはありません。'}次に作るファイルの記号:{' '}
+          {nextPackCode([...packs.data.map((pack) => pack.code), ...(recordedCodes.status === 'ready' ? recordedCodes.data : [])])}
+        </p>
+      )}
       <Link to="/import" state={FORWARD} className="button button--primary button--block">
         教材を取り込む
       </Link>
@@ -200,6 +253,19 @@ function TextbookSection() {
           setDeleting(null);
         }}
         onCancel={() => setDeleting(null)}
+      />
+      <ConfirmDialog
+        open={deletingPack !== null}
+        title={deletingPack === null ? '' : `${deletingPack.code} の追加問題を削除しますか？`}
+        message="取り込んだ追加問題を、この端末から削除します。回答の記録は残り、同じファイルを取り込み直せばまた結びつきます。"
+        confirmLabel="削除する"
+        danger
+        onConfirm={async () => {
+          if (deletingPack === null) return;
+          await textbookImport.deletePack(deletingPack.packId);
+          setDeletingPack(null);
+        }}
+        onCancel={() => setDeletingPack(null)}
       />
     </section>
   );

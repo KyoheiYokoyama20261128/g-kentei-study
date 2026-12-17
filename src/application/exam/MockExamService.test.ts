@@ -191,7 +191,7 @@ describe('MockExamService', () => {
   it('取り込みを消した科目の問題は採点できないので未回答と同じにし、回答も入れない', async () => {
     const { service, questions, records } = await setup();
     let exam = await service.start(PRESET_29);
-    const subject = QuestionId.subjectOf(exam.currentId());
+    const subject = QuestionId.subjectOf(exam.currentId())!;
     exam = await service.select(exam.id, await keyFor(questions, exam, true));
     await questions.deleteTextbook(subject);
     const finished = await service.finish(exam.id, 0);

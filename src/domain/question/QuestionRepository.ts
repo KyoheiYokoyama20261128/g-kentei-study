@@ -1,3 +1,4 @@
+import type { ImportedPack } from './ImportedPack';
 import type { Question } from './Question';
 import type { QuestionId } from './QuestionId';
 import type { SubjectCode } from './SubjectCode';
@@ -24,8 +25,18 @@ export interface QuestionRepository {
   listTextbooks(): Promise<Textbook[]>;
   /** 1冊分を1つのトランザクションで保存する。同じ ID の問題は置き換え、ほかの問題は残す。問題の科目は冊の科目と同じ */
   saveTextbook(textbook: Textbook, questions: readonly Question[]): Promise<void>;
-  /** その科目の問題と冊の情報を消す（学習記録は別のストアなので残る） */
+  /** その科目の教材の問題と冊の情報を消す（追加した問題は消さない。学習記録は別のストアなので残る） */
   deleteTextbook(subject: SubjectCode): Promise<void>;
+  /** 取り込んだ追加問題ファイルの情報（記号の数字の順。design.md 4.8） */
+  listPacks(): Promise<ImportedPack[]>;
+  /**
+   * 追加問題ファイル1つ分を1つのトランザクションで保存する。そのファイルの記号の問題はすべて置き換える（今回保存しない問題は消す）。
+   * 問題はその記号の追加した問題。記号をほかのファイル（別の packId）が使っている・同じファイルを前は別の記号で取り込んでいたら、
+   * 何も保存せずに ValidationError
+   */
+  savePack(pack: ImportedPack, questions: readonly Question[]): Promise<void>;
+  /** そのファイルの問題と情報を消す（学習記録は残る）。無ければ何もしない */
+  deletePack(packId: string): Promise<void>;
   /** 読み込めなかったレコードがあれば、1回だけ報告する（画面に「読み込めない問題がありました」を出す） */
   takeSkippedReport(): Promise<SkippedQuestionsReport | null>;
   /** 保存・削除のたびに（別のタブでの変更も）知らせる。戻り値で購読をやめる */

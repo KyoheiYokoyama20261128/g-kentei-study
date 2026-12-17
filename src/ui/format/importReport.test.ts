@@ -104,9 +104,11 @@ describe('件数と進み具合', () => {
   });
 
   it('保存のボタン', () => {
-    expect(saveLabel(2, 298)).toBe('保存する（2冊・298問）');
-    expect(saveLabel(1, 150, true)).toBe('解析が終わると保存できます');
-    expect(saveLabel(0, 0)).toBe('保存できる冊がありません');
+    expect(saveLabel({ textbooks: 2, packs: 0, questions: 298 })).toBe('保存する（2冊・298問）');
+    expect(saveLabel({ textbooks: 2, packs: 1, questions: 310 })).toBe('保存する（2冊・追加1件・310問）');
+    expect(saveLabel({ textbooks: 0, packs: 2, questions: 24 })).toBe('保存する（追加2件・24問）');
+    expect(saveLabel({ textbooks: 1, packs: 0, questions: 150 }, true)).toBe('解析が終わると保存できます');
+    expect(saveLabel({ textbooks: 0, packs: 0, questions: 0 })).toBe('保存できる教材がありません');
   });
 
   it('進み具合（ページの数が分かるまではページを出さない）', () => {

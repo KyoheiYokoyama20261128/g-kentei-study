@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { ImportDraft } from '../../application/import/TextbookImportService';
+import type { ImportDraft, PackDraft } from '../../application/import/TextbookImportService';
+import { readQuestionPack } from '../../domain/question/questionPack';
+import { fictionalPackText } from '../../testing/fictionalPack';
 import type { SubjectCode } from '../../domain/question/SubjectCode';
 import { parseTextbook } from '../../domain/textbook/TextbookParser';
 import { validateTextbook } from '../../domain/textbook/TextbookValidator';
@@ -7,9 +9,11 @@ import { fictionalTextbookPages, type FictionalTextbookOptions } from '../../tes
 import {
   chosenCount,
   chosenDrafts,
+  chosenPacks,
   duplicateOf,
   importReducer,
   INITIAL_IMPORT_STATE,
+  packDuplicateOf,
   readingProgress,
   type ImportAction,
   type ImportState,
@@ -60,12 +64,12 @@ describe('取り込みの画面の状態', () => {
       { type: 'failed', id: 5, error: new Error('x') },
     );
     expect(chosenDrafts(state).map((d) => d.fileName)).toEqual(['a.pdf', 'c.pdf']);
-    expect(chosenCount(state)).toEqual({ textbooks: 2, questions: 298 });
+    expect(chosenCount(state)).toEqual({ textbooks: 2, packs: 0, questions: 298 });
   });
 
   it('科目を選ぶと保存する冊に入る', () => {
     const state = run(add('d.pdf'), { type: 'read', id: 1, draft: UNKNOWN }, { type: 'subject', id: 1, draft: withSubject(UNKNOWN, 'GK03') });
-    expect(chosenCount(state)).toEqual({ textbooks: 1, questions: 150 });
+    expect(chosenCount(state)).toEqual({ textbooks: 1, packs: 0, questions: 150 });
   });
 
   it('同じ科目の冊が2つなら、先に選んだ冊を保存し、選び直せる', () => {
@@ -76,7 +80,7 @@ describe('取り込みの画面の状態', () => {
 
     state = importReducer(state, { type: 'prefer', id: 2 });
     expect(chosenDrafts(state).map((d) => d.fileName)).toEqual(['b.pdf']);
-    expect(chosenCount(state)).toEqual({ textbooks: 1, questions: 149 });
+    expect(chosenCount(state)).toEqual({ textbooks: 1, packs: 0, questions: 149 });
     expect(duplicateOf(state, 2)).toEqual({ subject: 'GK01', chosen: true });
 
     // 選んだ冊を外すと、残った冊を保存する
@@ -99,5 +103,44 @@ describe('取り込みの画面の状態', () => {
   it('同じ科目でない冊を「この冊を保存する」にしても何も変わらない', () => {
     const state = run(add('d.pdf'), { type: 'read', id: 1, draft: UNKNOWN });
     expect(importReducer(state, { type: 'prefer', id: 1 })).toBe(state);
+  });
+});
+
+describe('追加問題ファイル（design.md 4.8）', () => {
+  const packOf = (fileName: string, options: Parameters<typeof fictionalPackText>[0] = {}): PackDraft => ({
+    fileName,
+    report: readQuestionPack(fictionalPackText(options)),
+  });
+  const OTHER_PACK_ID = '0f3e9b1c-8a2d-4e5f-9b6a-1c2d3e4f5a6b';
+
+  it('冊と一緒に数え、保存できるファイルだけを保存する', () => {
+    const state = run(
+      add('a.pdf', 'T1.gkq.json', 'broken.gkq.json'),
+      { type: 'read', id: 1, draft: GK01 },
+      { type: 'pack', id: 2, pack: packOf('T1.gkq.json', { count: 12 }) },
+      { type: 'pack', id: 3, pack: { fileName: 'broken.gkq.json', report: readQuestionPack('{') } },
+    );
+    expect(state.books.map((b) => b.status)).toEqual(['read', 'pack', 'pack']);
+    expect(readingProgress(state)).toBeNull();
+    expect(chosenCount(state)).toEqual({ textbooks: 1, packs: 1, questions: 162 });
+    expect(chosenPacks(state).map((p) => p.fileName)).toEqual(['T1.gkq.json']);
+  });
+
+  it('同じ記号・同じファイルが2つあれば、どちらも保存しない（外すと残ったほうを保存する）', () => {
+    let state = run(
+      add('a.gkq.json', 'b.gkq.json', 'c.gkq.json'),
+      { type: 'pack', id: 1, pack: packOf('a.gkq.json') },
+      { type: 'pack', id: 2, pack: packOf('b.gkq.json', { packId: OTHER_PACK_ID }) },
+      { type: 'pack', id: 3, pack: packOf('c.gkq.json', { packId: '1d2e3f40-5a6b-4c7d-8e9f-0a1b2c3d4e5f', code: 'T2' }) },
+    );
+    expect(packDuplicateOf(state, 1)).toBe('T1');
+    expect(packDuplicateOf(state, 2)).toBe('T1');
+    expect(packDuplicateOf(state, 3)).toBeNull();
+    expect(chosenPacks(state).map((p) => p.fileName)).toEqual(['c.gkq.json']);
+    state = importReducer(state, { type: 'remove', id: 1 });
+    expect(chosenPacks(state).map((p) => p.fileName)).toEqual(['b.gkq.json', 'c.gkq.json']);
+    // 同じ packId で記号を変えたファイルも重なりとして扱う
+    const samePack = run(add('a', 'b'), { type: 'pack', id: 1, pack: packOf('a') }, { type: 'pack', id: 2, pack: packOf('b', { code: 'T5' }) });
+    expect(chosenPacks(samePack)).toEqual([]);
   });
 });

@@ -8,8 +8,9 @@ import { ExplanationList } from '../components/ExplanationList';
 import { LoadError } from '../components/LoadError';
 import { BookmarkButton } from '../components/BookmarkButton';
 import { PageHeader } from '../components/PageHeader';
+import { QuestionMeta } from '../components/QuestionMeta';
 import { StatusMessage } from '../components/StatusMessage';
-import { answerHistoryText, questionMetaText } from '../format/quiz';
+import { answerHistoryText } from '../format/quiz';
 import { useLoad } from '../hooks/useLoad';
 import { useServices } from '../ServiceContext';
 
@@ -67,7 +68,7 @@ function QuestionDetail({ question, record }: { question: Question; record: Lear
   const answers = [...(record?.answers ?? [])].reverse();
   return (
     <>
-      <p className="quiz__meta">{questionMetaText(question)}</p>
+      <QuestionMeta question={question} />
       <p className="quiz__stem">{question.stem}</p>
       <ol className="choice-list" aria-label="選択肢">
         {CHOICE_KEYS.map((key) => {
@@ -87,7 +88,7 @@ function QuestionDetail({ question, record }: { question: Question; record: Lear
           );
         })}
       </ol>
-      <ExplanationList blocks={question.explanationsInReadingOrder(question.correctKey, IDENTITY)} order={IDENTITY} syllabusNote={question.syllabusNote} headingLevel={2} />
+      <ExplanationList blocks={question.explanationsInReadingOrder(question.correctKey, IDENTITY)} order={IDENTITY} syllabusNote={question.syllabusNote} reference={question.reference} headingLevel={2} />
       <section className="section" aria-labelledby="history-title">
         <h2 id="history-title" className="section__title">
           あなたの回答

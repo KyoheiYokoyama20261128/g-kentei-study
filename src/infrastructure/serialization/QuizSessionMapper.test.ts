@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ChoiceOrder } from '../../domain/question/ChoiceOrder';
-import { QUIZ_STATUSES } from '../../domain/quiz/QuizCriteria';
+import { QUIZ_SOURCES, QUIZ_STATUSES } from '../../domain/quiz/QuizCriteria';
 import { QuizSession } from '../../domain/quiz/QuizSession';
 import { answerTo } from '../../testing/answers';
 import { fictionalQuestionModel } from '../../testing/fictionalTextbook';
@@ -32,7 +32,7 @@ describe('sessionToRecord / sessionFromRecord', () => {
     expect(record).toMatchObject({
       id: 'session-uuid',
       kind: 'practice',
-      criteria: { subjects: ['GK02'], difficulties: [], status: 'unanswered', order: 'shuffled', limit: 10, categories: [] },
+      criteria: { subjects: ['GK02'], difficulties: [], status: 'unanswered', order: 'shuffled', limit: 10, categories: [], source: 'all' },
       questionIds: ['GK02-0003', 'GK02-0017', 'GK02-0020'],
       results: [{ kind: 'answered', answerId: 'answer-uuid', isCorrect: false }, { kind: 'skipped' }, null],
       position: 2,
@@ -116,6 +116,18 @@ describe('criteriaFromRaw', () => {
     delete older.categories;
     expect(criteriaFromRaw(older, 'session.criteria')).toEqual(criteria);
     expect(criteriaFromRaw(older, 'session.criteria').categories).toEqual([]);
+  });
+
+  it('出どころも往復で同じ。項目の無いレコード（PR 16 までの版）はすべてとして読む（PR 17。版は上げない）', () => {
+    for (const source of QUIZ_SOURCES) {
+      const withSource = testCriteria({ source });
+      expect(criteriaFromRaw(structuredClone(criteriaToRecord(withSource)), 'session.criteria')).toEqual(withSource);
+    }
+    const older: Record<string, unknown> = { ...criteriaToRecord(testCriteria({ source: 'added' })) };
+    delete older.source;
+    expect(criteriaFromRaw(older, 'session.criteria').source).toBe('all');
+    expect(() => criteriaFromRaw({ ...criteriaToRecord(criteria), source: 'web' }, 'session.criteria')).toThrow(CorruptDataError);
+    expect(() => criteriaFromRaw({ ...criteriaToRecord(criteria), source: 1 }, 'session.criteria')).toThrow(CorruptDataError);
   });
 
   it('対象のどの値も往復で同じ（復習の日が来た問題は PR 15 で足した値。版は上げない）', () => {

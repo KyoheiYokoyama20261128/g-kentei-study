@@ -22,10 +22,11 @@ function statusFilter(status: QuizStatus, review: ReviewContext): (record: Learn
   }
 }
 
-/** 条件（科目・分野・難易度・対象）に合う問題（科目 → 番号の順） */
+/** 条件（出どころ・科目・分野・難易度・対象）に合う問題（科目 → 番号の順。追加した問題は教材の問題の後） */
 function matching(questions: readonly Question[], records: LearningRecords, criteria: QuizCriteria, review: ReviewContext): Question[] {
   const inStatus = statusFilter(criteria.status, review);
   return questions
+    .filter((q) => criteria.source === 'all' || q.source === criteria.source)
     .filter((q) => criteria.subjects.length === 0 || criteria.subjects.includes(q.subject))
     .filter((q) => criteria.categories.length === 0 || criteria.categories.some((c) => isSameCategory(c, { subject: q.subject, major: q.majorCategory })))
     .filter((q) => criteria.difficulties.length === 0 || criteria.difficulties.includes(q.difficulty))

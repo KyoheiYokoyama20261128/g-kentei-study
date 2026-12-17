@@ -14,6 +14,7 @@ describe('取り込んだ冊の表示', () => {
   });
 
   it('保存した後の知らせ', () => {
-    expect(importedNotice({ textbooks: 2, questions: 298 })).toBe('2冊・298問を保存しました');
+    expect(importedNotice({ textbooks: 2, packs: 0, questions: 298 })).toBe('2冊・298問を保存しました');
+    expect(importedNotice({ textbooks: 0, packs: 1, questions: 12 })).toBe('追加1件・12問を保存しました');
   });
 });

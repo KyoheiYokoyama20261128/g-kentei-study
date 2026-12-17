@@ -8,8 +8,11 @@ import type { ImportBook } from '../hooks/importBooks';
 /** 一覧を最初に出す行の数（多ければ［残り n件を表示］） */
 const FIRST_LINES = 10;
 
+/** PDF の冊（追加問題ファイルは PackReportView） */
+type TextbookBook = Exclude<ImportBook, { status: 'pack' }>;
+
 interface Props {
-  book: ImportBook;
+  book: TextbookBook;
   /** 同じ科目の冊がほかにもあれば、その科目と、この冊を保存するか */
   duplicate: { subject: SubjectCode; chosen: boolean } | null;
   onSubject: (subject: SubjectCode) => void;
@@ -17,11 +20,11 @@ interface Props {
   onRemove: () => void;
 }
 
-type Verdict = 'reading' | 'complete' | 'partial' | 'unknown' | 'unsavable';
+export type Verdict = 'reading' | 'complete' | 'partial' | 'unknown' | 'unsavable';
 
-const MARKS: Readonly<Record<Verdict, string>> = { reading: '…', complete: '✓', partial: '⚠', unknown: '？', unsavable: '✗' };
+export const MARKS: Readonly<Record<Verdict, string>> = { reading: '…', complete: '✓', partial: '⚠', unknown: '？', unsavable: '✗' };
 
-function verdictOf(book: ImportBook): Verdict {
+function verdictOf(book: TextbookBook): Verdict {
   if (book.status === 'waiting' || book.status === 'reading') return 'reading';
   if (book.status === 'failed') return 'unsavable';
   const report = book.draft.report;
@@ -134,7 +137,8 @@ export function ImportReportView({ book, duplicate, onSubject, onPrefer, onRemov
   );
 }
 
-function ReportLines({ label, lines, muted = false }: { label: string; lines: readonly string[]; muted?: boolean }) {
+/** 問題点の一覧（多ければ最初の FIRST_LINES 行と［残り n件を表示］） */
+export function ReportLines({ label, lines, muted = false }: { label: string; lines: readonly string[]; muted?: boolean }) {
   const [all, setAll] = useState(false);
   if (lines.length === 0) return null;
   const shown = all ? lines : lines.slice(0, FIRST_LINES);

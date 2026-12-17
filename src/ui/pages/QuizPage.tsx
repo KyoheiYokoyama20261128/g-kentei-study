@@ -11,10 +11,11 @@ import { CloseIcon } from '../components/icons';
 import { LoadError } from '../components/LoadError';
 import { BookmarkButton } from '../components/BookmarkButton';
 import { PageHeader } from '../components/PageHeader';
+import { QuestionMeta } from '../components/QuestionMeta';
 import { ProgressBar } from '../components/ProgressBar';
 import { StatusMessage } from '../components/StatusMessage';
 import { errorMessage } from '../format/errorMessage';
-import { questionMetaText, sourceLabelText } from '../format/quiz';
+import { sourceLabelText } from '../format/quiz';
 import { useActiveQuiz } from '../hooks/useActiveQuiz';
 import { useElapsed } from '../hooks/useElapsed';
 import { useGoBack } from '../navigation';
@@ -197,7 +198,7 @@ function QuestionBody({
   };
   return (
     <>
-      <p className="quiz__meta">{questionMetaText(question)}</p>
+      <QuestionMeta question={question} />
       <p className="quiz__stem">{question.stem}</p>
       <ol className="choice-list" aria-label="選択肢">
         {order.keys.map((key) => (
@@ -217,7 +218,7 @@ function QuestionBody({
       {answered && (
         <>
           <AnswerVerdict ref={verdictRef} isCorrect={question.isCorrect(chosenKey)} correctLabel={order.labelOf(question.correctKey)} />
-          <ExplanationList blocks={question.explanationsInReadingOrder(chosenKey, order)} order={order} syllabusNote={question.syllabusNote} headingLevel={2} />
+          <ExplanationList blocks={question.explanationsInReadingOrder(chosenKey, order)} order={order} syllabusNote={question.syllabusNote} reference={question.reference} headingLevel={2} />
         </>
       )}
     </>

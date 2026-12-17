@@ -94,6 +94,45 @@ describe('Question.create', () => {
     const again = Question.create(q.toSnapshot());
     expect(again.toSnapshot()).toEqual(q.toSnapshot());
   });
+
+  describe('追加した問題（design.md 4.8）', () => {
+    const added = (overrides: Partial<QuestionParams> = {}) =>
+      params({ id: 'T1-0003', source: 'added', reference: '架空の教科書 第2章（p.45）', syllabusNote: null, ...overrides });
+
+    it('渡した T1-0003 の形の ID を使い、科目は ID と別に持つ', () => {
+      const q = Question.create(added({ subject: 'GK05' }));
+      expect(q.id).toBe('T1-0003');
+      expect(q.subject).toBe('GK05');
+      expect(q.source).toBe('added');
+      expect(q.reference).toBe('架空の教科書 第2章（p.45）');
+      expect(Question.create(q.toSnapshot()).toSnapshot()).toEqual(q.toSnapshot());
+    });
+
+    it('ID が無い・教材の問題の形・番号と合わないなら ValidationError', () => {
+      const fieldOf = (overrides: Partial<QuestionParams>) => {
+        try {
+          Question.create(added(overrides));
+        } catch (e) {
+          return (e as ValidationError).field;
+        }
+        return null;
+      };
+      expect(fieldOf({ id: undefined })).toBe('id');
+      expect(fieldOf({ id: 'GK02-0003' })).toBe('id');
+      expect(fieldOf({ id: 'T1-3' })).toBe('id');
+      expect(fieldOf({ number: 4 })).toBe('number');
+    });
+
+    it('もとにした箇所が要る（教材の PDF の問題は無くてよい）', () => {
+      expect(() => Question.create(added({ reference: null }))).toThrow(ValidationError);
+      expect(() => Question.create(added({ reference: ' ' }))).toThrow(ValidationError);
+      expect(Question.create(params({ reference: null })).reference).toBeNull();
+    });
+
+    it('教材の PDF の問題に T1 の形の ID は使えない', () => {
+      expect(() => Question.create(params({ id: 'T1-0003' }))).toThrow(ValidationError);
+    });
+  });
 });
 
 describe('Question.explanationsInReadingOrder（採点の後の解説の順。design.md 8.2 Q5）', () => {

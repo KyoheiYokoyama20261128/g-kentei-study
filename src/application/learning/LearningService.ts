@@ -7,6 +7,7 @@ import { learningStats, recommend, type LearningStats, type Recommendation } fro
 import { dueForReview, type ReviewEntry, type ReviewPolicy } from '../../domain/learning/ReviewPolicy';
 import { StudyPlan, type TodayGoal } from '../../domain/learning/StudyPlan';
 import type { QuestionId } from '../../domain/question/QuestionId';
+import { packCodesOf } from '../../domain/question/questionPack';
 import type { QuestionRepository } from '../../domain/question/QuestionRepository';
 import type { Clock } from '../../domain/shared/Clock';
 import type { LocalDate } from '../../domain/shared/LocalDate';
@@ -74,6 +75,15 @@ export class LearningService {
   /** 次にやるべき分野（理由と、その分野で演習を始める条件。しきい値は src/config/diagnosisRules.ts） */
   async recommendations(): Promise<Recommendation[]> {
     return recommend(await this.stats(), DIAGNOSIS_RULES);
+  }
+
+  /**
+   * 学習記録（回答・ブックマーク）に残っている追加した問題の記号（設定の画面の「次に作るファイルの記号」。design.md 4.8）。
+   * 消したファイルの記号も入る（同じ記号を別のファイルに使わないように）
+   */
+  async recordedPackCodes(): Promise<string[]> {
+    const [answers, bookmarks] = await Promise.all([this.records.findAnswers(), this.records.findBookmarks()]);
+    return packCodesOf([...answers.map((a) => a.questionId), ...bookmarks.map((b) => b.questionId)]);
   }
 
   /** ☆ を付ける・外す（外しても消さずに bookmarked: false で残す。design.md 2.4） */

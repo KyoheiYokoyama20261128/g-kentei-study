@@ -1,16 +1,21 @@
 import { describe, expect, it } from 'vitest';
+import { fictionalAddedQuestionModel } from '../../testing/fictionalPack';
 import { fictionalQuestionModel } from '../../testing/fictionalTextbook';
 import { SeededRandom } from '../../testing/SeededRandom';
-import { Question } from '../question/Question';
 import { QuestionId } from '../question/QuestionId';
 import { SUBJECT_CODES, type SubjectCode } from '../question/SubjectCode';
 import { mockExamPool, selectForMockExam } from './selectForMockExam';
 
 const book = (subject: SubjectCode, count: number) => Array.from({ length: count }, (_, i) => fictionalQuestionModel(subject, i + 1));
 const allBooks = SUBJECT_CODES.flatMap((s) => book(s, 150));
+/** 追加した問題（科目は subject） */
+const addedOf = (subject: SubjectCode, count: number) => Array.from({ length: count }, (_, i) => fictionalAddedQuestionModel('T1', i + 1, subject));
 const countBySubject = (ids: readonly QuestionId[]) => {
   const counts: Record<string, number> = {};
-  for (const id of ids) counts[QuestionId.subjectOf(id)] = (counts[QuestionId.subjectOf(id)] ?? 0) + 1;
+  for (const id of ids) {
+    const subject = QuestionId.subjectOf(id) ?? 'added';
+    counts[subject] = (counts[subject] ?? 0) + 1;
+  }
   return counts;
 };
 const sortedCounts = (ids: readonly QuestionId[]) => Object.values(countBySubject(ids)).sort((a, b) => b - a);
@@ -62,16 +67,14 @@ describe('selectForMockExam', () => {
   });
 
   it('追加した問題（source: added）は選ばない', () => {
-    const added = book('GK03', 150).map((q) => Question.create({ ...q.toSnapshot(), source: 'added' }));
-    const ids = selectForMockExam([...added, ...book('GK01', 150)], { questionCount: 29, timeLimitMs: 1 }, new SeededRandom(1));
-    expect(Object.keys(countBySubject(ids))).toEqual(['GK01']);
+    const ids = selectForMockExam([...addedOf('GK03', 150), ...book('GK01', 150)], { questionCount: 29, timeLimitMs: 1 }, new SeededRandom(1));
+    expect(countBySubject(ids)).toEqual({ GK01: 29 });
   });
 });
 
 describe('mockExamPool', () => {
   it('教材の PDF の問題の数を、問題のある科目だけ科目の順で', () => {
-    const added = book('GK02', 5).map((q) => Question.create({ ...q.toSnapshot(), source: 'added' }));
-    expect(mockExamPool([...book('GK05', 3), ...added, ...book('GK01', 150)])).toEqual([
+    expect(mockExamPool([...book('GK05', 3), ...addedOf('GK02', 5), ...book('GK01', 150)])).toEqual([
       { subject: 'GK01', count: 150 },
       { subject: 'GK05', count: 3 },
     ]);

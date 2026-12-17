@@ -6,6 +6,10 @@ import { ValidationError } from '../shared/errors';
 export const QUIZ_STATUSES = ['all', 'unanswered', 'mistakes', 'bookmarked', 'due'] as const;
 export type QuizStatus = (typeof QUIZ_STATUSES)[number];
 
+/** 出どころ: すべて・教材の問題だけ・追加した問題だけ（design.md 4.8。PR 17） */
+export const QUIZ_SOURCES = ['all', 'textbook', 'added'] as const;
+export type QuizSource = (typeof QUIZ_SOURCES)[number];
+
 /** 順番どおり（科目 → 番号）／シャッフル */
 export const QUIZ_ORDERS = ['sequential', 'shuffled'] as const;
 export type QuizOrder = (typeof QUIZ_ORDERS)[number];
@@ -36,10 +40,15 @@ export interface QuizCriteria {
   readonly limit: number | null;
   /** 分野（科目と大分類）。空ならすべて。学習診断の提案から始めるとき（第3段階。PR 14） */
   readonly categories: readonly QuizCategory[];
+  /** 出どころ（教材の問題・追加した問題。PR 17） */
+  readonly source: QuizSource;
 }
 
-/** 出題条件を作るときの値（分野は省けば空） */
-export type QuizCriteriaParams = Omit<QuizCriteria, 'categories'> & { readonly categories?: readonly QuizCategory[] };
+/** 出題条件を作るときの値（分野は省けば空、出どころは省けばすべて） */
+export type QuizCriteriaParams = Omit<QuizCriteria, 'categories' | 'source'> & {
+  readonly categories?: readonly QuizCategory[];
+  readonly source?: QuizSource;
+};
 
 /** 出題条件を確かめて作る。合わなければ ValidationError */
 export function quizCriteria(params: QuizCriteriaParams): QuizCriteria {
@@ -56,6 +65,8 @@ export function quizCriteria(params: QuizCriteriaParams): QuizCriteria {
   }
   if (!(QUIZ_STATUSES as readonly string[]).includes(params.status)) throw new ValidationError('status', `対象が違います（${String(params.status)}）`);
   if (!(QUIZ_ORDERS as readonly string[]).includes(params.order)) throw new ValidationError('order', `順番が違います（${String(params.order)}）`);
+  const source = params.source ?? 'all';
+  if (!(QUIZ_SOURCES as readonly string[]).includes(source)) throw new ValidationError('source', `出どころが違います（${String(source)}）`);
   if (params.limit !== null && (!Number.isInteger(params.limit) || params.limit < 1)) {
     throw new ValidationError('limit', `問題数は1以上の整数です（${params.limit}）`);
   }
@@ -66,6 +77,7 @@ export function quizCriteria(params: QuizCriteriaParams): QuizCriteria {
     order: params.order,
     limit: params.limit,
     categories: Object.freeze(uniqueCategories(categories)),
+    source,
   });
 }
 

@@ -1,17 +1,21 @@
 import { useEffect, useId, useReducer, useRef, useState, type MouseEvent } from 'react';
 import { useNavigate } from 'react-router';
+import { isPackFileName } from '../../domain/question/questionPack';
 import type { SubjectCode } from '../../domain/question/SubjectCode';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { ImportReportView } from '../components/ImportReportView';
+import { PackReportView } from '../components/PackReportView';
 import { PageHeader } from '../components/PageHeader';
 import { errorMessage } from '../format/errorMessage';
 import { progressText, saveLabel } from '../format/importReport';
 import {
   chosenCount,
   chosenDrafts,
+  chosenPacks,
   duplicateOf,
   importReducer,
   INITIAL_IMPORT_STATE,
+  packDuplicateOf,
   readingProgress,
   type ImportBook,
 } from '../hooks/importBooks';
@@ -22,8 +26,8 @@ import { useServices } from '../ServiceContext';
 const OFFLINE_MESSAGE = '取り込みにはインターネット接続が必要です（教材は送信しません）';
 
 /**
- * S6 教材の取り込み（design.md 4.1・4.5・5.3）。
- * PDF を選ぶ（複数可）→ 1冊ずつ順に、この端末の中で解析・検証 → 冊ごとの結果 → 保存してホームへ。
+ * S6 教材の取り込み（design.md 4.1・4.5・4.8・5.3）。
+ * PDF・追加問題ファイルを選ぶ（複数可）→ 1つずつ順に、この端末の中で解析・検証 → 冊・ファイルごとの結果 → 保存してホームへ。
  * 画面を離れたら解析を中止する（保存の前なら何も変わらない）
  */
 export function ImportPage() {
@@ -34,6 +38,7 @@ export function ImportPage() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const inputId = useId();
+  const packInputId = useId();
 
   // 読む順番待ちの冊（1冊ずつ順に読む。メモリを使いすぎないよう並行にしない）
   const files = useRef(new Map<number, File>());
@@ -65,6 +70,13 @@ export function ImportPage() {
         const bookId = id;
         dispatch({ type: 'progress', id: bookId, page: 0, pages: 0 });
         try {
+          if (isPackFileName(file.name)) {
+            // 追加問題ファイル（JSON。pdf.js は使わないのでオフラインでも読める）
+            const pack = await textbookImport.readPack({ name: file.name, text: await file.text() });
+            if (signal.aborted) return;
+            dispatch({ type: 'pack', id: bookId, pack });
+            continue;
+          }
           const data = await file.arrayBuffer();
           const draft = await textbookImport.read(
             { name: file.name, data },
@@ -121,13 +133,13 @@ export function ImportPage() {
 
   const progress = readingProgress(state);
   const count = chosenCount(state);
-  const canSave = progress === null && count.textbooks > 0 && !saving;
+  const canSave = progress === null && (count.textbooks > 0 || count.packs > 0) && !saving;
 
   const save = async () => {
     setSaving(true);
     setSaveError(null);
     try {
-      const saved = await textbookImport.save(chosenDrafts(state));
+      const saved = await textbookImport.save(chosenDrafts(state), chosenPacks(state));
       void navigate('/', { replace: true, state: { imported: saved } satisfies NavState });
     } catch (error) {
       setSaveError(errorMessage(error));
@@ -155,6 +167,21 @@ export function ImportPage() {
             e.currentTarget.value = '';
           }}
         />
+        <p className="import-pack-note">追加問題ファイル（.gkq.json）も、ここで取り込めます。</p>
+        <label htmlFor={packInputId} className="button button--secondary button--block" onClick={() => setNotice(null)}>
+          追加問題ファイルを選ぶ
+        </label>
+        <input
+          id={packInputId}
+          className="visually-hidden"
+          type="file"
+          // accept は指定しない（iOS の「ファイル」では .json を指定すると JSON ファイルが選べなくなるため。バックアップの読み込みと同じ）
+          multiple
+          onChange={(e) => {
+            addFiles(e.currentTarget.files);
+            e.currentTarget.value = '';
+          }}
+        />
         {notice && (
           <p className="notice notice--warning" role="alert">
             {notice}
@@ -167,17 +194,21 @@ export function ImportPage() {
           </div>
         )}
         {state.books.length > 0 && (
-          <ul className="import-books" aria-label="選んだ冊">
-            {state.books.map((book) => (
-              <ImportReportView
-                key={book.id}
-                book={book}
-                duplicate={duplicateOf(state, book.id)}
-                onSubject={(subject) => changeSubject(book, subject)}
-                onPrefer={() => dispatch({ type: 'prefer', id: book.id })}
-                onRemove={() => remove(book.id)}
-              />
-            ))}
+          <ul className="import-books" aria-label="選んだ教材">
+            {state.books.map((book) =>
+              book.status === 'pack' ? (
+                <PackReportView key={book.id} book={book} duplicate={packDuplicateOf(state, book.id)} onRemove={() => remove(book.id)} />
+              ) : (
+                <ImportReportView
+                  key={book.id}
+                  book={book}
+                  duplicate={duplicateOf(state, book.id)}
+                  onSubject={(subject) => changeSubject(book, subject)}
+                  onPrefer={() => dispatch({ type: 'prefer', id: book.id })}
+                  onRemove={() => remove(book.id)}
+                />
+              ),
+            )}
           </ul>
         )}
         {saveError && (
@@ -189,7 +220,7 @@ export function ImportPage() {
       {state.books.length > 0 && (
         <BottomActionBar>
           <button type="button" className="button button--primary" disabled={!canSave} onClick={() => void save()}>
-            {saving ? '保存しています' : saveLabel(count.textbooks, count.questions, progress !== null)}
+            {saving ? '保存しています' : saveLabel(count, progress !== null)}
           </button>
         </BottomActionBar>
       )}

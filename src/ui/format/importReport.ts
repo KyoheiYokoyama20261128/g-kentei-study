@@ -120,11 +120,20 @@ export function countText(report: Pick<TextbookReport, 'expectedCount' | 'questi
   return `${report.expectedCount}問中${report.questions.length}問`;
 }
 
-/** 保存のボタン「保存する（2冊・298問）」。解析の途中・保存できる冊が無いときは、押せない理由 */
-export function saveLabel(textbooks: number, questions: number, reading = false): string {
+/** 保存する数「2冊・追加1件・310問」（冊・追加問題ファイルは 0 なら出さない） */
+export function savedCountText(count: { textbooks: number; packs: number; questions: number }): string {
+  const parts: string[] = [];
+  if (count.textbooks > 0) parts.push(`${count.textbooks}冊`);
+  if (count.packs > 0) parts.push(`追加${count.packs}件`);
+  parts.push(`${count.questions}問`);
+  return parts.join('・');
+}
+
+/** 保存のボタン「保存する（2冊・298問）」「保存する（2冊・追加1件・310問）」。解析の途中・保存できるものが無いときは、押せない理由 */
+export function saveLabel(count: { textbooks: number; packs: number; questions: number }, reading = false): string {
   if (reading) return '解析が終わると保存できます';
-  if (textbooks === 0) return '保存できる冊がありません';
-  return `保存する（${textbooks}冊・${questions}問）`;
+  if (count.textbooks === 0 && count.packs === 0) return '保存できる教材がありません';
+  return `保存する（${savedCountText(count)}）`;
 }
 
 /** 進み具合「解析中 2 / 6冊（全角の空白）34 / 77ページ」（ページの数が分かるまではページを出さない） */
