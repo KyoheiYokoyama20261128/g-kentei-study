@@ -82,6 +82,24 @@ test('開けない・教材でない・同じ科目が2冊のときは、保存�
   await expect(cards).not.toContainText('同じ科目');
 });
 
+test('「正答：」が1つも読めない冊は、見つかった数と調査用の情報（数と字の種類だけ）を出す', async ({ page }) => {
+  await page.goto('./#/import');
+  await choosePdfs(page, [fakePdf('noanswer.pdf', 'fake:GK06:noanswer')]);
+
+  const card = bookCard(page, /^GK06 /);
+  await expect(card).toContainText('150問見つかりましたが、正しく読めた問題がありません');
+  await expect(card).toContainText('0001 ページの「正答：」の数が問題の数と合いません');
+  await expect(page.getByRole('button', { name: '保存できる冊がありません' })).toBeDisabled();
+
+  await card.getByText('調査用の情報（教材の文は含みません）').click();
+  const debug = card.locator('.import-book__debug');
+  await expect(debug).toContainText('2ページ: 問題2・「正答：」0');
+  await expect(debug).toContainText('右の先頭: カ ： 【');
+  // 教材の文（架空の問題の文）は出さない
+  await expect(debug).not.toContainText('架空');
+  await expect(debug).not.toContainText('みかん');
+});
+
 test('オフラインで「PDF を選ぶ」を押すと、インターネット接続が必要だと出す', async ({ page, context }) => {
   await page.goto('./#/import');
   await expect(page.getByRole('heading', { level: 1, name: '教材の取り込み' })).toBeVisible();
