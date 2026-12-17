@@ -3,7 +3,7 @@ import type { LearningRecords } from '../learning/LearningRecords';
 import type { Question } from '../question/Question';
 import { QuestionId } from '../question/QuestionId';
 import { shuffle, type Random } from '../shared/Random';
-import type { QuizCriteria, QuizStatus } from './QuizCriteria';
+import { isSameCategory, type QuizCriteria, type QuizStatus } from './QuizCriteria';
 
 /** 対象に入るか（すべて・未回答だけ・間違いノート・ブックマーク） */
 const STATUS_FILTERS: Readonly<Record<QuizStatus, (record: LearningRecord) => boolean>> = {
@@ -13,11 +13,12 @@ const STATUS_FILTERS: Readonly<Record<QuizStatus, (record: LearningRecord) => bo
   bookmarked: (record) => record.isBookmarked(),
 };
 
-/** 条件（科目・難易度・対象）に合う問題（科目 → 番号の順） */
+/** 条件（科目・分野・難易度・対象）に合う問題（科目 → 番号の順） */
 function matching(questions: readonly Question[], records: LearningRecords, criteria: QuizCriteria): Question[] {
   const inStatus = STATUS_FILTERS[criteria.status];
   return questions
     .filter((q) => criteria.subjects.length === 0 || criteria.subjects.includes(q.subject))
+    .filter((q) => criteria.categories.length === 0 || criteria.categories.some((c) => isSameCategory(c, { subject: q.subject, major: q.majorCategory })))
     .filter((q) => criteria.difficulties.length === 0 || criteria.difficulties.includes(q.difficulty))
     .filter((q) => inStatus(records.of(q.id)))
     .sort((a, b) => QuestionId.compare(a.id, b.id));

@@ -48,7 +48,7 @@
 依存の向き: `ui → application → domain ← infrastructure`。依存の組み立ては `src/composition.ts` だけで行う。
 
 - `src/domain/` ドメイン層。業務ルールは**必ずここに書く**
-  - 問題（`Question`・`QuestionId`・`SubjectCode`・`Difficulty`・`ChoiceKey`・`ChoiceOrder`・`Textbook`）、解析と検証（`domain/textbook/`。`TextbookParser`・`TextbookValidator`）、学習記録（`Answer`・`LearningRecord`）、出題（`QuizCriteria`・`QuestionSelector`・`QuizSession`）、模試（`MockExam`）
+  - 問題（`Question`・`QuestionId`・`SubjectCode`・`Difficulty`・`ChoiceKey`・`ChoiceOrder`・`Textbook`）、解析と検証（`domain/textbook/`。`TextbookParser`・`TextbookValidator`）、学習記録（`Answer`・`LearningRecord`・学習診断の `LearningStats`）、出題（`QuizCriteria`・`QuestionSelector`・`QuizSession`）、模試（`MockExam`）
   - React・IndexedDB・localStorage・pdf.js・`window` などに依存しない純粋な TypeScript
   - `new Date()`・`Date.now()`・`Math.random()` を直接呼ばない。現在時刻は `now: Date`、ID は `IdGenerator`、乱数は `Random` を引数で受け取る（ESLint で禁止済み）
   - イミュータブル: 操作メソッドは新しいインスタンスを返す
@@ -57,7 +57,7 @@
   - ブラウザ・ライブラリに依存する部分はインターフェース（`PdfReader`・`SettingsStore`）で受け取る
 - `src/infrastructure/` 実装（`IndexedDb*Repository`・`InMemory*Repository`・`PdfJsReader`・`LocalSettingsStore`・DTO・migrations・`SystemClock` など）
 - `src/ui/` React コンポーネント。**ビジネスロジックを持たせない**。サービスを呼び、ドメインの問い合わせメソッドで表示を決める。表示専用の整形は `ui/format/`
-- `src/config/` 調整できる定数（科目名・問題数の選択肢・模試の設定・復習の間隔など）
+- `src/config/` 調整できる定数（科目名・問題数の選択肢・模試の設定・診断のしきい値・復習の間隔など）
 - `src/dev/`・`src/testing/` は開発・テスト専用（架空の問題だけ。本番には出さない）
 
 ## 重要な設計ルール

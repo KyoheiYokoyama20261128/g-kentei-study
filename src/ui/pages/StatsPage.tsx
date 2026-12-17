@@ -1,0 +1,175 @@
+import { Link } from 'react-router';
+import { SUBJECT_NAMES, SUBJECT_SHORT_NAMES } from '../../config/subjects';
+import type { LearningStats, Recommendation, StatsCounts } from '../../domain/learning/LearningStats';
+import { LoadError } from '../components/LoadError';
+import { PageHeader } from '../components/PageHeader';
+import { ProgressBar } from '../components/ProgressBar';
+import { StartQuizConfirm } from '../components/StartQuizConfirm';
+import { errorMessage } from '../format/errorMessage';
+import { difficultyName } from '../format/quiz';
+import { accuracyText, reasonParts, statsDetailText } from '../format/stats';
+import { useLoad } from '../hooks/useLoad';
+import { useStartQuiz } from '../hooks/useStartQuiz';
+import { FORWARD } from '../navigation';
+import { useServices } from '../ServiceContext';
+
+interface StatsData {
+  readonly stats: LearningStats;
+  readonly recommendations: readonly Recommendation[];
+}
+
+/**
+ * S12 学習診断（design.md 5.3）。次にやるべき分野（［解く］でその分野の演習を始める）と、科目・難易度ごとの正答率。
+ * 科目を開くと大分類ごとの正答率が出る。正答率は最新の回答で数え、すべての回答の正答率を参考に添える（8.2 Q12）
+ */
+export function StatsPage() {
+  const { learning } = useServices();
+  const state = useLoad<StatsData>(
+    async () => {
+      const [stats, recommendations] = await Promise.all([learning.stats(), learning.recommendations()]);
+      return { stats, recommendations };
+    },
+    (listener) => learning.subscribe(listener),
+    [learning],
+  );
+  const startQuiz = useStartQuiz();
+
+  const header = <PageHeader title="学習診断" back={{ parent: '/', label: 'ホーム' }} />;
+  if (state.status !== 'ready') {
+    return (
+      <div className="page">
+        {header}
+        <main className="page__content">{state.status === 'error' ? <LoadError error={state.error} /> : <div aria-busy="true" />}</main>
+      </div>
+    );
+  }
+  const { stats, recommendations } = state.data;
+  if (stats.total.questionCount === 0) {
+    return (
+      <div className="page">
+        {header}
+        <main className="page__content">
+          <section className="empty-state" aria-labelledby="stats-empty-title">
+            <h2 id="stats-empty-title" className="empty-state__title">
+              教材がまだありません
+            </h2>
+            <p>教材を取り込んで問題を解くと、科目・分野ごとの正答率と、次にやるべき分野を出します。</p>
+            <Link to="/import" state={FORWARD} className="button button--primary">
+              教材を取り込む
+            </Link>
+          </section>
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div className="page">
+      {header}
+      <main className="page__content">
+        <section className="section" aria-labelledby="stats-next-title">
+          <h2 id="stats-next-title" className="section__title">
+            次にやるべき分野
+          </h2>
+          {stats.total.answeredCount === 0 && <p className="stats-note">まだ回答がありません。未回答の多い分野から出します。</p>}
+          {startQuiz.error !== null && (
+            <p className="form-error form-error--block" role="alert">
+              {errorMessage(startQuiz.error)}
+            </p>
+          )}
+          {recommendations.length === 0 ? (
+            <p className="stats-note">いまは提案がありません。未回答・間違いノートの問題が無く、どの分野も正答率が高くなっています。</p>
+          ) : (
+            <ol className="card-list recommend-list">
+              {recommendations.map(({ category, reason, criteria }, index) => (
+                <li key={`${category.subject}:${category.major}`} className="card recommend">
+                  <span className="recommend__rank" aria-hidden="true">
+                    {index + 1}
+                  </span>
+                  <span className="recommend__text">
+                    <span className="recommend__subject">{`${category.subject} ${SUBJECT_SHORT_NAMES[category.subject]}`}</span>
+                    <span className="recommend__major">{category.major}</span>
+                    <span className="recommend__reason">
+                      {reasonParts(reason).map((part) => (
+                        <span key={part} className="recommend__reason-part">
+                          {part}
+                        </span>
+                      ))}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="button button--secondary recommend__start"
+                    disabled={startQuiz.pending}
+                    aria-label={`${category.subject}・${category.major}を解く`}
+                    onClick={() => void startQuiz.begin(criteria)}
+                  >
+                    解く
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+
+        <section className="section" aria-labelledby="stats-subjects-title">
+          <h2 id="stats-subjects-title" className="section__title">
+            科目ごと
+          </h2>
+          <p className="stats-note">科目を開くと、大分類ごとの正答率が出ます。</p>
+          <ul className="stats-list">
+            {stats.subjects.map((subject) => (
+              <li key={subject.subject}>
+                <details className="stats-item">
+                  <summary className="stats-item__summary">
+                    <StatsRow name={`${subject.subject} ${SUBJECT_NAMES[subject.subject]}`} counts={subject} />
+                    <span className="stats-item__chevron" aria-hidden="true">
+                      ›
+                    </span>
+                  </summary>
+                  <ul className="stats-item__body" aria-label={`${subject.subject}の大分類ごと`}>
+                    {subject.categories.map((category) => (
+                      <li key={category.category.major}>
+                        <StatsRow name={category.category.major} counts={category} />
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="section" aria-labelledby="stats-difficulties-title">
+          <h2 id="stats-difficulties-title" className="section__title">
+            難易度ごと
+          </h2>
+          <ul className="stats-list stats-list--plain">
+            {stats.difficulties.map((difficulty) => (
+              <li key={difficulty.difficulty}>
+                <StatsRow name={difficultyName(difficulty.difficulty)} counts={difficulty} />
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <p className="stats-note">
+          正答率は、答えた問題のうち最新の回答が正解だった割合です。「すべての回答では」は、解き直した回も含めた割合です。
+        </p>
+      </main>
+      <StartQuizConfirm {...startQuiz.confirm} />
+    </div>
+  );
+}
+
+/** 名前・正答率・正答率の棒・回答済みの数（とすべての回答の正答率）の1行 */
+function StatsRow({ name, counts }: { name: string; counts: StatsCounts }) {
+  return (
+    <span className="stats-row">
+      <span className="stats-row__name">{name}</span>
+      <span className="stats-row__value">{accuracyText(counts)}</span>
+      <ProgressBar value={counts.latestCorrectCount} max={counts.answeredCount} />
+      <span className="stats-row__detail">{statsDetailText(counts)}</span>
+    </span>
+  );
+}

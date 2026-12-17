@@ -9,10 +9,10 @@ import { FORWARD } from '../navigation';
  */
 export function MockExamCard({ active }: { active: MockExam | null }) {
   return (
-    <Link to={active === null ? '/exam' : '/exam/run'} state={FORWARD} className="card exam-card">
-      <span className="exam-card__text">
-        <span className="exam-card__title">{active === null ? '模試' : '途中の模試があります'}</span>
-        <span className="exam-card__detail">{active === null ? '本番と同じ形式で、時間を計って解く（29問・20分から）' : activeExamText(active)}</span>
+    <Link to={active === null ? '/exam' : '/exam/run'} state={FORWARD} className="card nav-card">
+      <span className="nav-card__text">
+        <span className="nav-card__title">{active === null ? '模試' : '途中の模試があります'}</span>
+        <span className="nav-card__detail">{active === null ? '本番と同じ形式で、時間を計って解く（29問・20分から）' : activeExamText(active)}</span>
       </span>
       <span className="subject-card__chevron" aria-hidden="true">
         ›

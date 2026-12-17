@@ -26,10 +26,16 @@ const STATUS_NAMES: Readonly<Record<QuizStatus, string | null>> = {
   bookmarked: 'ブックマーク',
 };
 
-/** 出題条件を短く（「全科目・未回答・シャッフル」。問題数は進み具合で出すので入れない） */
+/**
+ * 出題条件を短く（「全科目・未回答・シャッフル」。問題数は進み具合で出すので入れない）。
+ * 学習診断から始めた演習は分野（「機械学習・大分類の名前」。2つ以上なら「2分野」）
+ */
 export function criteriaText(criteria: QuizCriteria): string {
   const parts: string[] = [];
-  if (criteria.subjects.length === 0) parts.push('全科目');
+  const [category] = criteria.categories;
+  if (category !== undefined && criteria.categories.length === 1) parts.push(`${SUBJECT_SHORT_NAMES[category.subject]}・${category.major}`);
+  else if (criteria.categories.length > 1) parts.push(`${criteria.categories.length}分野`);
+  else if (criteria.subjects.length === 0) parts.push('全科目');
   else if (criteria.subjects.length <= 2) parts.push(criteria.subjects.map((s) => SUBJECT_SHORT_NAMES[s]).join('・'));
   else parts.push(`${criteria.subjects.length}科目`);
   if (criteria.difficulties.length > 0) parts.push(criteria.difficulties.map(difficultyName).join('・'));

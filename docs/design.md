@@ -135,7 +135,7 @@ g-kentei-study/
     │   ├── quiz.ts               # 終わった演習を残す数・「すぐに解く」の問題数・出題条件の問題数の選択肢と既定の数
     │   ├── mockExam.ts           # （第3段階）模試の長さ（145問100分・58問40分・29問20分）・残り5分の知らせ
     │   ├── (第3段階) reviewIntervals.ts   # 1・3・7・14・30日
-    │   └── (第3段階) diagnosisRules.ts    # 提案のしきい値
+    │   └── diagnosisRules.ts     # （第3段階）学習診断の提案のしきい値（回答済み5問・正答率7割・3つ・10問）
     │
     ├── domain/                   # ドメイン層（純粋な TS）
     │   ├── shared/
@@ -171,7 +171,7 @@ g-kentei-study/
     │   │   ├── LearningRecordRepository.ts
     │   │   ├── StudyPlan.ts      # （第2段階）試験日までの日数・今日の目標
     │   │   ├── (第3段階) ReviewPolicy.ts    # 間隔をあけた復習の予定
-    │   │   └── (第3段階) LearningStats.ts   # 学習診断の集計と提案
+    │   │   └── LearningStats.ts  # （第3段階）学習診断の集計（科目と分野・難易度）と提案（recommend）
     │   ├── quiz/
     │   │   ├── QuizCriteria.ts   # 出題条件
     │   │   ├── QuestionSelector.ts # 条件から問題を選ぶ（乱数は注入）
@@ -246,21 +246,21 @@ g-kentei-study/
         │   ├── MockExamSetupPage.tsx # S9（第3段階。ここから3つは開いたときに読み込む）
         │   ├── MockExamPage.tsx      # S10（1つの画面の中で問題を切り替える。問題の一覧は D2 の MockExamGridSheet）
         │   ├── MockExamResultPage.tsx# S11
-        │   └── (第3段階) StatsPage
+        │   └── StatsPage.tsx         # S12 学習診断（第3段階。開いたときに読み込む）
         ├── components/
         │   ├── ChoiceButton.tsx      # 選択肢の行（行全体がボタン。答えた後は ○ 正解・✗ あなたの回答・教材の記号。模試では ✓ 選んだ答え）
         │   ├── AnswerVerdict.tsx     # ○ 正解 / ✗ 不正解（色・記号・文字。読み上げの文）
         │   ├── ExplanationList.tsx   # 肢ごとの解説・総合解説（読む順。5.3 S3）
-        │   ├── ContinueCard.tsx / QuickStartCard.tsx / ReviewCard.tsx（今日の復習）/ StudyGoalCard.tsx（試験までの日数と今日の目標）/ MockExamCard.tsx（模試）/ SubjectCard.tsx / ProgressBar.tsx
+        │   ├── ContinueCard.tsx / QuickStartCard.tsx / ReviewCard.tsx（今日の復習）/ StudyGoalCard.tsx（試験までの日数と今日の目標）/ MockExamCard.tsx（模試）/ StatsCard.tsx（学習診断）/ SubjectCard.tsx / ProgressBar.tsx
         │   ├── MockExamGridSheet.tsx # D2 問題の一覧（番号の格子）
         │   ├── BookmarkButton.tsx    # ヘッダーの ☆（S3・S5。押した値をすぐ見せ、保存の通知で読み直す）
         │   ├── Chips.tsx             # 複数選べるチップ（ToggleChips）・1つを選ぶチップ（ChoiceChips。ラジオボタン）・画面の中のタブ（SegmentedControl）
         │   ├── ImportReportView.tsx  # 取り込みの冊ごとの結果（✓ ⚠ ？ ✗・番号と理由・科目の選択・同じ科目）
         │   ├── LoadError.tsx / DataVersionScreen.tsx # 読み込めない（新しい版のデータ・保存できない）・ほかのタブが新しい版で開いた
-        │   ├── Modal.tsx / ConfirmDialog.tsx / BottomActionBar.tsx / PageHeader.tsx
+        │   ├── Modal.tsx / ConfirmDialog.tsx / StartQuizConfirm.tsx（新しく始めますか？）/ BottomActionBar.tsx / PageHeader.tsx
         │   ├── ErrorBoundary.tsx / ErrorDetails.tsx / StatusMessage.tsx / icons.tsx
-        ├── format/                   # 表示専用の整形（割合・時間・問題点の文言・難易度の名前など。演習・結果・詳細・出題条件の文言は quiz.ts、ホームは home.ts、間違いノート・ブックマークは notebook.ts、バックアップは backup.ts、試験日と今日の目標は studyPlan.ts、模試は mockExam.ts）
-        ├── hooks/                    # useActiveQuiz（途中の演習と今の問題）・useActiveMockExam（途中の模試と問題）・useRemainingMs（模試の残り時間。1秒ごとと前面に戻ったとき）・useLoad（読み込みと変更の通知での読み直し）・useTextbooks・useElapsed（elapsedTimer.ts）・useFontSizeSetting（文字の大きさを html に）・useNow（0時と前面に戻ったときに「今日」を切り替える。msUntilNextLocalMidnight.ts）など。importBooks.ts（取り込みの画面の状態）・quizSetup.ts（出題条件の初期値）
+        ├── format/                   # 表示専用の整形（割合・時間・問題点の文言・難易度の名前など。演習・結果・詳細・出題条件の文言は quiz.ts、ホームは home.ts、間違いノート・ブックマークは notebook.ts、バックアップは backup.ts、試験日と今日の目標は studyPlan.ts、模試は mockExam.ts、学習診断は stats.ts）
+        ├── hooks/                    # useActiveQuiz（途中の演習と今の問題）・useActiveMockExam（途中の模試と問題）・useRemainingMs（模試の残り時間。1秒ごとと前面に戻ったとき）・useLoad（読み込みと変更の通知での読み直し）・useTextbooks・useElapsed（elapsedTimer.ts）・useFontSizeSetting（文字の大きさを html に）・useNow（0時と前面に戻ったときに「今日」を切り替える。msUntilNextLocalMidnight.ts）・useStartQuiz（S2・S8・S12 から演習を始める。途中の演習があれば確認）など。importBooks.ts（取り込みの画面の状態）・quizSetup.ts（出題条件の初期値）
         ├── staleVersion.ts           # 新しい版の公開後に一度だけ読み込み直す
         ├── ServiceContext.tsx
         └── styles/                   # tokens.css（色・文字の大きさ・ダークモード）・base.css・components.css
@@ -455,9 +455,17 @@ export interface ReviewPolicy {
 - 対象は「一度でも間違えた問題」だけ（8.2 Q8）。当てずっぽうで正解した問題は☆（ブックマーク）で拾う。間隔は `src/config/reviewIntervals.ts`。
 - 方式を変えるときはこのインターフェースの実装を差し替える（記録の形は変わらない）。
 
-#### （第3段階）`LearningStats`（学習診断）
-- 科目・(科目, 大分類)・難易度ごとに「問題数・回答済み・最新の回答の正答率・すべての回答の正答率」を集計する。
-- `recommend(stats, rules): Recommendation[]`（上位3つ）: (科目, 大分類) ごとに、回答済みが5問以上で正答率が低い順 → まだ解いていない問題が多い順 → 間違いノートに残っている数の多い順。理由（「正答率 48%」「未回答 22問」）と、その分野で演習を始める条件（`QuizCriteria`）を一緒に返す。しきい値は `src/config/diagnosisRules.ts`。
+#### （第3段階）`LearningStats`（学習診断。PR 14）
+- `learningStats(questions, records): LearningStats` … 全体・科目・分野（科目, 大分類）・難易度ごとに「問題数・回答済み・最新の回答が正解・すべての回答・そのうち正解・間違いノートに残っている数」（`StatsCounts`）を集計する。正答率は最新の回答（`latestAccuracy`）、すべての回答の正答率（`allAttemptsAccuracy`）は参考（8.2 Q12）。
+  - 形は `{ total, subjects: [{ subject, categories: [{ category: { subject, major }, …数 }], …数 }], difficulties: [{ difficulty, …数 }] }`。科目・難易度は問題があるものだけを決まった順に。分野は科目の中で、大分類が問題の番号の順に初めて出てきた順（大分類の名前は取り込んだ問題のもの。アプリのコードには持たない）。
+  - 数えるのはいまある問題の記録だけ（取り込みを消した科目の回答は入らない）。同じ名前の大分類でも科目が違えば別の分野（追加した問題も、分類の名前が違えば別の分野。4.8）。
+- `recommend(stats, rules): Recommendation[]`（`{ category, reason, criteria }`。上位 `maxRecommendations` 個、同じ分野は1回だけ）: 分野ごとに、次の順で選ぶ。
+  1. 回答済みが `minAnsweredForAccuracy`（5）問以上で、正答率が `weakAccuracyBelow`（0.7）より低い分野。正答率の低い順（同じなら回答済みの多い順）。理由は「正答率 48%（回答済み 25問）」。条件はその分野の全問をシャッフルで。
+  2. まだ解いていない問題がある分野。未回答の多い順。理由は「未回答 22問」。条件はその分野の未回答を順番どおり（続きの未回答から出る）。
+  3. 間違いノートに残っている問題がある分野。多い順。理由は「間違いノート 4問」。条件はその分野の間違いノートを順番どおり。
+  - どれも同じなら分野の並び（科目 → 大分類が出てきた順）。問題数はどれも `quizLimit`（10問）。
+  - 正答率のしきい値（7割）は、正答率が十分な分野より、まだ解いていない分野を先に出すため（「正答率が低い順」だけにすると、9割の分野が未回答の分野より先に出る）。
+  - しきい値は `src/config/diagnosisRules.ts`（`DiagnosisRules`。ドメインは引数で受け取る）。
 
 ### 2.5 出題（`domain/quiz/`）
 
@@ -468,7 +476,7 @@ export interface ReviewPolicy {
 | `subjects` | `readonly SubjectCode[]` | 空ならすべての科目（取り込んだもの） |
 | `difficulties` | `readonly Difficulty[]` | 空ならすべて |
 | `status` | `'all' \| 'unanswered' \| 'mistakes' \| 'bookmarked'`（第3段階で `'due'`） | 対象。間違いノートは `isInMistakeNotebook`、ブックマークは `isBookmarked` で選ぶ（PR 10） |
-| `categories` | `readonly { subject, major }[]`（第3段階） | 診断の提案から始めるとき |
+| `categories` | `readonly QuizCategory[]`（`{ subject, major }`。第3段階。PR 14） | 分野（科目と大分類）。空ならすべて。学習診断の提案から始めるときだけ使う（S2 では選べず、前回の条件にも持ち込まない）。`quizCriteria` では省けて（空）、重複を除いて科目の順に並べる。「続きから」のカードでは「DL基礎・大分類の名前・未回答」（2つ以上なら「2分野」） |
 | `order` | `'sequential' \| 'shuffled'` | 順番どおり（科目 → 番号）／シャッフル |
 | `limit` | `number \| null` | 問題数（null はすべて） |
 
@@ -613,7 +621,7 @@ export class QuizService {
 - `setBookmark(id, bookmarked)`（☆ を付ける・外す。`Bookmark.create(id, bookmarked, clock.now())` を `serial` の中で保存する）。
 - `subscribe` は回答・ブックマーク・問題の変更を知らせる（別のタブでの変更も）。
 - （第2段階）`todayGoal(examDate, today): Promise<TodayGoal>`（ホームの試験までの日数と今日の目標。いま取り込んである問題と回答から `StudyPlan` で導く。試験日は設定から、今日は画面の `useNow`（0時で切り替わる）から受け取る）。
-- （第3段階）`stats()`・`recommendations()`・`dueForReview()`。
+- （第3段階）`stats(): Promise<LearningStats>`・`recommendations(): Promise<Recommendation[]>`（学習診断。PR 14。しきい値は `DIAGNOSIS_RULES`）・`dueForReview()`（PR 15）。
 
 #### `SkippedRecordsService`
 - `takeReport(): Promise<SkippedRecordsReport | null>` … 3つのリポジトリの「読み込めなかった（壊れた）レコード」の報告をまとめて返す（`{ questions: SkippedQuestionsReport | null, records: number }`。回答・ブックマーク・演習は数の合計）。報告はリポジトリが読み込んだときに溜まるので、ホームは読み込みが終わってから1回呼ぶ（3.3）。
@@ -756,7 +764,7 @@ export class StorageUnavailableError extends Error {}
 | `bookmarks` | `questionId` | — | ブックマーク | 2（ストアは版1で作っておく） |
 | `questionPacks` | `packId` | `code`（一意） | 取り込んだ追加問題ファイルの情報（記号 `T1`・名前・問題数・取り込んだ日時。4.8） | 予定（ストアは版1で作っておく） |
 
-- 教材の中身は `questions` だけにある。`answers`・`sessions`・`bookmarks` は問題 ID・記号・時刻・数値だけで、教材の文を持たない（バックアップをこの3つ（と設定）から作れば教材が混ざらない）。
+- 教材の中身は `questions` だけにある。`answers`・`bookmarks` は問題 ID・記号・時刻・数値だけで、教材の文を持たない（バックアップをこの2つと設定から作れば教材が混ざらない）。`sessions` も問題の文は持たないが、学習診断から始めた演習の条件（`criteria.categories`）だけは大分類の名前を持つ（端末の中だけ。バックアップには入れない。PR 14）。
 - 第2段階・第3段階で使うストアも版1で作っておく（空のストアは場所を取らず、段階ごとに DB の版を上げずに済む）。
 
 ### 3.3 レコードの形（版1）
@@ -803,7 +811,7 @@ export class StorageUnavailableError extends Error {}
 ```json
 {
   "id": "0b9e…", "kind": "practice",
-  "criteria": { "subjects": ["GK02"], "difficulties": [], "status": "unanswered", "order": "shuffled", "limit": 10 },
+  "criteria": { "subjects": ["GK02"], "difficulties": [], "status": "unanswered", "order": "shuffled", "limit": 10, "categories": [] },
   "retryOf": null,
   "questionIds": ["GK02-0003", "GK02-0017", "…"],
   "choiceOrders": ["cabd", "abcd", "…"],
@@ -813,6 +821,7 @@ export class StorageUnavailableError extends Error {}
 }
 ```
 - `retryOf` は結果の画面からのやり直しなら `{ "sessionId": "…", "which": "wrong" }`（`"skipped"` も）。PR 8 で足した項目で、項目が無いレコード（PR 7 の版で保存したもの）は `null` として読む。読み方を広げただけなので DB の版は上げない。
+- `criteria.categories` は分野の並び（`[{ "subject": "GK03", "major": "架空の大分類B" }]`。ふだんは `[]`）。PR 14 で足した項目で、項目が無いレコード（PR 13 までの版）は `[]` として読む（同じく版は上げない）。中身があるのは学習診断から始めた演習だけ。設定の `lastCriteria` も同じ形だが、出題条件（S2）では分野を選べないので、いつも `[]`。
 
 `sessions`（模試。第3段階。PR 13 で使い始めた。版1のストアに新しい `kind` を足しただけなので DB の版は上げない）
 ```json
@@ -1156,7 +1165,7 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 - S3 は1つのルートで、問題の切り替え・採点・解説の表示は画面の中で行う（1問ごとに画面遷移を挟まない）。現在の問題はセッション（IndexedDB）にあり、URL には入れない（戻る・再読み込みでも同じ問題に戻る）。
 - S3 の「×」はいつでも押せて、そのままホームに戻る（確認ダイアログは出さない。答えた分も位置も保存済み）。
 - S2 で始めるときに途中のセッションがあれば、確認ダイアログ「新しく始めますか？」「途中の演習（12 / 30問目）は終わりにします。答えた記録は残ります。」（S4 のやり直しと同じ文言）を出す。
-- S2 から始めた S3 は、履歴の S2 を置き換えて開く（S3 の「×」・戻るで S2 ではなくホームに戻る）。
+- S2 から始めた S3 は、履歴の S2 を置き換えて開く（S3 の「×」・戻るで S2 ではなくホームに戻る）。S8・S12 から始めたときも同じ（どれも `useStartQuiz`）。
 
 ### 5.3 各画面の簡単なレイアウト
 
@@ -1206,6 +1215,7 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
   - 「今日」は端末ローカルの日付（`useNow`）。次の0時（の1秒後）と、アプリが前面に戻ったとき（`visibilitychange`・`pageshow`・`focus`）に取り直し、日付が変わっていれば読み直す（ホームを開いたまま日をまたいでも、翌朝に開き直しても、昨日の分が「済」に残らない）。
 - 下部の［問題を解く］は教材が1冊以上あるときだけ出し、前回の条件の S2 を開く。
 - 読み込めない（壊れた）レコードを読み飛ばしていたら、一番上に黄色の知らせを1回出す（3.3）。
+- 学習診断のカード（PR 14）は模試のカードのすぐ下（教材が1冊以上あるとき）。「学習診断」「科目・分野ごとの正答率と、次にやるべき分野」で S12 へ。
 - 模試のカード（PR 13）は試験までの日数のカードのすぐ下（教材が1冊以上あるとき）。「模試」「本番と同じ形式で、時間を計って解く（29問・20分から）」で S9 へ。途中の模試があれば「途中の模試があります」「3 / 29問目・締め切り 21:25」で S10 へ。締め切りを過ぎた途中の模試は、読み込んだときに締め切りで終わらせる。
 
 #### S2 出題条件
@@ -1446,15 +1456,37 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 - 問題ごとの行は `<details>`。開いたときだけ中身（問題文・選択肢に「○ 正解」「✗ あなたの回答」・採点の結果・解説・問題の詳細へのリンク）を描く（145問をまとめて描かない）。選択肢の記号は模試で出した順（シャッフルした記号）。解説の並びは演習と同じ。未回答は「− 未回答 正解は ウ」と、正解の肢の解説から。
 - S10 から開いたときの「‹ 模試」は S9 に置き換え（S9 の「‹ ホーム」でホームへ）、S9 の結果の一覧から開いたときは履歴を戻る。
 
-#### S12 学習診断（第3段階）
+#### S12 学習診断（第3段階。PR 14）
 ```
-│ 次にやるべき分野                          │
-│  1. GK03・架空の大分類B  正答率 48%  [解く] │
-│  2. GK05・架空の大分類C  未回答 22問 [解く] │
-│ 科目ごと   GK01 72% ▓▓▓▓░ …               │
-│ 難易度ごと 基礎 85% / 標準 70% / 応用 51%  │
-│ 大分類ごと（科目を開くと出る）              │
+┌──────────────────────────────────┐
+│ ‹ ホーム      学習診断              │
+├──────────────────────────────────┤
+│ 次にやるべき分野                    │
+│ ┌──────────────────────────────┐ │
+│ │ ① GK03 DL基礎                  │ │
+│ │   架空の大分類B         [ 解く ] │ │
+│ │   正答率 48%（回答済み 25問）    │ │
+│ └──────────────────────────────┘ │
+│ ┌ ② GK05 社会実装・架空の大分類C   ┐ │
+│ │   未回答 22問          [ 解く ] │ │
+│ └──────────────────────────────┘ │
+│ 科目ごと（開くと大分類ごと）         │
+│ ┌ GK01 人工知能の基礎・…   72%  › ┐ │
+│ │ ▓▓▓▓▓▓▓░░░                      │ │
+│ │ 回答済み 45 / 150問・すべての回答では 65% │
+│ └──────────────────────────────┘ │
+│ 難易度ごと                          │
+│ │ 基礎 85% ▓▓▓▓ / 標準 70% / 応用 51% │
+│ 正答率は、答えた問題のうち最新の回答が │
+│ 正解だった割合です。…               │
+└──────────────────────────────────┘
 ```
+- 「次にやるべき分野」は `recommend` の上位3つ（2.4）。行ごとに科目（コードと短い名前）・大分類の名前・理由と［解く］。［解く］はその分野の条件で演習を始める（途中の演習があれば「新しく始めますか？」。S2・S8 と同じ `useStartQuiz`）。理由の「正答率 48%」と「（回答済み 25問）」は、かたまりの途中で折り返さない。
+- まだ1問も答えていなければ「まだ回答がありません。未回答の多い分野から出します。」を添える。提案が無ければ（未回答・間違いノートが無く、どの分野も正答率が7割以上）「いまは提案がありません。…」。
+- 「科目ごと」は取り込んだ科目だけ。行は `<details>` で、開くと大分類ごとの行（名前・正答率・棒・回答済み）が出る。棒は正答率（最新の回答が正解 ÷ 回答済み）。答えていなければ「—」と空の棒。
+- 「難易度ごと」は基礎・標準・応用（問題があるものだけ）を同じ行の形で。
+- 正答率は四捨五入。行の下に「回答済み 45 / 150問・すべての回答では 65%」（答えていなければ回答済みだけ）。一番下に正答率の数え方の説明。
+- 教材が1冊も無ければ、ホームと同じ取り込みの案内。
 
 ### 5.4 UI 方針
 
@@ -1602,6 +1634,7 @@ mochimono-check は変更しない。必要なファイルを写して使う。�
   - 試験日と今日の目標（PR 12）: ホームの案内 → S7 で試験日（今日より前は選べない）→ ホームに「試験まで 10日・今日の目標 15問（済 0）」→ 答えると済が増える（再読み込みしても）→ 試験日を消すと案内に戻る。目標に届くと「達成」。翌朝に前面に戻ると（`focus`）昨日答えた分を除いて出し直し、試験日の当日・過ぎた後（S7 へのリンク）も確かめる。ホームを開いたまま0時を過ぎる場合は、時計を進められるようにして（`clock.install`・`fastForward`）0時の予約で読み直すことを確かめる。
   - ブックマーク（PR 10）: S3 の ☆ → 次の問題では付いていない → 再読み込みしても残る → S8 のブックマークのタブ（最後の回答）→ タブの切り替えで URL が変わる → S2 の対象「ブックマーク」で「該当 1問」→ S5 で ☆ を外す → 戻ると空。2冊で科目のチップで絞る → URL に入り、S5 から戻っても同じ →［n問を解く］はその科目だけ。
   - 模試（PR 13）: 6冊を取り込む → ホームの模試のカード → S9（既定は 29問・20分）→ 始める → 選ぶだけで採点が出ない・見直すの印 → 26問に答えて3問を残す → D2 で「答えた 26問・未回答 3問・見直す 1問」と番号から移る → 時間が進む → ×でホームに戻ると「途中の模試があります」と締め切りの時刻 → 続きから → 終了して採点（確認に未回答・見直すの数）→ S11 の得点・科目ごと（5・5・5・5・5・4）・開くと解説・間違い・未回答だけに絞る → 戻ると S9 の結果の一覧 → ホームの間違いノートに模試で間違えた数。時間（時計を進められるようにして `fastForward`）: 1冊だけなら取り込んだ科目だけの知らせ → 閉じている間に進む（開き直すと残りが減っている）→ 残り5分から「残りわずか」→ 開いたまま 0 になると時間切れで結果へ。閉じている間に締め切りを過ぎた模試は、ホームでは途中の模試にならず結果の一覧に入る。
+  - 学習診断（PR 14）: 2冊を取り込む → ホームの学習診断のカード → 答えていないので未回答の多い分野（30問）から3つ → 「すぐに解く」で大分類A の10問を4問正解 → 大分類A が「正答率 40%（回答済み 10問）」で一番上、次が未回答の分野 → 科目の行（40%・すべての回答では 40%）を開くと大分類ごと → 難易度ごと（基礎 100%・標準 20%・応用 0%）→［解く］で大分類A の演習（S3 の分類の行）→ ×でホーム（「続きから」の見出しに分野）→ 未回答の分野の［解く］は途中の演習を確かめてから、続きの未回答から順番どおり。教材が無ければ取り込みの案内。
   - オフライン（PR 16）: 本番ビルドで取り込んだ後、通信を切って再読み込みし、演習できる。
 - 失敗したら `test-results/`（スクリーンショット）を CI に残す。中身は架空の問題だけ。
 

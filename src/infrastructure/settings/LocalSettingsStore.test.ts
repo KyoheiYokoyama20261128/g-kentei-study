@@ -46,7 +46,7 @@ describe('LocalSettingsStore', () => {
       shuffleChoices: false,
       fontSize: 'xlarge',
       examDate: '2027-03-01',
-      lastCriteria: { subjects: ['GK02'], difficulties: [], status: 'unanswered', order: 'sequential', limit: 10 },
+      lastCriteria: { subjects: ['GK02'], difficulties: [], status: 'unanswered', order: 'sequential', limit: 10, categories: [] },
       updatedAt: '2026-12-17T03:00:00.000Z',
     });
     const reopened = new LocalSettingsStore(storage, clock);

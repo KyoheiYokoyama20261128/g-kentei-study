@@ -10,6 +10,20 @@ export type QuizStatus = (typeof QUIZ_STATUSES)[number];
 export const QUIZ_ORDERS = ['sequential', 'shuffled'] as const;
 export type QuizOrder = (typeof QUIZ_ORDERS)[number];
 
+/**
+ * 分野（科目と大分類。design.md 2.4 LearningStats）。大分類の名前は取り込んだ問題のもの（教材の中身なのでアプリのコードには持たない）。
+ * 同じ名前の大分類でも科目が違えば別の分野
+ */
+export interface QuizCategory {
+  readonly subject: SubjectCode;
+  readonly major: string;
+}
+
+/** 同じ分野か */
+export function isSameCategory(a: QuizCategory, b: QuizCategory): boolean {
+  return a.subject === b.subject && a.major === b.major;
+}
+
 /** 出題条件（design.md 2.5）。作るときに確かめ、科目・難易度は重複を除いて決まった順に並べる */
 export interface QuizCriteria {
   /** 空ならすべての科目（取り込んだもの） */
@@ -20,12 +34,22 @@ export interface QuizCriteria {
   readonly order: QuizOrder;
   /** 問題数（null はすべて） */
   readonly limit: number | null;
+  /** 分野（科目と大分類）。空ならすべて。学習診断の提案から始めるとき（第3段階。PR 14） */
+  readonly categories: readonly QuizCategory[];
 }
 
+/** 出題条件を作るときの値（分野は省けば空） */
+export type QuizCriteriaParams = Omit<QuizCriteria, 'categories'> & { readonly categories?: readonly QuizCategory[] };
+
 /** 出題条件を確かめて作る。合わなければ ValidationError */
-export function quizCriteria(params: QuizCriteria): QuizCriteria {
+export function quizCriteria(params: QuizCriteriaParams): QuizCriteria {
   for (const subject of params.subjects) {
     if (!isSubjectCode(subject)) throw new ValidationError('subjects', `科目コードが違います（${String(subject)}）`);
+  }
+  const categories = params.categories ?? [];
+  for (const category of categories) {
+    if (!isSubjectCode(category.subject)) throw new ValidationError('categories', `分野の科目コードが違います（${String(category.subject)}）`);
+    if (typeof category.major !== 'string' || category.major.trim() === '') throw new ValidationError('categories', '分野の大分類が空です');
   }
   for (const difficulty of params.difficulties) {
     if (!isDifficulty(difficulty)) throw new ValidationError('difficulties', `難易度が違います（${String(difficulty)}）`);
@@ -41,7 +65,17 @@ export function quizCriteria(params: QuizCriteria): QuizCriteria {
     status: params.status,
     order: params.order,
     limit: params.limit,
+    categories: Object.freeze(uniqueCategories(categories)),
   });
+}
+
+/** 重複を除き、科目の順に並べる（同じ科目の中は渡した順） */
+function uniqueCategories(categories: readonly QuizCategory[]): QuizCategory[] {
+  const unique: QuizCategory[] = [];
+  for (const category of categories) {
+    if (!unique.some((c) => isSameCategory(c, category))) unique.push(Object.freeze({ subject: category.subject, major: category.major }));
+  }
+  return SUBJECT_CODES.flatMap((subject) => unique.filter((c) => c.subject === subject));
 }
 
 /**

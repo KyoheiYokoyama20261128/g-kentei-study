@@ -31,7 +31,7 @@ describe('sessionToRecord / sessionFromRecord', () => {
     expect(record).toMatchObject({
       id: 'session-uuid',
       kind: 'practice',
-      criteria: { subjects: ['GK02'], difficulties: [], status: 'unanswered', order: 'shuffled', limit: 10 },
+      criteria: { subjects: ['GK02'], difficulties: [], status: 'unanswered', order: 'shuffled', limit: 10, categories: [] },
       questionIds: ['GK02-0003', 'GK02-0017', 'GK02-0020'],
       results: [{ kind: 'answered', answerId: 'answer-uuid', isCorrect: false }, { kind: 'skipped' }, null],
       position: 2,
@@ -74,6 +74,9 @@ describe('sessionToRecord / sessionFromRecord', () => {
     ['種類が違う', { kind: 'mock' }],
     ['条件の科目が違う', { criteria: { ...criteriaToRecord(criteria), subjects: ['GK09'] } }],
     ['条件が無い', { criteria: undefined }],
+    ['条件の分野の形が違う', { criteria: { ...criteriaToRecord(criteria), categories: '架空の大分類Z' } }],
+    ['条件の分野の大分類が無い', { criteria: { ...criteriaToRecord(criteria), categories: [{ subject: 'GK02' }] } }],
+    ['条件の分野の大分類が空', { criteria: { ...criteriaToRecord(criteria), categories: [{ subject: 'GK02', major: '' }] } }],
     ['問題 ID の形が違う', { questionIds: ['GK02-0003', 'x', 'GK02-0020'] }],
     ['選択肢の順が違う', { choiceOrders: ['aabc', 'abcd', 'abcd'] }],
     ['選択肢の順の数が違う', { choiceOrders: ['abcd'] }],
@@ -94,13 +97,24 @@ describe('sessionToRecord / sessionFromRecord', () => {
     }
     expect(error).toBeInstanceOf(CorruptDataError);
     expect((error as Error).message).toMatch(/^session/);
-    expect((error as Error).message).not.toMatch(/aabc|GK09/);
+    expect((error as Error).message).not.toMatch(/aabc|GK09|架空/);
   });
 });
 
 describe('criteriaFromRaw', () => {
   it('往復で同じ条件', () => {
     expect(criteriaFromRaw(criteriaToRecord(criteria), 'settings.lastCriteria')).toEqual(criteria);
+  });
+
+  it('分野（学習診断から始めた演習）も往復で同じ。項目の無いレコード（PR 13 までの版）は空として読む', () => {
+    const fromDiagnosis = testCriteria({ categories: [{ subject: 'GK03', major: '架空の大分類B' }], status: 'unanswered', limit: 10 });
+    const record = criteriaToRecord(fromDiagnosis);
+    expect(record.categories).toEqual([{ subject: 'GK03', major: '架空の大分類B' }]);
+    expect(criteriaFromRaw(structuredClone(record), 'session.criteria')).toEqual(fromDiagnosis);
+    const older: Record<string, unknown> = { ...criteriaToRecord(criteria) };
+    delete older.categories;
+    expect(criteriaFromRaw(older, 'session.criteria')).toEqual(criteria);
+    expect(criteriaFromRaw(older, 'session.criteria').categories).toEqual([]);
   });
 
   it('形が違えば CorruptDataError（path を付ける）', () => {

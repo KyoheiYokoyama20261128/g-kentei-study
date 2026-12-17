@@ -1,19 +1,18 @@
-import { useState } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import { SUBJECT_SHORT_NAMES } from '../../config/subjects';
 import type { NotebookEntry } from '../../domain/learning/LearningRecords';
 import { SUBJECT_CODES, type SubjectCode } from '../../domain/question/SubjectCode';
 import { quizCriteria } from '../../domain/quiz/QuizCriteria';
-import type { QuizSession } from '../../domain/quiz/QuizSession';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { ChoiceChips, SegmentedControl } from '../components/Chips';
-import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LoadError } from '../components/LoadError';
 import { PageHeader } from '../components/PageHeader';
+import { StartQuizConfirm } from '../components/StartQuizConfirm';
 import { errorMessage } from '../format/errorMessage';
 import { countBySubject, lastResult, NOTEBOOK_TAB_NAMES, notebookTabOf, streakText, type NotebookTab } from '../format/notebook';
-import { difficultyName, positionText } from '../format/quiz';
+import { difficultyName } from '../format/quiz';
 import { useLoad } from '../hooks/useLoad';
+import { useStartQuiz } from '../hooks/useStartQuiz';
 import { FORWARD, type NavState } from '../navigation';
 import { useServices } from '../ServiceContext';
 
@@ -30,20 +29,16 @@ const EMPTY_TEXTS: Readonly<Record<NotebookTab, { title: string; text: string }>
  * タブと科目は URL に入れる（問題の詳細から戻ったときに同じ表示に戻る）
  */
 export function NotebookPage() {
-  const { learning, quiz } = useServices();
+  const { learning } = useServices();
   const [params, setParams] = useSearchParams();
   const location = useLocation();
-  const navigate = useNavigate();
   const state = useLoad(
     () => learning.notebook(),
     (listener) => learning.subscribe(listener),
     [learning],
   );
   const tab = notebookTabOf(params.get('tab'));
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  /** 始めようとしたときの途中の演習（確認ダイアログに出す） */
-  const [confirming, setConfirming] = useState<QuizSession | null>(null);
+  const startQuiz = useStartQuiz();
 
   const show = (next: { tab: NotebookTab; subject: SubjectCode | null }) => {
     // 履歴を増やさずに表示だけ変える（戻れるかどうかの state はそのまま）。
@@ -81,35 +76,6 @@ export function NotebookPage() {
     limit: null,
   });
 
-  const start = async () => {
-    setPending(true);
-    setError(null);
-    try {
-      await quiz.start(criteria);
-      // 出題条件（S2）と同じく、演習の画面の「×」でこの画面ではなくホームに戻るよう置き換える
-      void navigate('/quiz', { replace: true, state: location.state as NavState | null });
-    } catch (e) {
-      setError(e);
-      setPending(false);
-    }
-  };
-
-  const begin = async () => {
-    setPending(true);
-    setError(null);
-    try {
-      const active = await quiz.activeSession();
-      if (active === null) {
-        await start();
-        return;
-      }
-      setConfirming(active);
-    } catch (e) {
-      setError(e);
-    }
-    setPending(false);
-  };
-
   return (
     <div className={`page${shown.length > 0 ? ' page--with-bar' : ''}`}>
       {header}
@@ -143,9 +109,9 @@ export function NotebookPage() {
                 onChange={(next) => show({ tab, subject: next })}
               />
             )}
-            {error !== null && (
+            {startQuiz.error !== null && (
               <p className="form-error form-error--block" role="alert">
-                {errorMessage(error)}
+                {errorMessage(startQuiz.error)}
               </p>
             )}
             <ul className="result-list" aria-label={`${NOTEBOOK_TAB_NAMES[tab]}の問題`}>
@@ -170,19 +136,12 @@ export function NotebookPage() {
       </main>
       {shown.length > 0 && (
         <BottomActionBar>
-          <button type="button" className="button button--primary" disabled={pending} onClick={() => void begin()}>
+          <button type="button" className="button button--primary" disabled={startQuiz.pending} onClick={() => void startQuiz.begin(criteria)}>
             {shown.length}問を解く
           </button>
         </BottomActionBar>
       )}
-      <ConfirmDialog
-        open={confirming !== null}
-        title="新しく始めますか？"
-        message={confirming === null ? undefined : `途中の演習（${positionText(confirming)}）は終わりにします。答えた記録は残ります。`}
-        confirmLabel="始める"
-        onConfirm={start}
-        onCancel={() => setConfirming(null)}
-      />
+      <StartQuizConfirm {...startQuiz.confirm} />
     </div>
   );
 }
