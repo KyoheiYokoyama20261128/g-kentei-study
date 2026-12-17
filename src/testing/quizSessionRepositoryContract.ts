@@ -16,6 +16,7 @@ export function describeQuizSessionRepositoryContract(
       const repo = await create();
       expect(await repo.findActive()).toBeNull();
       expect(await repo.findById('nothing')).toBeNull();
+      expect(await repo.takeSkippedCount()).toBe(0);
     });
 
     it('保存したセッションを ID で読め、途中なら findActive で返す', async () => {

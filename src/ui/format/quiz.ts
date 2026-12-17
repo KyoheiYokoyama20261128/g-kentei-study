@@ -42,6 +42,23 @@ export function retryLabel(which: 'wrong' | 'skipped', count: number): string {
   return which === 'wrong' ? `間違えた${count}問をもう一度` : `とばした${count}問を解く`;
 }
 
+/** 出題条件（S2）で出す問題の数（該当の数と問題数の小さいほう。null はすべて） */
+export function plannedCount(matching: number, limit: number | null): number {
+  return limit === null ? matching : Math.min(matching, limit);
+}
+
+/** 出題条件（S2）の「該当 128問（このうち 10問を出します）」。問題数より少なければ「（すべて出します）」 */
+export function matchingText(matching: number, limit: number | null): string {
+  if (matching === 0) return '該当 0問';
+  const planned = plannedCount(matching, limit);
+  return planned < matching ? `該当 ${matching}問（このうち ${planned}問を出します）` : `該当 ${matching}問（すべて出します）`;
+}
+
+/** 出題条件（S2）の問題数のチップ（「10問」「すべて」） */
+export function questionCountLabel(limit: number | null): string {
+  return limit === null ? 'すべて' : `${limit}問`;
+}
+
 /** 「12 / 30問目」 */
 export function positionText(session: Pick<QuizSession, 'position' | 'questionIds'>): string {
   return `${session.position + 1} / ${session.questionIds.length}問目`;
@@ -73,8 +90,13 @@ export function sourceLabelText(key: ChoiceKey, order: ChoiceOrder): string | nu
   return order.isIdentity() ? null : `教材では${labelOfChoiceKey(key)}`;
 }
 
+/** 割合（0〜1）を「72%」に。null なら「—」 */
+export function ratioText(ratio: number | null): string {
+  return ratio === null ? '—' : `${Math.round(ratio * 100)}%`;
+}
+
 export function percentText(part: number, whole: number): string {
-  return whole === 0 ? '—' : `${Math.round((part / whole) * 100)}%`;
+  return ratioText(whole === 0 ? null : part / whole);
 }
 
 /** 結果の画面の要約（「30問中 24問 正解（80%）」と「とばした 2問」） */

@@ -1,38 +1,63 @@
 import { Link } from 'react-router';
 import { SUBJECT_NAMES } from '../../config/subjects';
+import type { SubjectOverview } from '../../domain/learning/LearningRecords';
 import type { SubjectCode } from '../../domain/question/SubjectCode';
 import type { Textbook } from '../../domain/question/Textbook';
-import { textbookCountText } from '../format/textbookSummary';
+import { accuracyText, subjectProgressText } from '../format/home';
 import { FORWARD } from '../navigation';
+import { ProgressBar } from './ProgressBar';
 
 /**
- * ホームの科目のカード（design.md 5.3 S1）。いまは問題の数だけ（進み具合・正答率・出題条件への移動は PR 9 で足す）。
- * 取り込んでいない科目は「未取り込み」と［取り込む］
+ * ホームの科目のカード（design.md 5.3 S1）。取り込んだ科目は進み具合と正答率を出し、カード全体がその科目を選んだ
+ * 出題条件（S2）へのリンク。取り込んでいない科目は「未取り込み」と［取り込む］
  */
-export function SubjectCard({ subject, textbook }: { subject: SubjectCode; textbook: Textbook | undefined }) {
-  return (
-    <div className="card subject-card">
-      <p className="subject-card__title">
-        <span className="subject-card__code">{subject}</span> {SUBJECT_NAMES[subject]}
-      </p>
-      {textbook === undefined ? (
+export function SubjectCard({
+  subject,
+  textbook,
+  overview,
+}: {
+  subject: SubjectCode;
+  textbook: Textbook | undefined;
+  overview: SubjectOverview | undefined;
+}) {
+  const title = (
+    <span className="subject-card__title">
+      <span className="subject-card__code">{subject}</span> {SUBJECT_NAMES[subject]}
+    </span>
+  );
+  if (textbook === undefined) {
+    return (
+      <div className="card subject-card">
+        {title}
         <div className="subject-card__row">
           <span className="subject-card__muted">未取り込み</span>
           <Link to="/import" state={FORWARD} className="button button--secondary subject-card__action" aria-label={`${subject} を取り込む`}>
             取り込む
           </Link>
         </div>
-      ) : (
-        <>
-          <p className="subject-card__count">{textbookCountText(textbook)}</p>
-          {!textbook.isComplete() && (
-            <p className="subject-card__warning">
-              <span aria-hidden="true">⚠ </span>
-              {textbook.problemCount}問を読めませんでした。取り込み直せます
-            </p>
-          )}
-        </>
+      </div>
+    );
+  }
+  const counts = overview ?? { answeredCount: 0, questionCount: textbook.questionCount, latestCorrectCount: 0 };
+  return (
+    <Link to={`/quiz/new?subject=${subject}`} state={FORWARD} className="card subject-card subject-card--link">
+      <span className="subject-card__head">
+        {title}
+        <span className="subject-card__chevron" aria-hidden="true">
+          ›
+        </span>
+      </span>
+      <span className="subject-card__stats">
+        <span className="subject-card__count">{subjectProgressText(counts)}</span>
+        <span className="subject-card__accuracy">{accuracyText(counts)}</span>
+      </span>
+      <ProgressBar value={counts.answeredCount} max={counts.questionCount} />
+      {!textbook.isComplete() && (
+        <span className="subject-card__warning">
+          <span aria-hidden="true">⚠ </span>
+          {textbook.problemCount}問を読めませんでした。設定から取り込み直せます
+        </span>
       )}
-    </div>
+    </Link>
   );
 }

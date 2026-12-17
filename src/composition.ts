@@ -1,6 +1,7 @@
 import type { PdfReader } from './application/import/PdfReader';
 import { TextbookImportService } from './application/import/TextbookImportService';
 import { LearningService } from './application/learning/LearningService';
+import { SkippedRecordsService } from './application/learning/SkippedRecordsService';
 import { QuizService } from './application/quiz/QuizService';
 import { SerialExecutor } from './application/SerialExecutor';
 import type { SettingsStore } from './application/settings/SettingsStore';
@@ -26,6 +27,8 @@ export interface Services {
   textbookImport: TextbookImportService;
   quiz: QuizService;
   learning: LearningService;
+  /** 読み込めなかった（壊れた）レコードの報告（ホームに1回出す。design.md 3.3） */
+  skippedRecords: SkippedRecordsService;
   settings: SettingsStore;
   /** UI が日時の表示に使う現在時刻（テスト・開発で固定できるように） */
   clock: Clock;
@@ -86,6 +89,7 @@ export function createServices(options: CreateServicesOptions = {}): Services {
     textbookImport: new TextbookImportService(reader, questions, clock, serial),
     quiz: new QuizService(questions, learningRecords, sessions, settings, clock, ids, random, serial),
     learning: new LearningService(questions, learningRecords),
+    skippedRecords: new SkippedRecordsService(questions, learningRecords, sessions),
     settings,
     clock,
     dataVersion,

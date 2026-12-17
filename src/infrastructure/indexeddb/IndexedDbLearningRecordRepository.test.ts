@@ -40,7 +40,7 @@ describe('IndexedDbLearningRecordRepository', () => {
     expect((await reopened.findAnswers()).map((a) => a.toSnapshot())).toEqual([answer.toSnapshot()]);
   });
 
-  it('壊れたレコードは読み飛ばし、ID だけをログに出す', async () => {
+  it('壊れたレコードは読み飛ばし、ID だけをログに出して、数を1回だけ報告する', async () => {
     const db = openAppDatabase(new IDBFactory());
     const logger = { warn: vi.fn() };
     const good = answerTo(question, { at: '2026-12-17T03:00:00.000Z', id: 'good' });
@@ -51,7 +51,13 @@ describe('IndexedDbLearningRecordRepository', () => {
       store.put({ id: '架空の壊れた中身が入った長い ID', questionId: 1 });
     });
     const repo = new IndexedDbLearningRecordRepository(db, { logger });
+    expect(await repo.takeSkippedCount()).toBe(0); // まだ読んでいない
     expect((await repo.findAnswers()).map((a) => a.id)).toEqual(['good']);
+    expect(await repo.takeSkippedCount()).toBe(2);
+    expect(await repo.takeSkippedCount()).toBe(0);
+    await repo.addAnswer(answerTo(question, { at: '2026-12-17T04:00:00.000Z', id: 'later' }));
+    await repo.findAnswers(); // 読み直しても、同じ起動の間はもう報告しない
+    expect(await repo.takeSkippedCount()).toBe(0);
     const logged = JSON.stringify(logger.warn.mock.calls);
     expect(logged).toContain('broken-1');
     expect(logged).toContain('（ID 不明）');

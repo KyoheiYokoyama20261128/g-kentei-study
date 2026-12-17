@@ -41,15 +41,18 @@ test('架空の教材を選ぶと冊ごとの結果が出て、保存すると�
   await expect(page.getByText('3冊・448問を保存しました')).toBeVisible();
   const subjects = page.getByRole('heading', { name: '科目' }).locator('xpath=..').getByRole('listitem');
   await expect(subjects).toHaveCount(6);
-  await expect(subjects.nth(0)).toContainText('GK01 人工知能の基礎・歴史・動向150問');
-  await expect(subjects.nth(1)).toContainText('148 / 150問');
+  // 科目のカード: 答えた問題 / 取り込んだ問題と正答率（まだ答えていないので「—」）
+  await expect(subjects.nth(0)).toContainText('GK01 人工知能の基礎・歴史・動向');
+  await expect(subjects.nth(0)).toContainText('0 / 150問');
+  await expect(subjects.nth(0)).toContainText('正答率 —');
+  await expect(subjects.nth(1)).toContainText('0 / 148問');
   await expect(subjects.nth(1)).toContainText('2問を読めませんでした');
-  await expect(subjects.nth(2)).toContainText('150問');
+  await expect(subjects.nth(2)).toContainText('0 / 150問');
   await expect(subjects.nth(3)).toContainText('未取り込み');
 
   // 再読み込みしても残っている（IndexedDB）。保存の知らせはもう出ない
   await page.reload();
-  await expect(subjects.nth(0)).toContainText('150問');
+  await expect(subjects.nth(0)).toContainText('0 / 150問');
   await expect(page.getByText('3冊・448問を保存しました')).toHaveCount(0);
 });
 
@@ -128,5 +131,5 @@ test('設定の画面で冊を削除すると、ホームでその科目が未�
   await page.getByRole('button', { name: 'ホーム' }).click();
   const subjects = page.getByRole('heading', { name: '科目' }).locator('xpath=..').getByRole('listitem');
   await expect(subjects.nth(0)).toContainText('未取り込み');
-  await expect(subjects.nth(1)).toContainText('150問');
+  await expect(subjects.nth(1)).toContainText('0 / 150問');
 });

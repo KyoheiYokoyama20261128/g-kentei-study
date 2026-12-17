@@ -4,7 +4,7 @@ import { fictionalQuestionModel } from '../../testing/fictionalTextbook';
 import { QuestionId } from '../question/QuestionId';
 import { ValidationError } from '../shared/errors';
 import { LearningRecord } from './LearningRecord';
-import { LearningRecords } from './LearningRecords';
+import { LearningRecords, latestAccuracy } from './LearningRecords';
 
 const q1 = fictionalQuestionModel('GK01', 1);
 const q2 = fictionalQuestionModel('GK01', 2);
@@ -71,5 +71,13 @@ describe('LearningRecords', () => {
     expect(overview.subjects[1]).toEqual({ subject: 'GK02', questionCount: 2, answeredCount: 1, latestCorrectCount: 1 });
     expect(overview.subjects[4]).toEqual({ subject: 'GK05', questionCount: 0, answeredCount: 0, latestCorrectCount: 0 });
     expect(overview.total).toEqual({ questionCount: 4, answeredCount: 3, latestCorrectCount: 2 });
+  });
+});
+
+describe('latestAccuracy', () => {
+  it('回答済みのうち最新が正解の割合。答えていなければ null', () => {
+    expect(latestAccuracy({ answeredCount: 4, latestCorrectCount: 3 })).toBe(0.75);
+    expect(latestAccuracy({ answeredCount: 2, latestCorrectCount: 0 })).toBe(0);
+    expect(latestAccuracy({ answeredCount: 0, latestCorrectCount: 0 })).toBeNull();
   });
 });
