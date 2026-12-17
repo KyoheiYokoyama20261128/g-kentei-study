@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { answerTo } from '../../testing/answers';
 import { fictionalQuestionModel } from '../../testing/fictionalTextbook';
+import type { ChoiceKey } from '../question/ChoiceKey';
 import { QuestionId } from '../question/QuestionId';
 import { ValidationError } from '../shared/errors';
 import { AnswerMark } from './AnswerMark';
 import { Bookmark } from './Bookmark';
-import { LearningRecord, MISTAKE_GRADUATION_STREAK, SLOW_ANSWER_MS } from './LearningRecord';
+import { LearningRecord, MISTAKE_GRADUATION_STREAK, REPEATED_MISTAKE_COUNT, SLOW_ANSWER_MS } from './LearningRecord';
 import { LearningRecords, latestAccuracy } from './LearningRecords';
 
 const q1 = fictionalQuestionModel('GK01', 1);
@@ -130,6 +131,34 @@ describe('LearningRecord', () => {
       expect(() => LearningRecord.of(q1.id, [], null, [AnswerMark.create({ answerId: 'x', questionId: q2.id, unsure: true, now: new Date(at(1)) })])).toThrow(
         ValidationError,
       );
+    });
+  });
+
+  describe('同じ誤りの繰り返し（PR 22）', () => {
+    const correct = q1.correctKey;
+    const [w1, w2] = (['a', 'b', 'c', 'd'] as const).filter((k) => k !== correct);
+    /** 選んだ肢の並び（教材の記号）から記録を作る */
+    const recordOf = (...keys: ChoiceKey[]) =>
+      LearningRecord.of(q1.id, keys.map((chosenKey, i) => answerTo(q1, { at: `2026-12-${String(i + 1).padStart(2, '0')}T00:00:00Z`, chosenKey })));
+
+    it('誤りの肢ごとに選んだ回数を数え、2回以上のものを回数の多い順に', () => {
+      expect(REPEATED_MISTAKE_COUNT).toBe(2);
+      const record = recordOf(w1!, w2!, w2!, w1!, w2!);
+      expect(record.wrongCountOf(w1!)).toBe(2);
+      expect(record.wrongCountOf(correct)).toBe(0);
+      expect(record.repeatedMistakes()).toEqual([
+        { key: w2, count: 3 },
+        { key: w1, count: 2 },
+      ]);
+      expect(recordOf(w1!, w2!).repeatedMistakes()).toEqual([]);
+    });
+
+    it('間違いノートにある間だけ。卒業したら外れ、また間違えたら前の回数も合わせて数える', () => {
+      expect(recordOf(w1!, w1!).hasRepeatedMistake()).toBe(true);
+      expect(recordOf(w1!, w1!, correct).hasRepeatedMistake()).toBe(true);
+      expect(recordOf(w1!, w1!, correct, correct).hasRepeatedMistake()).toBe(false);
+      expect(recordOf(w1!, w1!, correct, correct, w2!).hasRepeatedMistake()).toBe(true);
+      expect(recordOf(w1!, w2!).hasRepeatedMistake()).toBe(false);
     });
   });
 

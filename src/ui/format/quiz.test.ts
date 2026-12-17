@@ -5,6 +5,8 @@ import { fictionalQuestionModel } from '../../testing/fictionalTextbook';
 import { testCriteria } from '../../testing/quizSessions';
 import {
   answerHistoryText,
+  repeatedChoiceNote,
+  repeatedMistakeText,
   criteriaText,
   elapsedText,
   explanationHeading,
@@ -101,6 +103,11 @@ describe('結果・履歴', () => {
     const question = fictionalQuestionModel('GK02', 4);
     const answer = answerTo(question, { at: '2026-12-17T11:03:00.000Z', chosenKey: 'b', elapsedMs: 41_000 });
     expect(answerHistoryText(answer)).toEqual({ when: '12/17 20:03', mark: '✗', result: '不正解', detail: 'イを選択・41秒' });
+  });
+
+  it('同じ誤りの文（演習は表示の記号、問題の詳細は教材の記号。PR 22）', () => {
+    expect(repeatedChoiceNote('ウ', 2)).toBe('前にもこの肢（ウ）を選んで間違えています（2回目）。思い込みがないか、解説を確かめてください。');
+    expect(repeatedMistakeText({ key: 'b', count: 3 })).toBe('イを3回選んで間違えています');
   });
 
   it('「自信なし」の印を付けた回答は、結果に添える', () => {

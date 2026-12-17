@@ -47,6 +47,7 @@ describe('learningStats', () => {
       mistakeCount: 2,
       totalElapsedMs: 8 * 30_000,
       slowCount: 0,
+      repeatedMistakeCount: 0,
     });
     expect(stats.subjects.map((s) => s.subject)).toEqual(['GK01', 'GK02']);
     const gk02 = stats.subjects[1]!;
@@ -79,6 +80,19 @@ describe('learningStats', () => {
     expect(averageElapsedMs({ attemptCount: 0, totalElapsedMs: 0 })).toBeNull();
   });
 
+  it('同じ誤りを繰り返した問題（間違いノートにあり、同じ誤りの肢を2回以上）の数（PR 22）', () => {
+    const questions = range('GK04', 1, 3);
+    const q = (id: string) => byId(questions, id);
+    const wrongKey = (question: Question) => (['a', 'b', 'c', 'd'] as const).find((k) => k !== question.correctKey)!;
+    const at = (m: number) => new Date(Date.UTC(2026, 11, 3, 0, m));
+    const records = LearningRecords.from([
+      answerTo(q('GK04-0001'), { at: at(1), chosenKey: wrongKey(q('GK04-0001')) }),
+      answerTo(q('GK04-0001'), { at: at(2), chosenKey: wrongKey(q('GK04-0001')) }), // 同じ誤り
+      answerTo(q('GK04-0002'), { at: at(3), chosenKey: wrongKey(q('GK04-0002')) }), // 1回だけ
+    ]);
+    expect(learningStats(questions, records).total.repeatedMistakeCount).toBe(1);
+  });
+
   it('科目・難易度は問題があるものだけ。分野は大分類が問題の番号の順に初めて出てきた順', () => {
     const questions = [...range('GK05', 25, 34)];
     const stats = learningStats(questions, LearningRecords.from([]));
@@ -102,7 +116,7 @@ describe('learningStats', () => {
   it('問題が無ければ空', () => {
     const stats = learningStats([], LearningRecords.from([]));
     expect(stats).toEqual({
-      total: { questionCount: 0, answeredCount: 0, latestCorrectCount: 0, attemptCount: 0, correctAttemptCount: 0, mistakeCount: 0, totalElapsedMs: 0, slowCount: 0 },
+      total: { questionCount: 0, answeredCount: 0, latestCorrectCount: 0, attemptCount: 0, correctAttemptCount: 0, mistakeCount: 0, totalElapsedMs: 0, slowCount: 0, repeatedMistakeCount: 0 },
       subjects: [],
       difficulties: [],
     });

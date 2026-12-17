@@ -27,6 +27,8 @@ export interface StatsCounts {
   readonly totalElapsedMs: number;
   /** 時間がかかった問題（最新の回答が正解で時間がかかった）の数（PR 21） */
   readonly slowCount: number;
+  /** 同じ誤りを繰り返した問題（間違いノートにあり、同じ誤りの肢を2回以上選んだ）の数（PR 22） */
+  readonly repeatedMistakeCount: number;
 }
 
 /** 分野（科目と大分類）ごとの集計 */
@@ -74,6 +76,7 @@ function countOf(records: readonly LearningRecord[]): StatsCounts {
   let mistakeCount = 0;
   let totalElapsedMs = 0;
   let slowCount = 0;
+  let repeatedMistakeCount = 0;
   for (const record of records) {
     if (record.isAnswered()) answeredCount += 1;
     if (record.isLatestCorrect()) latestCorrectCount += 1;
@@ -82,8 +85,9 @@ function countOf(records: readonly LearningRecord[]): StatsCounts {
     if (record.isInMistakeNotebook()) mistakeCount += 1;
     totalElapsedMs += record.totalElapsedMs();
     if (record.isSlowCorrect()) slowCount += 1;
+    if (record.hasRepeatedMistake()) repeatedMistakeCount += 1;
   }
-  return { questionCount: records.length, answeredCount, latestCorrectCount, attemptCount, correctAttemptCount, mistakeCount, totalElapsedMs, slowCount };
+  return { questionCount: records.length, answeredCount, latestCorrectCount, attemptCount, correctAttemptCount, mistakeCount, totalElapsedMs, slowCount, repeatedMistakeCount };
 }
 
 /**

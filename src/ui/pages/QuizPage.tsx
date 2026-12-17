@@ -13,6 +13,7 @@ import { BookmarkButton } from '../components/BookmarkButton';
 import { PageHeader } from '../components/PageHeader';
 import { QuestionMeta } from '../components/QuestionMeta';
 import { ProgressBar } from '../components/ProgressBar';
+import { RepeatedChoiceNote } from '../components/RepeatedChoiceNote';
 import { StatusMessage } from '../components/StatusMessage';
 import { UnsureButton } from '../components/UnsureButton';
 import { errorMessage } from '../format/errorMessage';
@@ -239,6 +240,7 @@ function QuestionBody({
       {answered && (
         <>
           <AnswerVerdict ref={verdictRef} isCorrect={question.isCorrect(chosenKey)} correctLabel={order.labelOf(question.correctKey)} />
+          {!question.isCorrect(chosenKey) && <RepeatedChoiceNote questionId={question.id} chosenKey={chosenKey} label={order.labelOf(chosenKey)} />}
           <ExplanationList blocks={question.explanationsInReadingOrder(chosenKey, order)} order={order} syllabusNote={question.syllabusNote} reference={question.reference} headingLevel={2} />
         </>
       )}

@@ -2188,3 +2188,40 @@ a.result-row:active {
 .pace__slow-count {
   font-weight: 700;
 }
+
+/* ---- 同じ誤りの繰り返し（PR 22）: 演習の結果の下・問題の詳細・間違いノートの行 ---- */
+.repeat-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1.5px solid var(--color-warning);
+  border-radius: var(--radius);
+  background: var(--color-warning-soft);
+  color: var(--color-text);
+  line-height: 1.6;
+}
+
+.repeat-note__mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5em;
+  height: 1.5em;
+  border-radius: 50%;
+  background: var(--color-warning);
+  color: var(--color-surface);
+  font-weight: 800;
+}
+
+.result-row__badge {
+  align-self: flex-start;
+  margin-top: var(--space-1);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-warning);
+  border-radius: 999px;
+  color: var(--color-warning);
+  font-size: 0.8rem;
+  font-weight: 700;
+}

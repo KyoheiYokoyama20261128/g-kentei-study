@@ -40,7 +40,7 @@ describe('LearningService', () => {
     await records.addAnswer(answerTo(q2!, { at: '2026-12-17T00:00:00.000Z', correct: false }));
     await service.setBookmark(book.questions[2]!.id, true);
     const stats = await service.stats();
-    expect(stats.total).toEqual({ questionCount: 3, answeredCount: 2, latestCorrectCount: 1, attemptCount: 3, correctAttemptCount: 1, mistakeCount: 2, totalElapsedMs: 90_000, slowCount: 0 });
+    expect(stats.total).toEqual({ questionCount: 3, answeredCount: 2, latestCorrectCount: 1, attemptCount: 3, correctAttemptCount: 1, mistakeCount: 2, totalElapsedMs: 90_000, slowCount: 0, repeatedMistakeCount: 0 });
     expect(stats.subjects.map((s) => s.subject)).toEqual(['GK02']);
     expect(stats.subjects[0]!.categories.map((c) => c.category)).toEqual([{ subject: 'GK02', major: '架空の大分類A' }]);
   });

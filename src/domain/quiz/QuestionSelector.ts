@@ -6,7 +6,7 @@ import { QuestionId } from '../question/QuestionId';
 import { shuffle, type Random } from '../shared/Random';
 import { isSameCategory, type QuizCriteria, type QuizStatus } from './QuizCriteria';
 
-/** 対象に入るか（すべて・未回答だけ・間違いノート・ブックマーク・復習の日が来た問題・今日のメニュー・時間がかかった問題） */
+/** 対象に入るか（すべて・未回答だけ・間違いノート・ブックマーク・復習の日が来た問題・今日のメニュー・時間がかかった問題・同じ誤りを繰り返した問題） */
 function statusFilter(status: QuizStatus, review: ReviewContext): (record: LearningRecord) => boolean {
   switch (status) {
     case 'all':
@@ -23,6 +23,8 @@ function statusFilter(status: QuizStatus, review: ReviewContext): (record: Learn
       return (record) => isDueForReview(review.policy, record, review.today) || !record.isAnswered();
     case 'slow':
       return (record) => record.isSlowCorrect();
+    case 'repeated':
+      return (record) => record.hasRepeatedMistake();
   }
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StatsCounts } from '../../domain/learning/LearningStats';
-import { accuracyText, averageText, paceComparisonText, reasonParts, slowRuleText, statsDetailText } from './stats';
+import { accuracyText, averageText, paceComparisonText, reasonParts, repeatedRuleText, slowRuleText, statsDetailText } from './stats';
 
 const counts = (change: Partial<StatsCounts> = {}): StatsCounts => ({
   questionCount: 150,
@@ -11,6 +11,7 @@ const counts = (change: Partial<StatsCounts> = {}): StatsCounts => ({
   mistakeCount: 13,
   totalElapsedMs: 60 * 52_000,
   slowCount: 4,
+  repeatedMistakeCount: 2,
   ...change,
 });
 
@@ -29,7 +30,7 @@ describe('accuracyText / statsDetailText', () => {
   });
 
   it('答えていなければ「—」と回答済みだけ', () => {
-    const none = counts({ answeredCount: 0, latestCorrectCount: 0, attemptCount: 0, correctAttemptCount: 0, mistakeCount: 0, totalElapsedMs: 0, slowCount: 0 });
+    const none = counts({ answeredCount: 0, latestCorrectCount: 0, attemptCount: 0, correctAttemptCount: 0, mistakeCount: 0, totalElapsedMs: 0, slowCount: 0, repeatedMistakeCount: 0 });
     expect(accuracyText(none)).toBe('—');
     expect(statsDetailText(none)).toBe('回答済み 0 / 150問');
     expect(averageText(none)).toBeNull();
@@ -47,6 +48,10 @@ describe('解くペース（PR 21）', () => {
     expect(paceComparisonText(52_000, pace)).toBe('本番のペース（約41秒）より 11秒遅いです。');
     expect(paceComparisonText(41_400, pace)).toBe('本番のペース（約41秒）以内です。');
     expect(paceComparisonText(30_000, pace)).toBe('本番のペース（約41秒）以内です。');
+  });
+
+  it('同じ誤りの決まりは回数から（PR 22）', () => {
+    expect(repeatedRuleText(2)).toBe('間違いノートにある問題のうち、同じ誤りの肢を2回以上選んだ問題です。思い込みで間違えているかもしれません。間違いノートを卒業すると外れます。');
   });
 
   it('時間がかかった問題の決まりはしきい値から', () => {

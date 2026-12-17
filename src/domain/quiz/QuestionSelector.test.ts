@@ -65,6 +65,18 @@ describe('selectQuestions', () => {
     expect(countMatching(questions, records, criteria({ status: 'slow', subjects: ['GK02'] }), REVIEW)).toBe(1);
   });
 
+  it('同じ誤りを繰り返した問題: 間違いノートにあり、同じ誤りの肢を2回以上選んだ問題だけ（PR 22）', () => {
+    const q = (id: string) => questions.find((x) => x.id === id)!;
+    const wrong = (id: string) => (['a', 'b', 'c', 'd'] as const).find((k) => k !== q(id).correctKey)!;
+    const twice = (id: string, day: number) => [1, 2].map((n) => answerTo(q(id), { at: `2026-12-0${day}T0${n}:00:00Z`, chosenKey: wrong(id) }));
+    const records = LearningRecords.from([
+      ...twice('GK02-0004', 1),
+      ...twice('GK01-0008', 1),
+      answerTo(q('GK01-0002'), { at: '2026-12-01T00:00:00Z', chosenKey: wrong('GK01-0002') }),
+    ]);
+    expect(numbersOf(selectQuestions(questions, records, criteria({ status: 'repeated' }), new SeededRandom(), REVIEW))).toBe('GK01-0008 GK02-0004');
+  });
+
   it('未回答だけ＋順番どおりなら、続きの未回答から出る', () => {
     const records = LearningRecords.from([
       answerTo(questions.find((q) => q.id === 'GK01-0001')!, { at: '2026-12-01T00:00:00Z', correct: false }),

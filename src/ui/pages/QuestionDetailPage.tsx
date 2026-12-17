@@ -10,7 +10,7 @@ import { BookmarkButton } from '../components/BookmarkButton';
 import { PageHeader } from '../components/PageHeader';
 import { QuestionMeta } from '../components/QuestionMeta';
 import { StatusMessage } from '../components/StatusMessage';
-import { answerHistoryText } from '../format/quiz';
+import { answerHistoryText, REPEATED_MISTAKE_LABEL, repeatedMistakeText } from '../format/quiz';
 import { useLoad } from '../hooks/useLoad';
 import { useServices } from '../ServiceContext';
 
@@ -93,6 +93,14 @@ function QuestionDetail({ question, record }: { question: Question; record: Lear
         <h2 id="history-title" className="section__title">
           あなたの回答
         </h2>
+        {record?.hasRepeatedMistake() === true && (
+          <p className="repeat-note">
+            <span className="repeat-note__mark" aria-hidden="true">
+              !
+            </span>
+            <span>{`${REPEATED_MISTAKE_LABEL}: ${record.repeatedMistakes().map(repeatedMistakeText).join('・')}`}</span>
+          </p>
+        )}
         {answers.length === 0 ? (
           <p className="history__empty">まだ答えていません。</p>
         ) : (
