@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Bookmark } from '../../domain/learning/Bookmark';
+import { LocalDate } from '../../domain/shared/LocalDate';
 import { JsonBackupSerializer } from '../../infrastructure/backup/JsonBackupSerializer';
 import { InMemoryLearningRecordRepository } from '../../infrastructure/repository/InMemoryLearningRecordRepository';
 import { InMemoryQuestionRepository } from '../../infrastructure/repository/InMemoryQuestionRepository';
@@ -18,7 +19,7 @@ const q2 = fictionalQuestionModel('GK02', 2);
 async function setup(records = new InMemoryLearningRecordRepository(), serial = new SerialExecutor()) {
   // 日本時間 2026-12-17 21:05
   const clock = new FixedClock(new Date('2026-12-17T12:05:00.000Z'));
-  const settings = new InMemorySettingsStore({ shuffleChoices: false, fontSize: 'large' });
+  const settings = new InMemorySettingsStore({ shuffleChoices: false, fontSize: 'large', examDate: LocalDate.of(2027, 3, 1) });
   const backup = new BackupService(records, settings, clock, new JsonBackupSerializer(), serial);
   await records.addAnswer(answerTo(q1, { at: '2026-12-16T03:00:00.000Z', id: 'a-1', correct: false }));
   await records.addAnswer(answerTo(q1, { at: '2026-12-17T03:00:00.000Z', id: 'a-2' }));
@@ -42,13 +43,13 @@ describe('BackupService', () => {
     expect(backupFileName(new Date('2026-01-01T15:04:00.000Z'))).toBe('g-kentei-study-backup-20260102-0004.json');
   });
 
-  it('書き出しは学習記録と設定（シャッフル・文字の大きさ）。数は付いているブックマークだけを数える', async () => {
+  it('書き出しは学習記録と設定（シャッフル・文字の大きさ・試験日）。数は付いているブックマークだけを数える', async () => {
     const { backup } = await setup();
     const { json, summary } = await backup.exportAll();
     const root = JSON.parse(json);
     expect(root.answers.map((a: { id: string }) => a.id)).toEqual(['a-1', 'a-2']);
     expect(root.bookmarks).toHaveLength(2);
-    expect(root.settings).toEqual({ shuffleChoices: false, fontSize: 'large' });
+    expect(root.settings).toEqual({ shuffleChoices: false, fontSize: 'large', examDate: '2027-03-01' });
     expect(summary).toEqual({ exportedAt: new Date('2026-12-17T12:05:00.000Z'), answerCount: 2, bookmarkCount: 1 });
   });
 
@@ -59,11 +60,11 @@ describe('BackupService', () => {
 
     await records.addAnswer(answerTo(q2, { at: '2026-12-18T03:00:00.000Z', id: 'a-3' }));
     await records.saveBookmark(Bookmark.create(q1.id, false, new Date('2026-12-18T04:00:00.000Z')));
-    settings.update({ shuffleChoices: true, fontSize: 'standard', lastCriteria: null });
+    settings.update({ shuffleChoices: true, fontSize: 'standard', examDate: null, lastCriteria: null });
 
     expect(await backup.importReplacingAll(json)).toEqual({ exportedAt: new Date('2026-12-17T12:05:00.000Z'), answerCount: 2, bookmarkCount: 1 });
     expect(await snapshots(records)).toEqual(before);
-    expect(settings.get()).toMatchObject({ shuffleChoices: false, fontSize: 'large' });
+    expect(settings.get()).toMatchObject({ shuffleChoices: false, fontSize: 'large', examDate: LocalDate.of(2027, 3, 1) });
   });
 
   it('読み込む前に中身の数を確かめられる（何も変えない）', async () => {

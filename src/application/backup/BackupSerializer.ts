@@ -4,7 +4,7 @@ import { UserFacingError } from '../errors';
 import type { Settings } from '../settings/SettingsStore';
 
 /** バックアップに入れる設定（端末の表示と演習の好みだけ。前回の出題条件は入れない。design.md 3.7） */
-export type BackupSettings = Pick<Settings, 'shuffleChoices' | 'fontSize'>;
+export type BackupSettings = Pick<Settings, 'shuffleChoices' | 'fontSize' | 'examDate'>;
 
 /**
  * バックアップの中身（design.md 3.7）。学習記録（回答・ブックマーク）と設定だけで、**問題（教材の中身）は入れない**。

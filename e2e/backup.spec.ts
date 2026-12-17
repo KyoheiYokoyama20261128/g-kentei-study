@@ -59,6 +59,7 @@ test('書き出したファイルに教材は入っていない。読み込む�
   await answerTwo(page);
   await page.goto('./#/settings');
   await page.getByRole('radio', { name: '大', exact: true }).check();
+  await page.getByRole('textbox', { name: '試験日' }).fill('2027-03-01');
 
   const { path, json } = await exportBackup(page);
   // 学習記録と設定だけ。問題の文・選択肢・解説・分類（架空の教材の文字）は入っていない
@@ -67,11 +68,12 @@ test('書き出したファイルに教材は入っていない。読み込む�
   // 時刻は固定なので2つの回答は同じ時刻（並びは ID の順で決まる）。順には頼らずに確かめる
   expect(root.answers.map((a: { questionId: string }) => a.questionId).sort()).toEqual(['GK01-0001', 'GK01-0002']);
   expect(root.bookmarks).toEqual([{ questionId: 'GK01-0002', bookmarked: true, updatedAt: NOW.toISOString() }]);
-  expect(root.settings).toEqual({ shuffleChoices: true, fontSize: 'large' });
+  expect(root.settings).toEqual({ shuffleChoices: true, fontSize: 'large', examDate: '2027-03-01' });
   for (const text of ['架空', 'みかん法', '一度だけ出す', '"stem"', '"choices"', '"overallExplanation"']) expect(json).not.toContain(text);
 
   // 書き出した後に記録と設定が変わる
   await page.getByRole('radio', { name: '特大' }).check();
+  await page.getByRole('button', { name: '試験日を消す' }).click();
   await page.goto('./#/');
   await page.getByRole('link', { name: /続きから/ }).click();
   await expect(heading(page)).toHaveText('2 / 10');
@@ -94,6 +96,7 @@ test('書き出したファイルに教材は入っていない。読み込む�
   await expect(backupSection(page).getByRole('status')).toHaveText('バックアップを読み込みました（回答 2件・ブックマーク 1件）');
   await expect(page.getByRole('radio', { name: '大', exact: true })).toBeChecked();
   await expect(page.locator('html')).toHaveAttribute('data-font-size', 'large');
+  await expect(page.getByRole('textbox', { name: '試験日' })).toHaveValue('2027-03-01');
 
   // 書き出したときの記録に戻っている（再読み込みしても）
   await page.goto('./#/');

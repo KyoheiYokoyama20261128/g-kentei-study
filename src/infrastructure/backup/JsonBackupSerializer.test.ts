@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BackupImportError, type BackupContents, type BackupProblem } from '../../application/backup/BackupSerializer';
 import { Bookmark } from '../../domain/learning/Bookmark';
+import { LocalDate } from '../../domain/shared/LocalDate';
 import { answerTo } from '../../testing/answers';
 import { fictionalQuestionModel } from '../../testing/fictionalTextbook';
 import { BACKUP_APP, JsonBackupSerializer } from './JsonBackupSerializer';
@@ -16,7 +17,7 @@ function contents(): BackupContents {
       answerTo(q2, { at: '2026-12-17T03:00:00.000Z', id: 'a-2', mode: 'mock' }),
     ],
     bookmarks: [Bookmark.create(q1.id, true, new Date('2026-12-16T04:00:00.000Z')), Bookmark.create(q2.id, false, new Date('2026-12-17T04:00:00.000Z'))],
-    settings: { shuffleChoices: false, fontSize: 'xlarge' },
+    settings: { shuffleChoices: false, fontSize: 'xlarge', examDate: LocalDate.of(2027, 3, 1) },
   };
 }
 
@@ -62,7 +63,7 @@ describe('JsonBackupSerializer', () => {
       sessionId: 's-1',
     });
     expect(root.bookmarks[1]).toEqual({ questionId: 'GK04-0012', bookmarked: false, updatedAt: '2026-12-17T04:00:00.000Z' });
-    expect(root.settings).toEqual({ shuffleChoices: false, fontSize: 'xlarge' });
+    expect(root.settings).toEqual({ shuffleChoices: false, fontSize: 'xlarge', examDate: '2027-03-01' });
   });
 
   it('書き出しに教材の中身（問題の文・選択肢・解説・分類）が入っていない', () => {
@@ -86,6 +87,17 @@ describe('JsonBackupSerializer', () => {
     expect(file.answers.map((a) => a.toSnapshot())).toEqual(original.answers.map((a) => a.toSnapshot()));
     expect(file.bookmarks.map((b) => b.toSnapshot())).toEqual(original.bookmarks.map((b) => b.toSnapshot()));
     expect(file.settings).toEqual(original.settings);
+  });
+
+  it('試験日なしも往復する', () => {
+    const file = serializer.deserialize(serializer.serialize({ ...contents(), settings: { ...contents().settings, examDate: null } }, EXPORTED_AT));
+    expect(file.settings.examDate).toBeNull();
+  });
+
+  it('試験日の無い前の版のファイル（PR 11 で書き出したもの）は、試験日なしとして読む', () => {
+    const root = exported();
+    const file = serializer.deserialize(JSON.stringify({ ...root, settings: without(root.settings, 'examDate') }));
+    expect(file.settings).toEqual({ shuffleChoices: false, fontSize: 'xlarge', examDate: null });
   });
 
   it('回答もブックマークも無いファイルも読める', () => {
@@ -116,6 +128,8 @@ describe('JsonBackupSerializer', () => {
     ['ブックマークの問題が重複', (root) => ({ ...root, bookmarks: [root.bookmarks[0], root.bookmarks[0]] })],
     ['settings が無い', (root) => without(root, 'settings')],
     ['文字の大きさが違う', (root) => ({ ...root, settings: { ...root.settings, fontSize: 'huge' } })],
+    ['試験日が無い日付', (root) => ({ ...root, settings: { ...root.settings, examDate: '2027-02-30' } })],
+    ['試験日の形が違う', (root) => ({ ...root, settings: { ...root.settings, examDate: '2027/03/01' } })],
   ];
   it.each(corrupt)('%s なら「壊れている」', (_label, change) => {
     expect(problemOf(JSON.stringify(change(exported())))).toBe('corrupt');

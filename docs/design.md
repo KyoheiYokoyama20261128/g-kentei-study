@@ -111,6 +111,7 @@ g-kentei-study/
 │   ├── setup.spec.ts             # 出題条件・ホームの科目の一覧・設定（シャッフル・文字の大きさ）
 │   ├── notebook.spec.ts          # 間違いノート（2回続けて正解で外れる）・ブックマーク・科目で絞る
 │   ├── backup.spec.ts            # バックアップ（教材が入っていない・読み込みで戻る・別の端末・読めないファイル）
+│   ├── studyPlan.spec.ts         # 試験日と今日の目標（済が増える・達成・前面に戻ったときと0時の切り替え・試験日の当日と過ぎた後）
 │   └── offline.spec.ts           # 本番ビルドでオフラインでも解ける（仕上げの PR）
 ├── public/
 │   └── icons/                    # PWA のアイコン（自作。icon.svg・icon-maskable.svg から 192・512・maskable・apple-touch-icon 180・favicon の PNG を作る）
@@ -168,7 +169,7 @@ g-kentei-study/
     │   │   ├── LearningRecords.ts# 全問題分の記録（科目ごとの集計）
     │   │   ├── Bookmark.ts       # ☆（外しても消さずに bookmarked: false で残す）
     │   │   ├── LearningRecordRepository.ts
-    │   │   ├── (第2段階) StudyPlan.ts       # 試験日までの日数・今日の目標
+    │   │   ├── StudyPlan.ts      # （第2段階）試験日までの日数・今日の目標
     │   │   ├── (第3段階) ReviewPolicy.ts    # 間隔をあけた復習の予定
     │   │   └── (第3段階) LearningStats.ts   # 学習診断の集計と提案
     │   ├── quiz/
@@ -245,15 +246,15 @@ g-kentei-study/
         │   ├── ChoiceButton.tsx      # 選択肢の行（行全体がボタン。答えた後は ○ 正解・✗ あなたの回答・教材の記号）
         │   ├── AnswerVerdict.tsx     # ○ 正解 / ✗ 不正解（色・記号・文字。読み上げの文）
         │   ├── ExplanationList.tsx   # 肢ごとの解説・総合解説（読む順。5.3 S3）
-        │   ├── ContinueCard.tsx / QuickStartCard.tsx / ReviewCard.tsx（今日の復習）/ SubjectCard.tsx / ProgressBar.tsx
+        │   ├── ContinueCard.tsx / QuickStartCard.tsx / ReviewCard.tsx（今日の復習）/ StudyGoalCard.tsx（試験までの日数と今日の目標）/ SubjectCard.tsx / ProgressBar.tsx
         │   ├── BookmarkButton.tsx    # ヘッダーの ☆（S3・S5。押した値をすぐ見せ、保存の通知で読み直す）
         │   ├── Chips.tsx             # 複数選べるチップ（ToggleChips）・1つを選ぶチップ（ChoiceChips。ラジオボタン）・画面の中のタブ（SegmentedControl）
         │   ├── ImportReportView.tsx  # 取り込みの冊ごとの結果（✓ ⚠ ？ ✗・番号と理由・科目の選択・同じ科目）
         │   ├── LoadError.tsx / DataVersionScreen.tsx # 読み込めない（新しい版のデータ・保存できない）・ほかのタブが新しい版で開いた
         │   ├── Modal.tsx / ConfirmDialog.tsx / BottomActionBar.tsx / PageHeader.tsx
         │   ├── ErrorBoundary.tsx / ErrorDetails.tsx / StatusMessage.tsx / icons.tsx
-        ├── format/                   # 表示専用の整形（割合・時間・問題点の文言・難易度の名前など。演習・結果・詳細・出題条件の文言は quiz.ts、ホームは home.ts、間違いノート・ブックマークは notebook.ts、バックアップは backup.ts）
-        ├── hooks/                    # useActiveQuiz（途中の演習と今の問題）・useLoad（読み込みと変更の通知での読み直し）・useTextbooks・useElapsed（elapsedTimer.ts）・useFontSizeSetting（文字の大きさを html に）・（第2段階）useNow など。importBooks.ts（取り込みの画面の状態）・quizSetup.ts（出題条件の初期値）
+        ├── format/                   # 表示専用の整形（割合・時間・問題点の文言・難易度の名前など。演習・結果・詳細・出題条件の文言は quiz.ts、ホームは home.ts、間違いノート・ブックマークは notebook.ts、バックアップは backup.ts、試験日と今日の目標は studyPlan.ts）
+        ├── hooks/                    # useActiveQuiz（途中の演習と今の問題）・useLoad（読み込みと変更の通知での読み直し）・useTextbooks・useElapsed（elapsedTimer.ts）・useFontSizeSetting（文字の大きさを html に）・useNow（0時と前面に戻ったときに「今日」を切り替える。msUntilNextLocalMidnight.ts）など。importBooks.ts（取り込みの画面の状態）・quizSetup.ts（出題条件の初期値）
         ├── staleVersion.ts           # 新しい版の公開後に一度だけ読み込み直す
         ├── ServiceContext.tsx
         └── styles/                   # tokens.css（色・文字の大きさ・ダークモード）・base.css・components.css
@@ -430,9 +431,11 @@ export interface TextbookReport {
 `{ questionId, bookmarked: boolean, updatedAt: Date }`。外したときも消さずに `bookmarked: false` で残す（将来の同期で「後から外した」が分かるように。8.3）。`Bookmark.create(questionId, bookmarked, now)`・`restore(snapshot)`（保存したものを読むとき。日時と真偽を確かめる）・`toSnapshot()`。
 
 #### （第2段階）`StudyPlan`（試験日までの日数と今日の目標）
-- `StudyPlan.of(examDate: LocalDate)`
-- `daysLeft(today)`: 今日から試験日の前日までの日数（試験日の前日なら 1、当日は 0）。
-- `todayGoal(today, totalQuestions, records)`: `ceil(今日の0時の時点で未回答の問題数 ÷ daysLeft)`。今日答えて減った分で目標が下がらないよう、今日の0時の時点で数える。今日はじめて答えた問題の数（進み具合）も返す。`daysLeft` が 0 以下なら目標なし（「試験日です」「試験日を設定し直してください」）。
+- `StudyPlan.of(examDate: LocalDate)`。試験日は設定から作り、保存はしない。
+- `daysLeft(today)`: 今日から試験日の前日までの日数（今日を含む。試験日の前日なら 1、当日は 0、過ぎていれば負）。
+- `todayGoal(today, questionIds, records): TodayGoal`: 対象はいま取り込んである問題（`questionIds`。重なりは1問）。`records.of(id).firstAnsweredAt()` の端末ローカルの日付が今日より前の問題を「答えた問題」、それ以外を「今日の0時の時点で未回答」と数え、そのうち今日はじめて答えたもの（初めて答えた日が今日以降）を「済」と数える。目標は `ceil(今日の0時の時点で未回答の問題数 ÷ daysLeft)`（今日答えて減った分で目標が下がらない）。
+  - `TodayGoal` は `{ kind: 'goal', daysLeft, remainingAtStartOfDay, target, done }`（未回答が無ければ `target` は 0）・`{ kind: 'exam-day' }`（`daysLeft` が 0）・`{ kind: 'passed', daysAgo }`（負）。当日と過ぎた後は目標を出さない（「今日は試験日です」「試験日が過ぎました。設定で試験日を設定し直してください」。5.3 S1）。
+- `isTodayGoalMet(goal)`: 目標が1問以上で、済が目標に届いた（ホームで「達成」を出す）。
 - 「残り問題数」は未回答の問題数とする（8.2 Q11）。
 
 #### （第3段階）`ReviewPolicy`（間隔をあけた復習）
@@ -598,7 +601,7 @@ export class QuizService {
 - `notebook(): Promise<Notebook>`（間違いノートとブックマークの一覧。S8・ホームの「今日の復習」）。
 - `setBookmark(id, bookmarked)`（☆ を付ける・外す。`Bookmark.create(id, bookmarked, clock.now())` を `serial` の中で保存する）。
 - `subscribe` は回答・ブックマーク・問題の変更を知らせる（別のタブでの変更も）。
-- （第2段階）`todayGoal()`（試験日の設定から。PR 12）。
+- （第2段階）`todayGoal(examDate, today): Promise<TodayGoal>`（ホームの試験までの日数と今日の目標。いま取り込んである問題と回答から `StudyPlan` で導く。試験日は設定から、今日は画面の `useNow`（0時で切り替わる）から受け取る）。
 - （第3段階）`stats()`・`recommendations()`・`dueForReview()`。
 
 #### `SkippedRecordsService`
@@ -609,7 +612,7 @@ export class QuizService {
 export interface Settings {
   shuffleChoices: boolean;               // 既定 true（8.2 Q4）
   fontSize: 'standard' | 'large' | 'xlarge';  // 既定 standard
-  examDate: LocalDate | null;            // 第2段階（PR 12 で足す）
+  examDate: LocalDate | null;            // 第2段階（PR 12）。既定 null（未設定）
   lastCriteria: QuizCriteria | null;     // 出題条件（S2）で前回選んだもの
 }
 export interface SettingsStore { get(): Settings; update(changes: Partial<Settings>): void; subscribe(l: () => void): () => void }
@@ -619,9 +622,9 @@ export interface SettingsStore { get(): Settings; update(changes: Partial<Settin
 #### `BackupService` / `BackupSerializer`（第2段階。PR 11）
 mochimono-check の `BackupService` と同じ形（書き出しと、検証してからの全置き換え。1件でも不正なら何も変えない）。対象は学習記録（回答・ブックマーク）と設定だけ（3.7）。
 - `new BackupService(records, settings, clock, serializer, serial)`。`serial` はほかのサービスと共有する（実行中の回答・ブックマークの保存が、置き換えた後に書かれないように）。
-- `exportAll(): Promise<{ fileName, json, summary }>` … 回答・ブックマーク・設定（シャッフル・文字の大きさ）を JSON にする。ファイル名は `backupFileName(now)`（端末のローカルの日時）。
+- `exportAll(): Promise<{ fileName, json, summary }>` … 回答・ブックマーク・設定（シャッフル・文字の大きさ・試験日）を JSON にする。ファイル名は `backupFileName(now)`（端末のローカルの日時）。
 - `inspect(json): BackupSummary` … 読み込む前の確認（書き出した日時・回答の数・付いているブックマークの数）。何も変えない。
-- `importReplacingAll(json): Promise<BackupSummary>` … 検証してから `LearningRecordRepository.replaceAll` で回答とブックマークを置き換え、設定（シャッフル・文字の大きさ）を戻す。
+- `importReplacingAll(json): Promise<BackupSummary>` … 検証してから `LearningRecordRepository.replaceAll` で回答とブックマークを置き換え、設定（シャッフル・文字の大きさ・試験日）を戻す。
 - 読めなければ `BackupImportError`（`UserFacingError`。`problem` は `'corrupt' | 'newer' | 'other-app'`）。画面にはそのまま出す決まった文（3.7）。
 - JSON の形式・移行・検証は `BackupSerializer`（インターフェース。実装は infrastructure の `JsonBackupSerializer`）の裏に置く（application から infrastructure を import しないため。mochimono-check の `ChecklistSerializer` と同じ）。
 
@@ -805,6 +808,7 @@ export class StorageUnavailableError extends Error {}
 | `g-kentei-study:settings:v1` | `{ "schemaVersion": 1, "shuffleChoices": true, "fontSize": "standard", "examDate": "2027-03-01" \| null, "lastCriteria": { … } \| null, "updatedAt": "…" }` |
 | sessionStorage `g-kentei-study:stale-reload-at` | 新しい版で読み込み直した時刻（5.5。mochimono-check の `staleVersion.ts`） |
 
+- `examDate` は PR 12 で足した（同じ `schemaVersion` のまま。無ければ試験日なしとして警告なしで読む。形式が違う・無い日付なら壊れた項目として試験日なし）。
 - 読めない・壊れているときは既定値で動く（警告だけ。壊れた項目だけを既定値にし、ほかの項目は使う）。書けないときは、その起動の間は選んだ値を使う（mochimono-check の効果音の設定と同じ）。
 - `schemaVersion` がアプリより新しければ既定値で動き、上書きしない（新しい版の設定を消さない）。
 - 形を変えるときは `schemaVersion` を上げ、移行を足す（キーの `v1` はそのまま）。
@@ -832,10 +836,10 @@ mochimono-check と同じ `<user>.github.io` で公開するので、ブラウ�
   "exportedAt": "2026-12-16T12:00:00.000Z",
   "answers": [ { "id": "…", "questionId": "GK02-0003", "chosenKey": "b", "isCorrect": false, "answeredAt": "…", "elapsedMs": 41250, "mode": "practice", "sessionId": "…" } ],
   "bookmarks": [ { "questionId": "GK02-0003", "bookmarked": true, "updatedAt": "…" } ],
-  "settings": { "shuffleChoices": true, "fontSize": "standard" }
+  "settings": { "shuffleChoices": true, "fontSize": "standard", "examDate": "2027-03-01" }
 }
 ```
-- 設定はシャッフルと文字の大きさ（試験日は PR 12 で足す）。前回の出題条件（`lastCriteria`）は入れない。
+- 設定はシャッフル・文字の大きさ・試験日（`"YYYY-MM-DD"` か null）。前回の出題条件（`lastCriteria`）は入れない。試験日は PR 12 で足した（`schemaVersion` は同じ）ので、`examDate` の無いファイル（PR 11 の版で書き出したもの）は試験日なしとして読む。`examDate` があって日付として読めなければ `corrupt`。
 - 読み込みは全置き換え（確認ダイアログで「今の学習の記録（回答・ブックマーク）と設定は消え…」）。1件でも不正なら何も変えない。古い版のファイルは 3.4 のレコードの移行（`RECORD_MIGRATIONS` の `answers`・`bookmarks`・`settings`）で読む。途中のセッションは入れない（問題の順と位置だけなので、失っても困らない）。読み込んでも、この端末の演習（セッション）はそのまま残す。
 - 読めないときの文言（理由ごとの決まった文。教材の文もファイルの中身も出さない）:
   - `other-app`（`app` が違う）: 「このアプリのバックアップファイルではありません」
@@ -1142,6 +1146,11 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 - 科目のカードは「答えた問題 / 取り込んだ問題」（`45 / 150問`）・進み具合の棒・「正答率 72%」。正答率は「回答済みの問題のうち、最新の回答が正解の割合」（`latestAccuracy`。8.2 Q12）で、四捨五入。回答が無ければ「正答率 —」。読めなかった問題がある冊は「⚠ 2問を読めませんでした。設定から取り込み直せます」を添える。
 - 取り込んだ科目のカードは全体がリンクで、その科目を選んだ S2（`#/quiz/new?subject=GK02`）を開く（右端に ›）。
 - 「今日の復習」（PR 10）は教材が1冊以上あるとき、続きからのカードと科目の一覧のあいだに出す。間違いノートとブックマークの数（0問でも出す）。行はそれぞれ S8 の `?tab=mistakes`・`?tab=bookmarks` へのリンク。第3段階で復習の日が来た問題を足す（PR 15）。
+- 試験までの日数と今日の目標（PR 12）は、今日の復習のすぐ下に1枚のカードで出す（教材が1冊以上あるとき。続きからのカード・科目の一覧と一緒に読み込む）。
+  - 試験日があれば「試験まで 23日・今日の目標 27問（済 5）」と、済 ÷ 目標の棒。目標に届いたら「（済 27・達成）」と棒を緑に（文字でも示す）。今日の0時の時点で未回答が無ければ「試験まで 23日・未回答の問題はありません」。折り返すときは「試験まで 23日・」の後で折り返す。
+  - 試験日の当日は「今日は試験日です」。過ぎた後は「試験日が過ぎました。設定で試験日を設定し直してください」で、カード全体が S7 へのリンク。
+  - 試験日が無ければ「試験日を設定すると、試験までの日数と今日の目標を出します」で、カード全体が S7 へのリンク。
+  - 「今日」は端末ローカルの日付（`useNow`）。次の0時（の1秒後）と、アプリが前面に戻ったとき（`visibilitychange`・`pageshow`・`focus`）に取り直し、日付が変わっていれば読み直す（ホームを開いたまま日をまたいでも、翌朝に開き直しても、昨日の分が「済」に残らない）。
 - 下部の［問題を解く］は教材が1冊以上あるときだけ出し、前回の条件の S2 を開く。
 - 読み込めない（壊れた）レコードを読み飛ばしていたら、一番上に黄色の知らせを1回出す（3.3）。
 
@@ -1303,7 +1312,7 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 ```
 │ 演習      選択肢をシャッフル        [on] │
 │ 表示      文字の大きさ  (標準)(大)(特大) │
-│ 試験日    2027/03/01  [変更]（第2段階）   │
+│ 試験日    [ 2027/03/01 ]  [消す]（第2段階）│
 │ 教材データ                              │
 │   GK01 150問 12/16 取り込み   [削除]      │
 │   …   [ 教材を取り込む ]                 │
@@ -1316,6 +1325,7 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 ```
 - 選択肢のシャッフルはスイッチ（`role="switch"`）。変えると次に始める演習から（途中の演習の並びは始めたときに決めたまま。8.2 Q4）。
 - 文字の大きさは1つを選ぶチップ（標準・大・特大）。選ぶとすぐに変わる（`html` の `data-font-size`。起動したときは最初の描画の前に反映する）。
+- 試験日（PR 12）: 日付の入力欄（`<input type="date">`。iPhone ではカレンダーで選ぶ）と、試験日があるときの［消す］。選んだらすぐに保存する。今日より前の日付は選べない（`min`。保存済みの過ぎた日付はそのまま出す）。説明「ホームに、試験までの日数と今日の目標（未回答の問題の数 ÷ 残りの日数）を出します。」（未設定のときは先頭に「未設定です。欄をタップして日付を選ぶと、」）。G検定の日程はアプリに持たない（8.2）。
 - バックアップ（PR 11）: 説明「学習の記録（回答・ブックマーク）と設定を1つのファイルに保存します。教材の問題は入りません。機種変更のときは、新しい端末で教材を取り込み、このファイルを読み込んでください。」と［書き出す］［読み込む］（横に並べて同じ幅）。
   - ［書き出す］は共有シート（iPhone では「“ファイル”に保存」）、使えなければダウンロード。書き出したら「「g-kentei-study-backup-20261217-2105.json」を書き出しました（回答 120件・ブックマーク 5件）」。共有シートを閉じたときは何も出さない。
   - ［読み込む］はファイルを選ぶ（種類で絞らない。iOS で JSON が選べなくなるため）。選んだらまず中身を確かめ（`inspect`）、読めなければ確認を出さずに理由（3.7）を赤い文字で出す。読めたら確認ダイアログ「バックアップを読み込みますか？」（書き出した日時と中身の数。［読み込む］は赤）。読み込んだら「バックアップを読み込みました（回答 120件・ブックマーク 5件）」。
@@ -1387,7 +1397,7 @@ mochimono-check は変更しない。必要なファイルを写して使う。�
 | `src/ui/hooks/useFitToVisualViewport.ts`・`usePrefersReducedMotion.ts` | シートがキーボードに隠れない・動きを減らす設定 |
 | `src/ui/format/errorDetails.ts`（＋テスト） | 「詳しい内容」の行 |
 | `src/ui/ServiceContext.tsx` | サービスの配布 |
-| `src/ui/hooks/msUntilNextLocalMidnight.ts`（＋テスト） | 0時で「今日」を切り替える |
+| `src/ui/hooks/msUntilNextLocalMidnight.ts`（＋テスト） | 0時で「今日」を切り替える（12時の切り替えの `msUntilNextDayBoundary` は使わないので写さない） |
 
 ### 6.2 直して使う
 
@@ -1483,7 +1493,8 @@ mochimono-check は変更しない。必要なファイルを写して使う。�
   - 出題条件（PR 9）: 科目のカード → その科目を選んだ S2 → 難易度・問題数を変えるたびに「該当 n問」が変わる → 始める → 答える → ×でホームに戻る → 科目の進み具合と正答率。前回の条件を覚える（再読み込みしても）・途中の演習があれば確認ダイアログ・教材が無いときの案内。
   - 設定（PR 9）: 選択肢のシャッフルを切る → 教材の記号のまま出る。文字の大きさ → `html` の `data-font-size` と本文の大きさが変わり、再読み込みしても残る。
   - 間違いノート（PR 10）: 間違える → ホームの「今日の復習」→ S8 に「連続正解 0 / 2」→［1問を解く］（途中の演習の確認）→ 正解 → まだ残る（1 / 2）→ もう一度正解 → 外れて空 → S2 の対象「間違いノート」も 0問。時刻は固定なので、回答の前後が分かるよう1回答えるごとに時計を進める。
-  - バックアップ（PR 11）: 答えて ☆ を付け、文字の大きさを変える → 書き出す（ダウンロード）→ ファイルに教材の文・問題の項目が無い → 記録と設定を変える → 読み込む（確認ダイアログに日時と数）→ 書き出したときに戻る（再読み込みしても）。まっさらな端末（別のブラウザの保存領域）で読み込み、教材を取り込むと記録が結びつく。ほかのアプリ・壊れた・新しい版のファイルは確認を出さずに理由を出し、何も変えない。
+  - バックアップ（PR 11・12）: 答えて ☆ を付け、文字の大きさと試験日を変える → 書き出す（ダウンロード）→ ファイルに教材の文・問題の項目が無い → 記録と設定を変える → 読み込む（確認ダイアログに日時と数）→ 書き出したときに戻る（再読み込みしても）。まっさらな端末（別のブラウザの保存領域）で読み込み、教材を取り込むと記録が結びつく。ほかのアプリ・壊れた・新しい版のファイルは確認を出さずに理由を出し、何も変えない。
+  - 試験日と今日の目標（PR 12）: ホームの案内 → S7 で試験日（今日より前は選べない）→ ホームに「試験まで 10日・今日の目標 15問（済 0）」→ 答えると済が増える（再読み込みしても）→ 試験日を消すと案内に戻る。目標に届くと「達成」。翌朝に前面に戻ると（`focus`）昨日答えた分を除いて出し直し、試験日の当日・過ぎた後（S7 へのリンク）も確かめる。ホームを開いたまま0時を過ぎる場合は、時計を進められるようにして（`clock.install`・`fastForward`）0時の予約で読み直すことを確かめる。
   - ブックマーク（PR 10）: S3 の ☆ → 次の問題では付いていない → 再読み込みしても残る → S8 のブックマークのタブ（最後の回答）→ タブの切り替えで URL が変わる → S2 の対象「ブックマーク」で「該当 1問」→ S5 で ☆ を外す → 戻ると空。2冊で科目のチップで絞る → URL に入り、S5 から戻っても同じ →［n問を解く］はその科目だけ。
   - オフライン（PR 16）: 本番ビルドで取り込んだ後、通信を切って再読み込みし、演習できる。
 - 失敗したら `test-results/`（スクリーンショット）を CI に残す。中身は架空の問題だけ。

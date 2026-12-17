@@ -4,13 +4,16 @@ import type { BackupSummary } from '../../application/backup/BackupService';
 import type { FontSize } from '../../application/settings/SettingsStore';
 import { SUBJECT_NAMES } from '../../config/subjects';
 import type { Textbook } from '../../domain/question/Textbook';
+import { LocalDate } from '../../domain/shared/LocalDate';
 import { ChoiceChips, type ChipOption } from '../components/Chips';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LoadError } from '../components/LoadError';
 import { PageHeader } from '../components/PageHeader';
 import { exportedNotice, restoreConfirmMessage, restoredNotice } from '../format/backup';
 import { errorMessage } from '../format/errorMessage';
+import { dateInputValue, parseDateInput } from '../format/studyPlan';
 import { importedAtText, textbookCountText } from '../format/textbookSummary';
+import { useNow } from '../hooks/useNow';
 import { useTextbooks } from '../hooks/useTextbooks';
 import { FORWARD } from '../navigation';
 import { useServices } from '../ServiceContext';
@@ -22,8 +25,8 @@ const FONT_SIZE_OPTIONS: readonly ChipOption<FontSize>[] = [
 ];
 
 /**
- * S7 設定（design.md 5.3）。演習（選択肢のシャッフル）・表示（文字の大きさ）・教材データ（取り込み済みの冊・取り込み・削除）・
- * バックアップ（学習記録と設定の書き出し・読み込み）・この端末の保存・版。試験日は第2段階の PR 12 で足す
+ * S7 設定（design.md 5.3）。演習（選択肢のシャッフル）・表示（文字の大きさ）・試験日・教材データ（取り込み済みの冊・取り込み・削除）・
+ * バックアップ（学習記録と設定の書き出し・読み込み）・この端末の保存・版
  */
 export function SettingsPage() {
   return (
@@ -31,6 +34,7 @@ export function SettingsPage() {
       <PageHeader title="設定" back={{ parent: '/', label: 'ホーム' }} />
       <main className="page__content">
         <PreferenceSection />
+        <ExamDateSection />
         <TextbookSection />
         <BackupSection />
         <StorageSection />
@@ -87,6 +91,57 @@ function PreferenceSection() {
             onChange={(fontSize) => settings.update({ fontSize })}
           />
         </div>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * 試験日（design.md 2.4・5.3 S7）。ホームに試験までの日数と今日の目標を出す。日付は端末の日付の選び方（iPhone はカレンダー）で選び、
+ * 選んだらすぐに保存する。今日より前の日付は選べない（設定済みの過ぎた日付はそのまま出し、ホームで設定し直しを案内する）
+ */
+function ExamDateSection() {
+  const { settings } = useServices();
+  const examDate = useSyncExternalStore(
+    (listener) => settings.subscribe(listener),
+    () => settings.get().examDate,
+  );
+  const today = LocalDate.fromDate(useNow());
+  const inputId = useId();
+  const noteId = useId();
+
+  return (
+    <section className="section" aria-labelledby="settings-exam-title">
+      <h2 id="settings-exam-title" className="section__title">
+        試験日
+      </h2>
+      <div className="settings-list">
+        <div className="settings-row date-row">
+          <input
+            id={inputId}
+            type="date"
+            className="date-input"
+            aria-labelledby="settings-exam-title"
+            aria-describedby={noteId}
+            value={dateInputValue(examDate)}
+            min={dateInputValue(today)}
+            onChange={(e) => settings.update({ examDate: parseDateInput(e.target.value) })}
+          />
+          {examDate !== null && (
+            <button
+              type="button"
+              className="button button--secondary"
+              aria-label="試験日を消す"
+              onClick={() => settings.update({ examDate: null })}
+            >
+              消す
+            </button>
+          )}
+        </div>
+        <p id={noteId} className="settings-row settings-row--muted">
+          {examDate === null && '未設定です。欄をタップして日付を選ぶと、'}
+          ホームに、試験までの日数と今日の目標（未回答の問題の数 ÷ 残りの日数）を出します。
+        </p>
       </div>
     </section>
   );

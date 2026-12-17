@@ -2,9 +2,11 @@ import { Bookmark } from '../../domain/learning/Bookmark';
 import type { LearningRecord } from '../../domain/learning/LearningRecord';
 import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
 import { LearningRecords, type LearningOverview, type Notebook } from '../../domain/learning/LearningRecords';
+import { StudyPlan, type TodayGoal } from '../../domain/learning/StudyPlan';
 import type { QuestionId } from '../../domain/question/QuestionId';
 import type { QuestionRepository } from '../../domain/question/QuestionRepository';
 import type { Clock } from '../../domain/shared/Clock';
+import type { LocalDate } from '../../domain/shared/LocalDate';
 import type { SerialExecutor } from '../SerialExecutor';
 
 /**
@@ -34,6 +36,19 @@ export class LearningService {
   async notebook(): Promise<Notebook> {
     const [questions, records] = await Promise.all([this.questions.findAll(), this.allRecords()]);
     return records.notebook(questions);
+  }
+
+  /**
+   * 試験日までの日数と今日の目標（ホーム。design.md 2.4）。対象はいま取り込んである問題。
+   * 試験日は設定から、今日は画面（useNow。0時で切り替わる）から受け取る
+   */
+  async todayGoal(examDate: LocalDate, today: LocalDate): Promise<TodayGoal> {
+    const [questions, answers] = await Promise.all([this.questions.findAll(), this.records.findAnswers()]);
+    return StudyPlan.of(examDate).todayGoal(
+      today,
+      questions.map((q) => q.id),
+      LearningRecords.from(answers),
+    );
   }
 
   /** ☆ を付ける・外す（外しても消さずに bookmarked: false で残す。design.md 2.4） */

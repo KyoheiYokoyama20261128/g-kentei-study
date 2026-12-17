@@ -47,8 +47,8 @@ export class BackupService {
   async exportAll(): Promise<{ fileName: string; json: string; summary: BackupSummary }> {
     const now = this.clock.now();
     const [answers, bookmarks] = await Promise.all([this.records.findAnswers(), this.records.findBookmarks()]);
-    const { shuffleChoices, fontSize } = this.settings.get();
-    const contents = { answers, bookmarks, settings: { shuffleChoices, fontSize } };
+    const { shuffleChoices, fontSize, examDate } = this.settings.get();
+    const contents = { answers, bookmarks, settings: { shuffleChoices, fontSize, examDate } };
     return { fileName: backupFileName(now), json: this.serializer.serialize(contents, now), summary: summaryOf({ ...contents, exportedAt: now }) };
   }
 

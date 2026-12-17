@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { InMemoryLearningRecordRepository } from '../../infrastructure/repository/InMemoryLearningRecordRepository';
 import { InMemoryQuestionRepository } from '../../infrastructure/repository/InMemoryQuestionRepository';
 import { QuestionId } from '../../domain/question/QuestionId';
+import { LocalDate } from '../../domain/shared/LocalDate';
 import { answerTo } from '../../testing/answers';
 import { FixedClock } from '../../testing/fakes';
 import { fictionalBook } from '../../testing/questionRepositoryContract';
@@ -76,5 +77,22 @@ describe('LearningService', () => {
     const notebook = await service.notebook();
     expect(notebook.mistakes.map((e) => e.question.id)).toEqual([q3!.id]);
     expect(notebook.bookmarks.map((e) => e.question.id)).toEqual([q2!.id]);
+  });
+
+  it('todayGoal: いま取り込んである問題のうち、今日の0時の時点で未回答の数 ÷ 残りの日数（今日はじめて答えた数は「済」）', async () => {
+    const { service, records, book } = await setup();
+    const [q1, q2] = book.questions;
+    await records.addAnswer(answerTo(q1!, { at: '2026-12-16T09:00:00+09:00' })); // 昨日
+    await records.addAnswer(answerTo(q2!, { at: '2026-12-17T09:00:00+09:00' })); // 今日
+    await records.addAnswer(answerTo(fictionalBook('GK05', [1]).questions[0]!, { at: '2026-12-17T09:00:00+09:00' })); // 取り込んでいない
+    const today = LocalDate.of(2026, 12, 17);
+    expect(await service.todayGoal(LocalDate.of(2026, 12, 18), today)).toEqual({
+      kind: 'goal',
+      daysLeft: 1,
+      remainingAtStartOfDay: 2,
+      target: 2,
+      done: 1,
+    });
+    expect(await service.todayGoal(today, today)).toEqual({ kind: 'exam-day' });
   });
 });

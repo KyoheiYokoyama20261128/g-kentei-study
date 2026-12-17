@@ -106,7 +106,7 @@ test('教材が無いときの出題条件は、取り込みの案内を出す',
 
 test('設定で選択肢のシャッフルを切ると教材の並びのまま出る。文字の大きさはすぐに変わり、再読み込みしても残る', async ({ page }) => {
   await importFictionalBooks(page, [fakePdf('a.pdf', 'fake:GK01')]);
-  await page.getByRole('link', { name: '設定' }).click();
+  await page.getByRole('link', { name: '設定', exact: true }).click();
 
   const shuffle = page.getByRole('switch', { name: '選択肢をシャッフル' });
   await expect(shuffle).toBeChecked();
@@ -130,7 +130,7 @@ test('設定で選択肢のシャッフルを切ると教材の並びのまま�
   await expect(page.getByText(/^教材では/)).toHaveCount(0);
 
   await page.getByRole('button', { name: '演習を中断してホームへ' }).click();
-  await page.getByRole('link', { name: '設定' }).click();
+  await page.getByRole('link', { name: '設定', exact: true }).click();
   await page.getByRole('radio', { name: '標準' }).check();
   await expect(html).toHaveAttribute('data-font-size', 'standard');
 });
