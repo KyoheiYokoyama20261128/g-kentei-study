@@ -1,9 +1,8 @@
 import { Question, type Choice } from '../../domain/question/Question';
 import type { SubjectCode } from '../../domain/question/SubjectCode';
 import { Textbook } from '../../domain/question/Textbook';
-import { ValidationError } from '../../domain/shared/errors';
 import { CorruptDataError } from './errors';
-import { isRecord, parseDate, requireNumber, requireString, requireStringOrNull } from './fieldReaders';
+import { asCorrupt, isRecord, parseDate, requireNumber, requireString, requireStringOrNull } from './fieldReaders';
 
 /** IndexedDB の questions のレコード（版1。design.md 3.3）。日時は UTC の ISO 8601 */
 export interface QuestionRecord {
@@ -51,16 +50,6 @@ export function questionToRecord(question: Question, importedAt: Date): Question
     source: s.source,
     importedAt: importedAt.toISOString(),
   };
-}
-
-/** ドメインの確かめで弾かれたら、項目の名前だけの CorruptDataError にする（値＝教材の文をエラーに入れない） */
-function asCorrupt<T>(path: string, create: () => T): T {
-  try {
-    return create();
-  } catch (e) {
-    if (e instanceof ValidationError) throw new CorruptDataError(`${path}.${e.field} が不正です`);
-    throw e;
-  }
 }
 
 function readChoices(raw: Record<string, unknown>): Choice[] {

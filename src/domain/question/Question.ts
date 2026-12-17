@@ -1,5 +1,6 @@
 import { ValidationError } from '../shared/errors';
 import { CHOICE_KEYS, isChoiceKey, type ChoiceKey } from './ChoiceKey';
+import type { ChoiceOrder } from './ChoiceOrder';
 import { isDifficulty, type Difficulty } from './Difficulty';
 import { QuestionId } from './QuestionId';
 import { isSubjectCode, type SubjectCode } from './SubjectCode';
@@ -10,6 +11,14 @@ export interface Choice {
   readonly text: string;
   readonly explanation: string;
 }
+
+/**
+ * 採点の後に出す解説の1つ（design.md 5.3 S3）。肢の解説の role は、選んだ肢（chosen）・正解の肢（correct）・
+ * 選んだ肢が正解（chosen-correct）・残りの肢（other）
+ */
+export type ExplanationBlock =
+  | { readonly kind: 'choice'; readonly key: ChoiceKey; readonly role: 'chosen' | 'correct' | 'chosen-correct' | 'other'; readonly text: string }
+  | { readonly kind: 'overall'; readonly text: string };
 
 /** 問題の出どころ。教材の PDF から取り込んだもの／追加問題ファイル（design.md 4.8） */
 export type QuestionSource = 'textbook' | 'added';
@@ -108,6 +117,27 @@ export class Question {
 
   choice(key: ChoiceKey): Choice {
     return this.choices[CHOICE_KEYS.indexOf(key)] as Choice;
+  }
+
+  /**
+   * 採点の後に出す解説の順（design.md 5.3 S3・8.2 Q5）: 選んだ肢 → 正解の肢 → 総合解説 → 残りの肢（表示の順）。
+   * 正解を選んだら、選んだ肢＝正解の肢を1回だけ出す
+   */
+  explanationsInReadingOrder(chosen: ChoiceKey, order: ChoiceOrder): ExplanationBlock[] {
+    const block = (key: ChoiceKey, role: 'chosen' | 'correct' | 'chosen-correct' | 'other'): ExplanationBlock => ({
+      kind: 'choice',
+      key,
+      role,
+      text: this.choice(key).explanation,
+    });
+    const blocks: ExplanationBlock[] = [];
+    if (this.isCorrect(chosen)) blocks.push(block(chosen, 'chosen-correct'));
+    else blocks.push(block(chosen, 'chosen'), block(this.correctKey, 'correct'));
+    blocks.push({ kind: 'overall', text: this.overallExplanation });
+    for (const key of order.keys) {
+      if (key !== chosen && key !== this.correctKey) blocks.push(block(key, 'other'));
+    }
+    return blocks;
   }
 
   toSnapshot(): QuestionSnapshot {

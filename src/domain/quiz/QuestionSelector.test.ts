@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import { answerTo } from '../../testing/answers';
+import { fictionalQuestionModel } from '../../testing/fictionalTextbook';
+import { SeededRandom } from '../../testing/SeededRandom';
+import { LearningRecords } from '../learning/LearningRecords';
+import type { Question } from '../question/Question';
+import { countMatching, selectQuestions } from './QuestionSelector';
+import { quizCriteria, type QuizCriteria } from './QuizCriteria';
+
+// 架空の問題: GK01 と GK02 を 10問ずつ（難易度は番号で決まる: 1〜3 基礎・4〜8 標準・9〜10 応用）
+const questions: Question[] = (['GK02', 'GK01'] as const).flatMap((subject) =>
+  Array.from({ length: 10 }, (_, i) => fictionalQuestionModel(subject, 10 - i)),
+);
+const criteria = (change: Partial<QuizCriteria> = {}) =>
+  quizCriteria({ subjects: [], difficulties: [], status: 'all', order: 'sequential', limit: null, ...change });
+const none = LearningRecords.from([]);
+const numbersOf = (ids: readonly string[]) => ids.join(' ');
+
+describe('selectQuestions', () => {
+  it('順番どおり: 科目 → 番号の順で、先頭から問題数だけ', () => {
+    const ids = selectQuestions(questions, none, criteria({ limit: 3 }), new SeededRandom());
+    expect(numbersOf(ids)).toBe('GK01-0001 GK01-0002 GK01-0003');
+  });
+
+  it('科目・難易度で絞る', () => {
+    const ids = selectQuestions(questions, none, criteria({ subjects: ['GK02'], difficulties: ['advanced'] }), new SeededRandom());
+    expect(numbersOf(ids)).toBe('GK02-0009 GK02-0010');
+  });
+
+  it('未回答だけ＋順番どおりなら、続きの未回答から出る', () => {
+    const records = LearningRecords.from([
+      answerTo(questions.find((q) => q.id === 'GK01-0001')!, { at: '2026-12-01T00:00:00Z', correct: false }),
+      answerTo(questions.find((q) => q.id === 'GK01-0002')!, { at: '2026-12-01T00:00:00Z', correct: true }),
+    ]);
+    const ids = selectQuestions(questions, records, criteria({ status: 'unanswered', limit: 2 }), new SeededRandom());
+    expect(numbersOf(ids)).toBe('GK01-0003 GK01-0004');
+    expect(countMatching(questions, records, criteria({ status: 'unanswered' }))).toBe(18);
+  });
+
+  it('シャッフル: 全体を並べ替えてから問題数で切る（同じ種なら同じ順）', () => {
+    const all = selectQuestions(questions, none, criteria({ order: 'shuffled' }), new SeededRandom(5));
+    expect(all).toHaveLength(20);
+    expect(new Set(all).size).toBe(20);
+    expect(numbersOf(all)).not.toBe(numbersOf(selectQuestions(questions, none, criteria(), new SeededRandom())));
+    const five = selectQuestions(questions, none, criteria({ order: 'shuffled', limit: 5 }), new SeededRandom(5));
+    expect(five).toEqual(all.slice(0, 5));
+  });
+
+  it('問題数が条件に合う数より多ければ、合う数だけ', () => {
+    expect(selectQuestions(questions, none, criteria({ subjects: ['GK01'], limit: 30 }), new SeededRandom())).toHaveLength(10);
+  });
+});
+
+describe('countMatching', () => {
+  it('問題数の上限は数えない（「該当 n問」）', () => {
+    expect(countMatching(questions, none, criteria({ limit: 5 }))).toBe(20);
+    expect(countMatching(questions, none, criteria({ difficulties: ['basic'] }))).toBe(6);
+    expect(countMatching([], none, criteria())).toBe(0);
+  });
+});

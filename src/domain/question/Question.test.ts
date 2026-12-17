@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from '../shared/errors';
 import type { ChoiceKey } from './ChoiceKey';
+import { ChoiceOrder } from './ChoiceOrder';
 import { Question, type QuestionParams } from './Question';
 
 // 架空の問題（教材の文は使わない）
@@ -92,5 +93,39 @@ describe('Question.create', () => {
     const q = Question.create(params());
     const again = Question.create(q.toSnapshot());
     expect(again.toSnapshot()).toEqual(q.toSnapshot());
+  });
+});
+
+describe('Question.explanationsInReadingOrder（採点の後の解説の順。design.md 8.2 Q5）', () => {
+  const q = Question.create(params({ correctKey: 'c' }));
+  const summary = (blocks: ReturnType<Question['explanationsInReadingOrder']>) =>
+    blocks.map((b) => (b.kind === 'overall' ? 'overall' : `${b.key}:${b.role}`));
+
+  it('不正解: 選んだ肢 → 正解の肢 → 総合解説 → 残りの肢（表示の順）', () => {
+    expect(summary(q.explanationsInReadingOrder('a', ChoiceOrder.identity()))).toEqual([
+      'a:chosen',
+      'c:correct',
+      'overall',
+      'b:other',
+      'd:other',
+    ]);
+    expect(summary(q.explanationsInReadingOrder('a', ChoiceOrder.parse('dcba')))).toEqual([
+      'a:chosen',
+      'c:correct',
+      'overall',
+      'd:other',
+      'b:other',
+    ]);
+  });
+
+  it('正解: 選んだ肢（＝正解の肢）を1回だけ', () => {
+    expect(summary(q.explanationsInReadingOrder('c', ChoiceOrder.parse('bcda')))).toEqual(['c:chosen-correct', 'overall', 'b:other', 'd:other', 'a:other']);
+  });
+
+  it('肢の解説と総合解説の文をそのまま持つ', () => {
+    const [chosen, correct, overall] = q.explanationsInReadingOrder('b', ChoiceOrder.identity());
+    expect(chosen).toEqual({ kind: 'choice', key: 'b', role: 'chosen', text: '架空の肢の解説 b' });
+    expect(correct).toMatchObject({ key: 'c', text: '架空の肢の解説 c' });
+    expect(overall).toEqual({ kind: 'overall', text: '架空の総合解説' });
   });
 });

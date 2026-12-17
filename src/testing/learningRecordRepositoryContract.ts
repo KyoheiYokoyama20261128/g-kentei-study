@@ -1,0 +1,64 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { LearningRecordRepository } from '../domain/learning/LearningRecordRepository';
+import { answerTo } from './answers';
+import { fictionalQuestionModel } from './fictionalTextbook';
+
+const q1 = fictionalQuestionModel('GK01', 1);
+const q2 = fictionalQuestionModel('GK02', 5);
+
+/** LearningRecordRepository の実装がみな満たすこと（IndexedDb・InMemory の両方で動かす） */
+export function describeLearningRecordRepositoryContract(
+  name: string,
+  create: () => Promise<LearningRecordRepository> | LearningRecordRepository,
+): void {
+  describe(`${name}: LearningRecordRepository の約束`, () => {
+    it('空なら回答は無い', async () => {
+      const repo = await create();
+      expect(await repo.findAnswers()).toEqual([]);
+      expect(await repo.findAnswersOf(q1.id)).toEqual([]);
+    });
+
+    it('足した回答を時刻の順に返す（足した順ではなく）', async () => {
+      const repo = await create();
+      const later = answerTo(q1, { at: '2026-12-17T03:00:00.000Z', id: 'b', correct: false });
+      const earlier = answerTo(q2, { at: '2026-12-16T03:00:00.000Z', id: 'a' });
+      await repo.addAnswer(later);
+      await repo.addAnswer(earlier);
+      expect((await repo.findAnswers()).map((a) => a.toSnapshot())).toEqual([earlier.toSnapshot(), later.toSnapshot()]);
+    });
+
+    it('findAnswersOf はその問題の回答だけを時刻の順に返す', async () => {
+      const repo = await create();
+      await repo.addAnswer(answerTo(q1, { at: '2026-12-17T03:00:00.000Z', id: 'q1-2' }));
+      await repo.addAnswer(answerTo(q2, { at: '2026-12-17T02:00:00.000Z', id: 'q2-1' }));
+      await repo.addAnswer(answerTo(q1, { at: '2026-12-17T01:00:00.000Z', id: 'q1-1' }));
+      expect((await repo.findAnswersOf(q1.id)).map((a) => a.id)).toEqual(['q1-1', 'q1-2']);
+    });
+
+    it('同じ ID の回答を2回足しても1つ（保存のやり直しで増えない）', async () => {
+      const repo = await create();
+      const answer = answerTo(q1, { at: '2026-12-17T03:00:00.000Z', id: 'same' });
+      await repo.addAnswer(answer);
+      await repo.addAnswer(answer);
+      expect(await repo.findAnswers()).toHaveLength(1);
+    });
+
+    it('足すたびに購読者に知らせ、購読をやめたら知らせない', async () => {
+      const repo = await create();
+      const listener = vi.fn();
+      const unsubscribe = repo.subscribe(listener);
+      await repo.addAnswer(answerTo(q1, { at: '2026-12-17T03:00:00.000Z' }));
+      expect(listener).toHaveBeenCalledTimes(1);
+      unsubscribe();
+      await repo.addAnswer(answerTo(q1, { at: '2026-12-17T04:00:00.000Z' }));
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    it('返した配列を書き換えても、保存した中身は変わらない', async () => {
+      const repo = await create();
+      await repo.addAnswer(answerTo(q1, { at: '2026-12-17T03:00:00.000Z' }));
+      (await repo.findAnswers()).pop();
+      expect(await repo.findAnswers()).toHaveLength(1);
+    });
+  });
+}
