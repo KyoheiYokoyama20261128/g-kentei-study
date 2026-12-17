@@ -2,16 +2,69 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { DEFAULT_MOCK_EXAM_PRESET, MOCK_EXAM_PRESETS } from '../../config/mockExam';
 import type { MockExam } from '../../domain/exam/MockExam';
+import type { MockExamTrend } from '../../domain/exam/MockExamTrend';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { SegmentedControl } from '../components/Chips';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LoadError } from '../components/LoadError';
+import { MockExamTrendChart } from '../components/MockExamTrendChart';
 import { PageHeader } from '../components/PageHeader';
+import { ProgressBar } from '../components/ProgressBar';
 import { errorMessage } from '../format/errorMessage';
-import { activeExamText, examHistoryText, poolNotes, presetLabel, restartConfirmMessage } from '../format/mockExam';
+import {
+  activeExamText,
+  examHistoryText,
+  poolNotes,
+  presetLabel,
+  restartConfirmMessage,
+  subjectScoreText,
+  TREND_NEEDS_MORE,
+  trendSubjectsTitle,
+  trendSummary,
+  WEAKEST_SUBJECT_LABEL,
+} from '../format/mockExam';
 import { useLoad } from '../hooks/useLoad';
 import { FORWARD } from '../navigation';
 import { useServices } from '../ServiceContext';
+
+/**
+ * 得点の推移（PR 23。design.md 5.3 S9）。最新の正答率と前回との差、正答率の折れ線、直近の回を合わせた科目ごとの正答率（低い順）
+ */
+function TrendSection({ trend }: { trend: MockExamTrend }) {
+  const summary = trendSummary(trend.points);
+  return (
+    <section className="section" aria-labelledby="exam-trend-title">
+      <h2 id="exam-trend-title" className="section__title">
+        得点の推移
+      </h2>
+      <div className="card exam-trend">
+        {summary !== null && (
+          <p className="exam-trend__summary">
+            <span className="exam-trend__latest">{summary.latest}</span>
+            {summary.change !== null && <span className="exam-trend__change">{summary.change}</span>}
+          </p>
+        )}
+        {trend.points.length >= 2 ? <MockExamTrendChart points={trend.points} /> : <p className="exam-trend__note">{TREND_NEEDS_MORE}</p>}
+        <h3 className="exam-trend__subtitle">{trendSubjectsTitle(trend.recentCount)}</h3>
+        <ul className="exam-subjects">
+          {trend.bySubject.map((score) => {
+            const row = subjectScoreText(score);
+            return (
+              <li key={score.subject} className="exam-subjects__row">
+                <span className="exam-subjects__name">
+                  <span className="subject-card__code">{score.subject}</span> {row.name}
+                  {score.subject === trend.weakest && <span className="exam-trend__weak">{WEAKEST_SUBJECT_LABEL}</span>}
+                </span>
+                <span className="exam-subjects__score">{row.score}</span>
+                <ProgressBar value={score.correct} max={score.total} />
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </section>
+  );
+}
 
 /**
  * S9 模試の準備（design.md 5.3）。長さ（29問20分・58問40分・145問100分）を選んで始める。途中の模試があれば「続きから」、
@@ -24,8 +77,8 @@ export function MockExamSetupPage() {
     async () => {
       // 先に途中の模試を確かめる（締め切りを過ぎていれば終わらせるので、その後で結果の一覧を読む）
       const active = await mockExam.active();
-      const [pool, history] = await Promise.all([mockExam.pool(), mockExam.history()]);
-      return { active, pool, history };
+      const [pool, history, trend] = await Promise.all([mockExam.pool(), mockExam.history(), mockExam.trend()]);
+      return { active, pool, history, trend };
     },
     (listener) => mockExam.subscribe(listener),
     [mockExam],
@@ -113,6 +166,7 @@ export function MockExamSetupPage() {
             )}
           </section>
         )}
+        {data !== null && data.trend.points.length > 0 && <TrendSection trend={data.trend} />}
         {data !== null && data.history.length > 0 && (
           <section className="section" aria-labelledby="exam-history-title">
             <h2 id="exam-history-title" className="section__title">

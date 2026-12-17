@@ -1,5 +1,7 @@
+import { MOCK_EXAM_TREND_POINTS, MOCK_EXAM_TREND_RECENT } from '../../config/mockExam';
 import { MockExam, type MockExamPreset } from '../../domain/exam/MockExam';
 import type { MockExamRepository } from '../../domain/exam/MockExamRepository';
+import { mockExamTrend, type MockExamTrend } from '../../domain/exam/MockExamTrend';
 import { mockExamPool, selectForMockExam } from '../../domain/exam/selectForMockExam';
 import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
 import type { ChoiceKey } from '../../domain/question/ChoiceKey';
@@ -87,6 +89,11 @@ export class MockExamService {
   /** 終わった模試（終わった日時の新しい順。準備の画面の「これまでの結果」） */
   history(): Promise<MockExam[]> {
     return this.exams.findFinished();
+  }
+
+  /** 得点の推移（準備の画面。PR 23）。回数は src/config/mockExam.ts */
+  async trend(): Promise<MockExamTrend> {
+    return mockExamTrend(await this.exams.findFinished(), { pointLimit: MOCK_EXAM_TREND_POINTS, recentCount: MOCK_EXAM_TREND_RECENT });
   }
 
   /** 見つかった問題だけ（模試の画面・結果の画面） */

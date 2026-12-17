@@ -1,6 +1,7 @@
 import { MOCK_EXAM_WARNING_MS } from '../../config/mockExam';
 import { SUBJECT_SHORT_NAMES } from '../../config/subjects';
 import type { MockExam, MockExamOutcome, MockExamPreset, MockExamResult, MockExamSubjectScore } from '../../domain/exam/MockExam';
+import type { MockExamTrendPoint } from '../../domain/exam/MockExamTrend';
 import type { SubjectCode } from '../../domain/question/SubjectCode';
 import { SUBJECT_CODES } from '../../domain/question/SubjectCode';
 import { percentText } from './quiz';
@@ -114,3 +115,49 @@ export function poolNotes(pool: readonly { subject: SubjectCode; count: number }
   if (total < preset.questionCount) notes.push(`出せる問題が ${total}問なので、${total}問で出します（時間は ${usedTimeText(preset.timeLimitMs)}のまま）。`);
   return notes;
 }
+
+/** 正答率（四捨五入した %）。推移の差は、見えている % どうしの差にする（PR 23） */
+function roundedPercent(point: Pick<MockExamTrendPoint, 'correct' | 'total'>): number {
+  return point.total === 0 ? 0 : Math.round((point.correct / point.total) * 100);
+}
+
+/** 日付（端末のローカル。「12/17」。推移のグラフの横軸） */
+export function shortDateText(at: Date): string {
+  return `${at.getMonth() + 1}/${at.getDate()}`;
+}
+
+/**
+ * 得点の推移の見出し（PR 23）。「最新 69%（20 / 29問）」と、前の回があれば「前回より 6ポイント上がりました」
+ * 「前回より 3ポイント下がりました」「前回と同じです」。推移が無ければ null
+ */
+export function trendSummary(points: readonly MockExamTrendPoint[]): { latest: string; change: string | null } | null {
+  const latest = points.at(-1);
+  if (latest === undefined) return null;
+  const previous = points.at(-2);
+  const diff = previous === undefined ? null : roundedPercent(latest) - roundedPercent(previous);
+  const change =
+    diff === null ? null : diff > 0 ? `前回より ${diff}ポイント上がりました` : diff < 0 ? `前回より ${-diff}ポイント下がりました` : '前回と同じです';
+  return { latest: `最新 ${roundedPercent(latest)}%（${latest.correct} / ${latest.total}問）`, change };
+}
+
+/** 推移のグラフの読み上げ（「模試の正答率の推移（古い順）: 12/10 55%（29問）、12/12 62%（58問）」） */
+export function trendChartLabel(points: readonly MockExamTrendPoint[]): string {
+  const items = points.map((p) => `${shortDateText(p.finishedAt)} ${roundedPercent(p)}%（${p.preset.questionCount}問）`);
+  return `模試の正答率の推移（古い順）: ${items.join('、')}`;
+}
+
+/** 推移のグラフの点の高さ（0〜100。表示の % と同じ丸め） */
+export function trendPercent(point: Pick<MockExamTrendPoint, 'correct' | 'total'>): number {
+  return roundedPercent(point);
+}
+
+/** 推移の科目ごとの見出し（「科目ごと（直近5回）」） */
+export function trendSubjectsTitle(recentCount: number): string {
+  return `科目ごと（直近${recentCount}回）`;
+}
+
+/** 推移の欄の、グラフがまだ出ないときの案内（1回だけ解いたとき） */
+export const TREND_NEEDS_MORE = '2回以上解くと、正答率の推移をグラフで出します。';
+
+/** 弱い科目の印 */
+export const WEAKEST_SUBJECT_LABEL = '弱い科目';
