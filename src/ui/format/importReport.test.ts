@@ -9,10 +9,12 @@ import {
   formatNumber,
   noteLines,
   numberList,
+  pageCheckLines,
   problemLines,
   progressText,
   questionProblemText,
   saveLabel,
+  unsavableText,
 } from './importReport';
 
 describe('番号', () => {
@@ -110,5 +112,49 @@ describe('件数と進み具合', () => {
   it('進み具合（ページの数が分かるまではページを出さない）', () => {
     expect(progressText(2, 6, 34, 77)).toBe('解析中 2 / 6冊　34 / 77ページ');
     expect(progressText(1, 1, 0, 0)).toBe('解析中 1 / 1冊');
+  });
+});
+
+describe('調査用の情報（「正答：」の数が合わないページ）', () => {
+  const check = {
+    pageNumber: 6,
+    questions: 2,
+    answerLines: 0,
+    rightLines: 30,
+    rightWithWord: 0,
+    rightWithChar: 1,
+    leftWithWord: 0,
+    topShapes: ['U+E001 U+E002 ： カ', ''],
+    answerCharShape: '漢 答 ・ 漢 漢',
+  };
+
+  it('数と字の種類だけを並べる', () => {
+    expect(pageCheckLines([check])).toEqual([
+      [
+        '6ページ: 問題2・「正答：」0・右の行30・「正答」を含む0・「答」を含む1・左の「正答」0',
+        '右の先頭: U+E001 U+E002 ： カ ／ （なし）',
+        '「答」の前後: 漢 答 ・ 漢 漢',
+      ].join('\n'),
+    ]);
+  });
+
+  it('多ければ最初のページだけ', () => {
+    const lines = pageCheckLines([check, { ...check, pageNumber: 7 }, { ...check, pageNumber: 8 }], 2);
+    expect(lines).toHaveLength(3);
+    expect(lines.at(-1)).toBe('ほか1ページ');
+  });
+
+  it('架空の教材で「正答：」の行が無いページの情報に、問題の文が入らない', () => {
+    const parsed = parseTextbook(fictionalTextbookPages({ corrupt: { dropAnswerLine: [9] } }), { fileName: 'fictional.pdf' });
+    const text = pageCheckLines(parsed.pageChecks).join('\n');
+    expect(text).toContain('6ページ: 問題2・「正答：」1');
+    expect(text).not.toMatch(/みかん|架空|手法|データ/u);
+  });
+});
+
+describe('保存できない冊の一言', () => {
+  it('番号が見つかったのに1問も読めなかったのか、教材の形でないのかを分ける', () => {
+    expect(unsavableText({ foundCount: 150 })).toBe('150問見つかりましたが、正しく読めた問題がありません');
+    expect(unsavableText({ foundCount: 0 })).toBe('教材の PDF として読めませんでした');
   });
 });

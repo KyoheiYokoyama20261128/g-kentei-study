@@ -30,6 +30,8 @@ describe.skipIf(files.length === 0)('PdfJsReader（実物の教材。tests/fixtu
     const report = validateTextbook(parsed, parsed.subject ?? 'GK01');
     // 参考（保存は止めない）は失敗にせず、種類と番号だけを出す
     if (report.notes.length > 0) console.info(`${parsed.subject ?? '科目不明'} の参考:`, JSON.stringify(report.notes));
+    // 「正答：」の数が合わないページの調査用の情報（数と字の種類だけ。最初の3ページ）
+    if (parsed.pageChecks.length > 0) console.info(`${parsed.subject ?? '科目不明'} の調査用の情報:`, JSON.stringify(parsed.pageChecks.slice(0, 3)));
     expect({
       subject: parsed.subject === null ? '科目が分からない' : 'ok',
       pages: pages.length > 0,

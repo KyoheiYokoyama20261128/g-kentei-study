@@ -123,4 +123,16 @@ describe('架空の教材を PDF にして、読み取り → 解析 → 検証�
     expect(report.isComplete()).toBe(true);
     expect(report.questions.map((q) => q.toSnapshot())).toEqual(direct.questions.map((q) => q.toSnapshot()));
   }, 60_000);
+
+  // 右側の印の書き方の違い（前に番号・字の間の空白・半角）も、pdf.js で取り出した後に読める
+  it.each(['prefixed', 'spaced', 'compat'] as const)('印の書き方 %s: 150問すべて合格する', async (labelStyle) => {
+    const pdfPages = fictionalTextbookPages({ labelStyle }).map(
+      (p): PdfPage => ({ width: p.width, height: p.height, texts: p.fragments.map((f) => ({ text: f.text, x: f.x, y: f.y, size: f.height })) }),
+    );
+    const pages = await reader().readPages(bufferOf(minimalPdf(pdfPages, { glyphWidth })));
+    const parsed = parseTextbook(pages, { fileName: 'fictional.pdf' });
+    const report = validateTextbook(parsed, parsed.subject ?? 'GK01');
+    expect({ problems: report.problems, bookIssues: report.bookIssues, pageChecks: parsed.pageChecks }).toEqual({ problems: [], bookIssues: [], pageChecks: [] });
+    expect(report.questions.map((q) => q.toSnapshot())).toEqual(direct.questions.map((q) => q.toSnapshot()));
+  }, 60_000);
 });
