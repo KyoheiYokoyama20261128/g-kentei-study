@@ -373,6 +373,11 @@
   flex: 1;
 }
 
+/* 文言の長い主な操作は幅を多めに（結果の画面のやり直し） */
+.bottom-bar__inner > .bottom-bar__main {
+  flex: 2;
+}
+
 /* ---- モーダル（ダイアログ・シート。mochimono-check から） ---- */
 .modal {
   padding: 0;
@@ -703,4 +708,360 @@
   flex: 0 0 auto;
   min-height: var(--tap-min);
   color: var(--color-danger);
+}
+
+/* ---- 進み具合の細い棒（演習・「続きから」） ---- */
+.progress-bar {
+  height: 4px;
+  width: 100%;
+  background: var(--color-border);
+  overflow: hidden;
+}
+
+.progress-bar__fill {
+  height: 100%;
+  background: var(--color-accent);
+  transition: width 200ms ease;
+}
+
+/* ---- 演習（design.md 5.3 S3）・問題の詳細（S5） ---- */
+.quiz__meta {
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+/* 問題文・選択肢・解説の段落は \n で区切って持つ */
+.quiz__stem,
+.choice__text,
+.explanation__text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.quiz__stem {
+  font-size: 1.05rem;
+}
+
+.choice-list {
+  display: flex;
+  flex-direction: column;
+  /* 誤タップを防ぐため選択肢のあいだは 12pt 以上（design.md 5.4） */
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--row-min);
+  padding: var(--space-3) var(--space-4);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 1rem;
+  line-height: var(--line-height-choice);
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+
+button.choice:active:not(:disabled) {
+  background: var(--color-surface-pressed);
+}
+
+/* 答えた後・答えている途中は押せない（薄くはしない。読み続けるため） */
+button.choice:disabled {
+  cursor: default;
+}
+
+/* 正解・選んだ不正解は、色に加えて枠の太さと記号・文字でも示す */
+.choice--correct {
+  border: 3px solid var(--color-success);
+  background: var(--color-success-soft);
+}
+
+.choice--chosen-wrong {
+  border: 3px dashed var(--color-danger);
+  background: var(--color-danger-soft);
+}
+
+.choice__label {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2em;
+  height: 2em;
+  border-radius: 50%;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+  font-weight: 800;
+}
+
+.choice__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.choice__badge {
+  font-size: 0.85rem;
+  font-weight: 800;
+}
+
+.choice--correct .choice__badge {
+  color: var(--color-success);
+}
+
+.choice--chosen-wrong .choice__badge {
+  color: var(--color-danger);
+}
+
+.choice__source {
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+}
+
+.verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  font-weight: 800;
+  /* 自動で送ったときに下部の固定バーの下に隠れないように */
+  scroll-margin-bottom: calc(var(--bar-height) + var(--safe-bottom) + var(--space-4));
+}
+
+.verdict:focus {
+  outline: none;
+}
+
+.verdict:focus-visible {
+  outline: 3px solid var(--color-accent);
+}
+
+.verdict--correct {
+  border: 3px solid var(--color-success);
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.verdict--wrong {
+  border: 3px dashed var(--color-danger);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.verdict__mark {
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.verdict__title {
+  font-size: 1.15rem;
+}
+
+.verdict__detail {
+  color: var(--color-text);
+}
+
+.explanations {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.explanation {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.explanation__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.explanation__source {
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.explanation__syllabus {
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+/* ---- 演習の結果（design.md 5.3 S4） ---- */
+.result-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.result-summary__score {
+  font-size: 1.2rem;
+  font-weight: 800;
+}
+
+.result-summary__skipped,
+.result-summary__note {
+  color: var(--color-text-muted);
+}
+
+.result-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.result-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--row-min);
+  padding: var(--space-2) var(--space-4);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+a.result-row:active {
+  background: var(--color-surface-pressed);
+}
+
+.result-row__mark {
+  flex: none;
+  width: 1.5em;
+  font-size: 1.2rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+.result-row--correct .result-row__mark,
+.result-row--correct .result-row__status {
+  color: var(--color-success);
+}
+
+.result-row--wrong .result-row__mark,
+.result-row--wrong .result-row__status {
+  color: var(--color-danger);
+}
+
+.result-row__text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.5;
+}
+
+.result-row__id {
+  font-weight: 700;
+}
+
+.result-row__meta {
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.result-row__status {
+  flex: none;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+/* ---- 問題の詳細の回答の履歴（design.md 5.3 S5） ---- */
+.history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+  line-height: 1.5;
+}
+
+.history__when {
+  color: var(--color-text-muted);
+}
+
+.history__result {
+  font-weight: 800;
+}
+
+.history__row--correct .history__result {
+  color: var(--color-success);
+}
+
+.history__row--wrong .history__result {
+  color: var(--color-danger);
+}
+
+.history__empty {
+  color: var(--color-text-muted);
+}
+
+/* ---- ホームの「続きから」「すぐに解く」（design.md 5.3 S1） ---- */
+.continue-card {
+  color: var(--color-text);
+  text-decoration: none;
+  border-color: var(--color-accent);
+  border-width: 2px;
+}
+
+.continue-card:active {
+  background: var(--color-surface-pressed);
+}
+
+.continue-card__title {
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.continue-card__criteria,
+.continue-card__position {
+  color: var(--color-text-muted);
+  line-height: 1.5;
+}
+
+.continue-card .progress-bar {
+  border-radius: 2px;
+}
+
+.continue-card__button {
+  align-self: flex-end;
+  min-width: 9em;
+}
+
+.quick-start__criteria {
+  color: var(--color-text-muted);
 }

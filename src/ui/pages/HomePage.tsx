@@ -1,20 +1,38 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
+import { QUICK_START_LIMIT } from '../../config/quiz';
 import { SUBJECT_CODES } from '../../domain/question/SubjectCode';
+import { quickStartCriteria, quizCriteria } from '../../domain/quiz/QuizCriteria';
+import { ContinueCard } from '../components/ContinueCard';
 import { GearIcon } from '../components/icons';
 import { LoadError } from '../components/LoadError';
 import { PageHeader } from '../components/PageHeader';
+import { QuickStartCard } from '../components/QuickStartCard';
 import { SubjectCard } from '../components/SubjectCard';
 import { importedNotice } from '../format/textbookSummary';
+import { useLoad } from '../hooks/useLoad';
 import { useTextbooks } from '../hooks/useTextbooks';
 import { FORWARD, type NavState } from '../navigation';
+import { useServices } from '../ServiceContext';
+
+const UNANSWERED = quizCriteria({ subjects: [], difficulties: [], status: 'unanswered', order: 'sequential', limit: null });
 
 /**
- * S1 ホーム（design.md 5.3）。いまは教材が無いときの案内と、科目ごとの問題の数。
- * 「続きから」・すぐに解く・進み具合と正答率は PR 8・9 で足す
+ * S1 ホーム（design.md 5.3）。一番上に「続きから」（途中の演習が無ければ「すぐに解く」）、その下に科目ごとの問題の数。
+ * 科目の進み具合と正答率・出題条件の画面（［問題を解く］）は PR 9 で足す
  */
 export function HomePage() {
   const state = useTextbooks();
+  const { quiz } = useServices();
+  const quizState = useLoad(
+    async () => {
+      const [active, unanswered] = await Promise.all([quiz.activeSession(), quiz.countMatching(UNANSWERED)]);
+      return { active, quickStart: quickStartCriteria(unanswered, QUICK_START_LIMIT) };
+    },
+    (listener) => quiz.subscribe(listener),
+    [quiz],
+  );
+  const hasBooks = state.status === 'ready' && state.data.length > 0;
   const location = useLocation();
   const navigate = useNavigate();
   const navState = location.state as NavState | null;
@@ -41,7 +59,7 @@ export function HomePage() {
             {importedNotice(imported)}
           </p>
         )}
-        {state.status === 'loading' && <div aria-busy="true" />}
+        {(state.status === 'loading' || (hasBooks && quizState.status === 'loading')) && <div aria-busy="true" />}
         {state.status === 'error' && <LoadError error={state.error} />}
         {state.status === 'ready' && state.data.length === 0 && (
           <section className="empty-state" aria-labelledby="home-empty-title">
@@ -54,7 +72,12 @@ export function HomePage() {
             </Link>
           </section>
         )}
-        {state.status === 'ready' && state.data.length > 0 && (
+        {hasBooks && quizState.status === 'ready' && (
+          quizState.data.active !== null ? <ContinueCard session={quizState.data.active} /> : <QuickStartCard criteria={quizState.data.quickStart} />
+        )}
+        {hasBooks && quizState.status === 'error' && <LoadError error={quizState.error} />}
+        {/* 上のカードが後から出て一覧がずれないよう、両方を読み終えてから出す */}
+        {state.status === 'ready' && hasBooks && quizState.status !== 'loading' && (
           <section className="section" aria-labelledby="home-subjects-title">
             <h2 id="home-subjects-title" className="section__title">
               科目

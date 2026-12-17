@@ -4,6 +4,9 @@ import type { Services } from './composition';
 import { DataVersionScreen } from './ui/components/DataVersionScreen';
 import { HomePage } from './ui/pages/HomePage';
 import { NotFoundPage } from './ui/pages/NotFoundPage';
+import { QuestionDetailPage } from './ui/pages/QuestionDetailPage';
+import { QuizPage } from './ui/pages/QuizPage';
+import { QuizResultPage } from './ui/pages/QuizResultPage';
 import { ServiceProvider, useServices } from './ui/ServiceContext';
 
 function RootLayout() {
@@ -36,6 +39,10 @@ const router = createHashRouter([
     hydrateFallbackElement: <div className="page" aria-busy="true" />,
     children: [
       { index: true, element: <HomePage /> },
+      // 毎日使う画面（演習・結果・問題の詳細）は最初に読み込む（design.md 5.1）
+      { path: '/quiz', element: <QuizPage /> },
+      { path: '/quiz/result/:id', element: <QuizResultPage /> },
+      { path: '/questions/:id', element: <QuestionDetailPage /> },
       { path: '/import', lazy: async () => ({ Component: (await importPage()).ImportPage }) },
       { path: '/settings', lazy: async () => ({ Component: (await settingsPage()).SettingsPage }) },
       { path: '*', element: <NotFoundPage /> },

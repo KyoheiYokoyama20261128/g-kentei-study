@@ -10,9 +10,17 @@ export type SessionResult =
   | { readonly kind: 'answered'; readonly answerId: string; readonly chosenKey: ChoiceKey; readonly isCorrect: boolean }
   | { readonly kind: 'skipped' };
 
+/** やり直しの演習の元（結果の画面の「間違えた問題をもう一度」「とばした問題を解く」） */
+export interface RetryOrigin {
+  readonly sessionId: string;
+  readonly which: 'wrong' | 'skipped';
+}
+
 export interface QuizSessionSnapshot {
   readonly id: string;
   readonly criteria: QuizCriteria;
+  /** やり直しの演習なら元の演習（「続きから」のカードに条件の代わりに出す）。条件から始めたら null */
+  readonly retryOf: RetryOrigin | null;
   readonly questionIds: readonly QuestionId[];
   readonly choiceOrders: readonly ChoiceOrder[];
   readonly results: readonly (SessionResult | null)[];
@@ -43,6 +51,14 @@ function validResult(result: SessionResult | null, index: number): SessionResult
   throw new ValidationError('results', `${index + 1}問目の結果の形が違います`);
 }
 
+function validRetryOrigin(origin: RetryOrigin | null): RetryOrigin | null {
+  if (origin === null) return null;
+  if (origin.sessionId.trim() === '' || (origin.which !== 'wrong' && origin.which !== 'skipped')) {
+    throw new ValidationError('retryOf', 'やり直しの元の形が違います');
+  }
+  return Object.freeze({ sessionId: origin.sessionId, which: origin.which });
+}
+
 /**
  * 演習のセッション（出題の順・選択肢の表示の順・位置ごとの結果・いまの位置。design.md 2.5）。
  * 不変で、操作は新しいセッションを返す。答えるたびに保存し、閉じても続きから再開できる
@@ -52,6 +68,8 @@ export class QuizSession {
     readonly id: string,
     /** 始めたときの条件（「続きから」のカードに出す） */
     readonly criteria: QuizCriteria,
+    /** やり直しの演習なら元の演習。条件から始めたら null */
+    readonly retryOf: RetryOrigin | null,
     /** 始めたときに決めた出題の順 */
     readonly questionIds: readonly QuestionId[],
     /** 問題ごとの選択肢の表示の順（始めたときに決める。再開しても同じ順） */
@@ -68,12 +86,14 @@ export class QuizSession {
   static start(params: {
     id: string;
     criteria: QuizCriteria;
+    retryOf?: RetryOrigin | null;
     questionIds: readonly QuestionId[];
     choiceOrders: readonly ChoiceOrder[];
     now: Date;
   }): QuizSession {
     return QuizSession.restore({
       ...params,
+      retryOf: params.retryOf ?? null,
       results: params.questionIds.map(() => null),
       position: 0,
       startedAt: params.now,
@@ -96,6 +116,7 @@ export class QuizSession {
     return new QuizSession(
       snapshot.id,
       quizCriteria(snapshot.criteria),
+      validRetryOrigin(snapshot.retryOf),
       Object.freeze(snapshot.questionIds.map((id) => QuestionId.parse(id))),
       Object.freeze([...snapshot.choiceOrders]),
       Object.freeze(snapshot.results.map(validResult)),
@@ -186,6 +207,7 @@ export class QuizSession {
     return {
       id: this.id,
       criteria: this.criteria,
+      retryOf: this.retryOf,
       questionIds: [...this.questionIds],
       choiceOrders: [...this.choiceOrders],
       results: [...this.results],

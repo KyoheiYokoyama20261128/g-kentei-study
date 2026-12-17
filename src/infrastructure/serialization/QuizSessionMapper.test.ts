@@ -46,6 +46,24 @@ describe('sessionToRecord / sessionFromRecord', () => {
     expect(restored.choiceOrders.map(String)).toEqual(session().choiceOrders.map(String));
   });
 
+  it('やり直しの元を保存して戻す。項目の無いレコード（PR 7 の版）は null として読む', () => {
+    const retry = QuizSession.start({
+      id: 'retry-uuid',
+      criteria,
+      retryOf: { sessionId: 'session-uuid', which: 'skipped' },
+      questionIds: [questions[0]!.id],
+      choiceOrders: [ChoiceOrder.identity()],
+      now: new Date('2026-12-17T05:00:00.000Z'),
+    });
+    const record = sessionToRecord(retry);
+    expect(record.retryOf).toEqual({ sessionId: 'session-uuid', which: 'skipped' });
+    expect(sessionFromRecord(structuredClone(record)).retryOf).toEqual({ sessionId: 'session-uuid', which: 'skipped' });
+    expect(sessionToRecord(session()).retryOf).toBeNull();
+    const older: Record<string, unknown> = { ...sessionToRecord(session()) };
+    delete older.retryOf;
+    expect(sessionFromRecord(older).retryOf).toBeNull();
+  });
+
   it('終わったセッションも戻る', () => {
     const finished = session().finish(new Date('2026-12-17T04:00:00.000Z'));
     expect(sessionFromRecord(sessionToRecord(finished)).finishedAt).toEqual(new Date('2026-12-17T04:00:00.000Z'));
@@ -62,6 +80,8 @@ describe('sessionToRecord / sessionFromRecord', () => {
     ['結果の形が違う', { results: [{ kind: 'guessed' }, null, null] }],
     ['結果の正誤が無い', { results: [{ kind: 'answered', answerId: 'a', chosenKey: 'b' }, null, null] }],
     ['位置が範囲の外', { position: 5 }],
+    ['やり直しの元の形が違う', { retryOf: 'session-0' }],
+    ['やり直しの元の種類が違う', { retryOf: { sessionId: 'session-0', which: 'all' } }],
     ['日時が違う', { updatedAt: 'now' }],
     ['終わった日時が無い', { finishedAt: undefined }],
   ])('%s なら CorruptDataError（文言は項目の名前だけ）', (_, change) => {

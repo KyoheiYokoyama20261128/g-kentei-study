@@ -43,3 +43,15 @@ export function quizCriteria(params: QuizCriteria): QuizCriteria {
     limit: params.limit,
   });
 }
+
+/**
+ * ホームの「すぐに解く」の条件（design.md 5.3 S1）: 全科目の未回答から順番どおりに limit 問（続きの未回答から出る）。
+ * 未回答が無ければ、全科目からシャッフルで limit 問
+ */
+export function quickStartCriteria(unansweredCount: number, limit: number): QuizCriteria {
+  return quizCriteria(
+    unansweredCount > 0
+      ? { subjects: [], difficulties: [], status: 'unanswered', order: 'sequential', limit }
+      : { subjects: [], difficulties: [], status: 'all', order: 'shuffled', limit },
+  );
+}

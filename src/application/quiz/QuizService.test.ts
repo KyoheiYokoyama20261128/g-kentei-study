@@ -191,6 +191,44 @@ describe('QuizService.answer / next / skip', () => {
   });
 });
 
+describe('QuizService.retry', () => {
+  it('間違えた問題・とばした問題だけを元の順で。やり直しの元を持ち、元の演習は終わったまま', async () => {
+    const repos = await setup();
+    const { service } = repos;
+    const session = await service.start(testCriteria({ subjects: ['GK01'] }));
+    // 1: 不正解・2: とばす・3: 正解・4: 不正解・5: とばす
+    for (const [n, act] of [[1, 'wrong'], [2, 'skip'], [3, 'right'], [4, 'wrong'], [5, 'skip']] as const) {
+      const id = `GK01-000${n}`;
+      const correct = await correctKeyOf(repos, id);
+      if (act === 'skip') await service.skip(session.id);
+      else {
+        await service.answer(session.id, act === 'right' ? correct : correct === 'a' ? 'b' : 'a', 1000);
+        await service.next(session.id);
+      }
+    }
+    const finished = (await service.session(session.id))!;
+    expect(finished.isFinished()).toBe(true);
+
+    const wrong = await service.retry(session.id, 'wrong');
+    expect(wrong.questionIds).toEqual(['GK01-0001', 'GK01-0004']);
+    expect(wrong.retryOf).toEqual({ sessionId: session.id, which: 'wrong' });
+    expect((await service.activeSession())?.id).toBe(wrong.id);
+
+    const skipped = await service.retry(session.id, 'skipped');
+    expect(skipped.questionIds).toEqual(['GK01-0002', 'GK01-0005']);
+    expect((await service.session(wrong.id))?.isFinished()).toBe(true);
+  });
+
+  it('問題が無ければ ValidationError（取り込みを消した科目の問題は除く）', async () => {
+    const { service, questions } = await setup();
+    const session = await service.start(testCriteria({ subjects: ['GK02'], limit: 1 }));
+    await service.skip(session.id);
+    await expect(service.retry(session.id, 'wrong')).rejects.toBeInstanceOf(ValidationError);
+    await questions.deleteTextbook('GK02');
+    await expect(service.retry(session.id, 'skipped')).rejects.toBeInstanceOf(ValidationError);
+  });
+});
+
 describe('始める → 答える → 次へ → 閉じて再開（IndexedDB）', () => {
   function indexedDbRepositories(factory: IDBFactory): Repositories {
     const db = openAppDatabase(factory);
