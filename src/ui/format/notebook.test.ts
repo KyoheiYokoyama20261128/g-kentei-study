@@ -3,7 +3,18 @@ import { LearningRecord } from '../../domain/learning/LearningRecord';
 import { SUBJECT_CODES } from '../../domain/question/SubjectCode';
 import { answerTo } from '../../testing/answers';
 import { fictionalQuestionModel } from '../../testing/fictionalTextbook';
-import { countBySubject, lastResult, notebookTabOf, streakText } from './notebook';
+import { LocalDate } from '../../domain/shared/LocalDate';
+import {
+  countBySubject,
+  dueText,
+  lastResult,
+  NOTEBOOK_TAB_LABEL_PARTS,
+  NOTEBOOK_TAB_NAMES,
+  NOTEBOOK_TABS,
+  notebookTabOf,
+  reviewRuleText,
+  streakText,
+} from './notebook';
 
 const question = fictionalQuestionModel('GK02', 3);
 
@@ -14,12 +25,30 @@ function recordOf(results: readonly boolean[]): LearningRecord {
   );
 }
 
-describe('間違いノート・ブックマークの表示', () => {
+describe('復習（復習の日・間違いノート・ブックマーク）の表示', () => {
   it('タブは ?tab= から。知らない値・無いときは間違いノート', () => {
+    expect(notebookTabOf('due')).toBe('due');
     expect(notebookTabOf('bookmarks')).toBe('bookmarks');
     expect(notebookTabOf('mistakes')).toBe('mistakes');
     expect(notebookTabOf(null)).toBe('mistakes');
-    expect(notebookTabOf('due')).toBe('mistakes');
+    expect(notebookTabOf('later')).toBe('mistakes');
+  });
+
+  it('タブの名前の区切りはつなげるとタブの名前', () => {
+    for (const tab of NOTEBOOK_TABS) expect(NOTEBOOK_TAB_LABEL_PARTS[tab].join('')).toBe(NOTEBOOK_TAB_NAMES[tab]);
+  });
+
+  it('予定日は「今日」か「n日前」', () => {
+    const today = LocalDate.of(2026, 12, 10);
+    expect(dueText(LocalDate.of(2026, 12, 10), today)).toBe('予定日 今日');
+    expect(dueText(LocalDate.of(2026, 12, 7), today)).toBe('予定日 3日前');
+    expect(dueText(LocalDate.of(2026, 11, 30), today)).toBe('予定日 10日前');
+  });
+
+  it('復習の日の決まりは間隔の設定から', () => {
+    expect(reviewRuleText([1, 3, 7, 14, 30])).toBe('間違えた問題は翌日に復習の日が来ます。予定日以降に正解するたびに 3・7・14・30日後へ延び、最後まで正解すると外れます。');
+    expect(reviewRuleText([2, 5])).toBe('間違えた問題は2日後に復習の日が来ます。予定日以降に正解するたびに 5日後へ延び、最後まで正解すると外れます。');
+    expect(reviewRuleText([1])).toBe('間違えた問題は翌日に復習の日が来ます。予定日以降に正解すると外れます。');
   });
 
   it('連続正解は最新から数えた数と、外れるまでの数', () => {

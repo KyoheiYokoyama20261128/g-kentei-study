@@ -24,6 +24,7 @@ const STATUS_NAMES: Readonly<Record<QuizStatus, string | null>> = {
   unanswered: '未回答',
   mistakes: '間違いノート',
   bookmarked: 'ブックマーク',
+  due: '復習の日',
 };
 
 /**

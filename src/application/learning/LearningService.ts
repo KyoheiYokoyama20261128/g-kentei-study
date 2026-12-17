@@ -4,6 +4,7 @@ import type { LearningRecord } from '../../domain/learning/LearningRecord';
 import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
 import { LearningRecords, type LearningOverview, type Notebook } from '../../domain/learning/LearningRecords';
 import { learningStats, recommend, type LearningStats, type Recommendation } from '../../domain/learning/LearningStats';
+import { dueForReview, type ReviewEntry, type ReviewPolicy } from '../../domain/learning/ReviewPolicy';
 import { StudyPlan, type TodayGoal } from '../../domain/learning/StudyPlan';
 import type { QuestionId } from '../../domain/question/QuestionId';
 import type { QuestionRepository } from '../../domain/question/QuestionRepository';
@@ -12,8 +13,8 @@ import type { LocalDate } from '../../domain/shared/LocalDate';
 import type { SerialExecutor } from '../SerialExecutor';
 
 /**
- * 学習記録の問い合わせとブックマーク（design.md 2.8）。記録は回答とブックマークから毎回導く（正答率・間違いノート・診断は保存しない）。
- * 復習（第3段階）はその PR で足す
+ * 学習記録の問い合わせとブックマーク（design.md 2.8）。記録は回答とブックマークから毎回導く
+ * （正答率・間違いノート・診断・復習の予定は保存しない）
  */
 export class LearningService {
   constructor(
@@ -21,6 +22,8 @@ export class LearningService {
     private readonly records: LearningRecordRepository,
     private readonly clock: Clock,
     private readonly serial: SerialExecutor,
+    /** 間隔をあけた復習の予定の決め方（design.md 2.4） */
+    private readonly review: ReviewPolicy,
   ) {}
 
   /** 科目ごとの「取り込んだ問題数・回答済み・最新の回答が正解」（ホームの科目の一覧） */
@@ -51,6 +54,15 @@ export class LearningService {
       questions.map((q) => q.id),
       LearningRecords.from(answers),
     );
+  }
+
+  /**
+   * 復習の日が来た問題（ホームの「今日の復習」・S8 の復習の日のタブ。いまある問題だけ。科目 → 番号の順）。
+   * 今日は画面（useNow。0時で切り替わる）から受け取る
+   */
+  async dueForReview(today: LocalDate): Promise<ReviewEntry[]> {
+    const [questions, records] = await Promise.all([this.questions.findAll(), this.allRecords()]);
+    return dueForReview(questions, records, { policy: this.review, today });
   }
 
   /** 学習診断の集計（全体・科目と分野・難易度ごと。いまある問題だけ。design.md 2.4・5.3 S12） */

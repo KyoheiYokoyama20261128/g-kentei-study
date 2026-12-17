@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { FINISHED_SESSIONS_KEEP } from '../../config/quiz';
 import { Bookmark } from '../../domain/learning/Bookmark';
 import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
+import { IntervalReviewPolicy } from '../../domain/learning/ReviewPolicy';
 import { QuestionId } from '../../domain/question/QuestionId';
 import type { QuestionRepository } from '../../domain/question/QuestionRepository';
 import type { QuizSessionRepository } from '../../domain/quiz/QuizSessionRepository';
@@ -45,6 +46,7 @@ function serviceOf(repos: Repositories, settings: Partial<Settings> = {}, clock 
     new SequentialIdGenerator(idPrefix),
     new SeededRandom(11),
     new SerialExecutor(),
+    new IntervalReviewPolicy([1, 3, 7, 14, 30]),
   );
   return { service, clock, ...repos };
 }
@@ -81,6 +83,21 @@ describe('QuizService.start', () => {
     expect(await service.countMatching(testCriteria({ status: 'mistakes' }))).toBe(1);
     expect((await service.start(testCriteria({ status: 'mistakes' }))).questionIds).toEqual(['GK02-0001']);
     expect((await service.start(testCriteria({ status: 'bookmarked' }))).questionIds).toEqual(['GK01-0004']);
+  });
+
+  it('対象が復習の日が来た問題なら、時計の端末ローカルの今日で決める（間違えた翌日から）', async () => {
+    const repos = await setup();
+    const { service, clock } = repos;
+    const first = await service.start(testCriteria({ subjects: ['GK02'] }));
+    const correct = await correctKeyOf(repos, 'GK02-0001');
+    await service.answer(first.id, (['a', 'b', 'c', 'd'] as const).find((k) => k !== correct)!, 1000);
+    // START は日本時間 12/17 12:00。同じ日のうちはまだ来ていない
+    expect(await service.countMatching(testCriteria({ status: 'due' }))).toBe(0);
+    await expect(service.start(testCriteria({ status: 'due' }))).rejects.toBeInstanceOf(ValidationError);
+    // 日本時間 12/18 0:00（UTC ではまだ 12/17）に来る
+    clock.set(new Date('2026-12-17T15:00:00.000Z'));
+    expect(await service.countMatching(testCriteria({ status: 'due' }))).toBe(1);
+    expect((await service.start(testCriteria({ status: 'due' }))).questionIds).toEqual(['GK02-0001']);
   });
 
   it('設定がシャッフルなしなら、選択肢は教材の順', async () => {

@@ -4,6 +4,8 @@ import { fictionalQuestionModel } from '../../testing/fictionalTextbook';
 import { SeededRandom } from '../../testing/SeededRandom';
 import { Bookmark } from '../learning/Bookmark';
 import { LearningRecords } from '../learning/LearningRecords';
+import { IntervalReviewPolicy, type ReviewContext } from '../learning/ReviewPolicy';
+import { LocalDate } from '../shared/LocalDate';
 import type { Question } from '../question/Question';
 import { QuestionId } from '../question/QuestionId';
 import { countMatching, selectQuestions } from './QuestionSelector';
@@ -16,16 +18,18 @@ const questions: Question[] = (['GK02', 'GK01'] as const).flatMap((subject) =>
 const criteria = (change: Partial<QuizCriteriaParams> = {}) =>
   quizCriteria({ subjects: [], difficulties: [], status: 'all', order: 'sequential', limit: null, ...change });
 const none = LearningRecords.from([]);
+// 復習の日: 間違えた翌日・3日後…（今日は 2026-12-05）
+const REVIEW: ReviewContext = { policy: new IntervalReviewPolicy([1, 3, 7, 14, 30]), today: LocalDate.of(2026, 12, 5) };
 const numbersOf = (ids: readonly string[]) => ids.join(' ');
 
 describe('selectQuestions', () => {
   it('順番どおり: 科目 → 番号の順で、先頭から問題数だけ', () => {
-    const ids = selectQuestions(questions, none, criteria({ limit: 3 }), new SeededRandom());
+    const ids = selectQuestions(questions, none, criteria({ limit: 3 }), new SeededRandom(), REVIEW);
     expect(numbersOf(ids)).toBe('GK01-0001 GK01-0002 GK01-0003');
   });
 
   it('科目・難易度で絞る', () => {
-    const ids = selectQuestions(questions, none, criteria({ subjects: ['GK02'], difficulties: ['advanced'] }), new SeededRandom());
+    const ids = selectQuestions(questions, none, criteria({ subjects: ['GK02'], difficulties: ['advanced'] }), new SeededRandom(), REVIEW);
     expect(numbersOf(ids)).toBe('GK02-0009 GK02-0010');
   });
 
@@ -33,10 +37,10 @@ describe('selectQuestions', () => {
     // 架空の教材は 1〜30 が大分類A、31〜60 が大分類B。GK01 に31〜33、GK02 に31を足して確かめる
     const withB = [...questions, ...[31, 32, 33].map((n) => fictionalQuestionModel('GK01', n)), fictionalQuestionModel('GK02', 31)];
     const inA = criteria({ categories: [{ subject: 'GK02', major: '架空の大分類A' }], difficulties: ['basic'] });
-    expect(numbersOf(selectQuestions(withB, none, inA, new SeededRandom()))).toBe('GK02-0001 GK02-0002 GK02-0003');
+    expect(numbersOf(selectQuestions(withB, none, inA, new SeededRandom(), REVIEW))).toBe('GK02-0001 GK02-0002 GK02-0003');
     const inB = criteria({ categories: [{ subject: 'GK01', major: '架空の大分類B' }] });
-    expect(numbersOf(selectQuestions(withB, none, inB, new SeededRandom()))).toBe('GK01-0031 GK01-0032 GK01-0033');
-    expect(countMatching(withB, none, inB)).toBe(3);
+    expect(numbersOf(selectQuestions(withB, none, inB, new SeededRandom(), REVIEW))).toBe('GK01-0031 GK01-0032 GK01-0033');
+    expect(countMatching(withB, none, inB, REVIEW)).toBe(3);
   });
 
   it('未回答だけ＋順番どおりなら、続きの未回答から出る', () => {
@@ -44,9 +48,9 @@ describe('selectQuestions', () => {
       answerTo(questions.find((q) => q.id === 'GK01-0001')!, { at: '2026-12-01T00:00:00Z', correct: false }),
       answerTo(questions.find((q) => q.id === 'GK01-0002')!, { at: '2026-12-01T00:00:00Z', correct: true }),
     ]);
-    const ids = selectQuestions(questions, records, criteria({ status: 'unanswered', limit: 2 }), new SeededRandom());
+    const ids = selectQuestions(questions, records, criteria({ status: 'unanswered', limit: 2 }), new SeededRandom(), REVIEW);
     expect(numbersOf(ids)).toBe('GK01-0003 GK01-0004');
-    expect(countMatching(questions, records, criteria({ status: 'unanswered' }))).toBe(18);
+    expect(countMatching(questions, records, criteria({ status: 'unanswered' }), REVIEW)).toBe(18);
   });
 
   it('間違いノート: 一度でも間違え、まだ2回続けて正解していない問題だけ', () => {
@@ -60,7 +64,7 @@ describe('selectQuestions', () => {
       answerTo(q('GK02-0005'), { at: '2026-12-02T00:00:00Z', correct: true }),
       answerTo(q('GK02-0006'), { at: '2026-12-01T00:00:00Z', correct: true }), // 間違えていない
     ]);
-    const ids = selectQuestions(questions, records, criteria({ status: 'mistakes' }), new SeededRandom());
+    const ids = selectQuestions(questions, records, criteria({ status: 'mistakes' }), new SeededRandom(), REVIEW);
     expect(numbersOf(ids)).toBe('GK01-0001 GK02-0005');
   });
 
@@ -75,29 +79,46 @@ describe('selectQuestions', () => {
         Bookmark.create(QuestionId.parse('GK01-0004'), false, now),
       ],
     );
-    expect(numbersOf(selectQuestions(questions, records, criteria({ status: 'bookmarked' }), new SeededRandom()))).toBe('GK01-0007 GK02-0003');
+    expect(numbersOf(selectQuestions(questions, records, criteria({ status: 'bookmarked' }), new SeededRandom(), REVIEW))).toBe('GK01-0007 GK02-0003');
     const unmarked = LearningRecords.from([], [Bookmark.create(QuestionId.parse('GK02-0003'), true, now), Bookmark.create(QuestionId.parse('GK02-0003'), false, later)]);
-    expect(countMatching(questions, unmarked, criteria({ status: 'bookmarked' }))).toBe(0);
+    expect(countMatching(questions, unmarked, criteria({ status: 'bookmarked' }), REVIEW)).toBe(0);
+  });
+
+  it('復習の日が来た問題: 一度でも間違え、予定日が今日以前の問題だけ', () => {
+    const q = (id: string) => questions.find((x) => x.id === id)!;
+    const records = LearningRecords.from([
+      answerTo(q('GK01-0003'), { at: '2026-12-04T10:00:00+09:00', correct: false }), // 予定日 12/5（今日）
+      answerTo(q('GK02-0001'), { at: '2026-12-01T10:00:00+09:00', correct: false }), // 予定日 12/2（過ぎた）
+      answerTo(q('GK01-0002'), { at: '2026-12-05T10:00:00+09:00', correct: false }), // 予定日 12/6（まだ）
+      answerTo(q('GK01-0004'), { at: '2026-12-01T10:00:00+09:00', correct: false }),
+      answerTo(q('GK01-0004'), { at: '2026-12-02T10:00:00+09:00', correct: true }), // 次は 12/5（今日）
+      answerTo(q('GK01-0005'), { at: '2026-12-01T10:00:00+09:00', correct: true }), // 間違えていない
+    ]);
+    const ids = selectQuestions(questions, records, criteria({ status: 'due' }), new SeededRandom(), REVIEW);
+    expect(numbersOf(ids)).toBe('GK01-0003 GK01-0004 GK02-0001');
+    expect(countMatching(questions, records, criteria({ status: 'due', subjects: ['GK02'] }), REVIEW)).toBe(1);
+    const tomorrow = { ...REVIEW, today: LocalDate.of(2026, 12, 6) };
+    expect(countMatching(questions, records, criteria({ status: 'due' }), tomorrow)).toBe(4);
   });
 
   it('シャッフル: 全体を並べ替えてから問題数で切る（同じ種なら同じ順）', () => {
-    const all = selectQuestions(questions, none, criteria({ order: 'shuffled' }), new SeededRandom(5));
+    const all = selectQuestions(questions, none, criteria({ order: 'shuffled' }), new SeededRandom(5), REVIEW);
     expect(all).toHaveLength(20);
     expect(new Set(all).size).toBe(20);
-    expect(numbersOf(all)).not.toBe(numbersOf(selectQuestions(questions, none, criteria(), new SeededRandom())));
-    const five = selectQuestions(questions, none, criteria({ order: 'shuffled', limit: 5 }), new SeededRandom(5));
+    expect(numbersOf(all)).not.toBe(numbersOf(selectQuestions(questions, none, criteria(), new SeededRandom(), REVIEW)));
+    const five = selectQuestions(questions, none, criteria({ order: 'shuffled', limit: 5 }), new SeededRandom(5), REVIEW);
     expect(five).toEqual(all.slice(0, 5));
   });
 
   it('問題数が条件に合う数より多ければ、合う数だけ', () => {
-    expect(selectQuestions(questions, none, criteria({ subjects: ['GK01'], limit: 30 }), new SeededRandom())).toHaveLength(10);
+    expect(selectQuestions(questions, none, criteria({ subjects: ['GK01'], limit: 30 }), new SeededRandom(), REVIEW)).toHaveLength(10);
   });
 });
 
 describe('countMatching', () => {
   it('問題数の上限は数えない（「該当 n問」）', () => {
-    expect(countMatching(questions, none, criteria({ limit: 5 }))).toBe(20);
-    expect(countMatching(questions, none, criteria({ difficulties: ['basic'] }))).toBe(6);
-    expect(countMatching([], none, criteria())).toBe(0);
+    expect(countMatching(questions, none, criteria({ limit: 5 }), REVIEW)).toBe(20);
+    expect(countMatching(questions, none, criteria({ difficulties: ['basic'] }), REVIEW)).toBe(6);
+    expect(countMatching([], none, criteria(), REVIEW)).toBe(0);
   });
 });

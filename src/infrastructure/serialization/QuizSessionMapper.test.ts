@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ChoiceOrder } from '../../domain/question/ChoiceOrder';
+import { QUIZ_STATUSES } from '../../domain/quiz/QuizCriteria';
 import { QuizSession } from '../../domain/quiz/QuizSession';
 import { answerTo } from '../../testing/answers';
 import { fictionalQuestionModel } from '../../testing/fictionalTextbook';
@@ -115,6 +116,14 @@ describe('criteriaFromRaw', () => {
     delete older.categories;
     expect(criteriaFromRaw(older, 'session.criteria')).toEqual(criteria);
     expect(criteriaFromRaw(older, 'session.criteria').categories).toEqual([]);
+  });
+
+  it('対象のどの値も往復で同じ（復習の日が来た問題は PR 15 で足した値。版は上げない）', () => {
+    for (const status of QUIZ_STATUSES) {
+      const withStatus = testCriteria({ status });
+      expect(criteriaFromRaw(structuredClone(criteriaToRecord(withStatus)), 'session.criteria')).toEqual(withStatus);
+    }
+    expect(() => criteriaFromRaw({ ...criteriaToRecord(criteria), status: 'later' }, 'session.criteria')).toThrow(CorruptDataError);
   });
 
   it('形が違えば CorruptDataError（path を付ける）', () => {

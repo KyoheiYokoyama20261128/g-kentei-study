@@ -1,3 +1,5 @@
+import { Fragment } from 'react';
+
 export interface ChipOption<T> {
   readonly value: T;
   readonly label: string;
@@ -118,8 +120,11 @@ export function SegmentedControl<T extends string>({
 }: {
   legend: string;
   name: string;
-  /** detail は名前の下に小さく出す（「8問」） */
-  options: readonly { value: T; label: string; detail?: string }[];
+  /**
+   * detail は名前の下に小さく出す（「8問」）。label を区切りの配列で渡すと、文字が大きいときに区切りでだけ折り返す
+   * （「間違い」「ノート」。「間違いノー/ト」にしない）
+   */
+  options: readonly { value: T; label: string | readonly string[]; detail?: string }[];
   value: T;
   onChange: (value: T) => void;
 }) {
@@ -136,7 +141,19 @@ export function SegmentedControl<T extends string>({
             checked={option.value === value}
             onChange={() => onChange(option.value)}
           />
-          <span>{option.label}</span>
+          {typeof option.label === 'string' ? (
+            <span>{option.label}</span>
+          ) : (
+            // 区切りの間だけで折り返す（<wbr> は読み上げの名前を変えない。inline-block の区切りは名前に空白が入る）
+            <span className="segmented__label">
+              {option.label.map((part, i) => (
+                <Fragment key={part}>
+                  {i > 0 && <wbr />}
+                  {part}
+                </Fragment>
+              ))}
+            </span>
+          )}
           {option.detail !== undefined && <span className="segmented__detail">{option.detail}</span>}
         </label>
       ))}

@@ -134,7 +134,7 @@ g-kentei-study/
     │   ├── subjects.ts           # 科目コードと科目名（GK01〜GK06。要件の一覧）・狭い場所に出す短い名前
     │   ├── quiz.ts               # 終わった演習を残す数・「すぐに解く」の問題数・出題条件の問題数の選択肢と既定の数
     │   ├── mockExam.ts           # （第3段階）模試の長さ（145問100分・58問40分・29問20分）・残り5分の知らせ
-    │   ├── (第3段階) reviewIntervals.ts   # 1・3・7・14・30日
+    │   ├── reviewIntervals.ts    # （第3段階）間隔をあけた復習の間隔（1・3・7・14・30日）
     │   └── diagnosisRules.ts     # （第3段階）学習診断の提案のしきい値（回答済み5問・正答率7割・3つ・10問）
     │
     ├── domain/                   # ドメイン層（純粋な TS）
@@ -170,7 +170,7 @@ g-kentei-study/
     │   │   ├── Bookmark.ts       # ☆（外しても消さずに bookmarked: false で残す）
     │   │   ├── LearningRecordRepository.ts
     │   │   ├── StudyPlan.ts      # （第2段階）試験日までの日数・今日の目標
-    │   │   ├── (第3段階) ReviewPolicy.ts    # 間隔をあけた復習の予定
+    │   │   ├── ReviewPolicy.ts   # （第3段階）間隔をあけた復習の予定（IntervalReviewPolicy）と復習の日が来た問題
     │   │   └── LearningStats.ts  # （第3段階）学習診断の集計（科目と分野・難易度）と提案（recommend）
     │   ├── quiz/
     │   │   ├── QuizCriteria.ts   # 出題条件
@@ -191,7 +191,7 @@ g-kentei-study/
     │   │   ├── importErrors.ts   # FileReadError・PdfLibraryLoadError
     │   │   └── TextbookImportService.ts
     │   ├── quiz/QuizService.ts
-    │   ├── learning/LearningService.ts # ホームの集計・問題の詳細・（第2段階）ブックマーク・間違いノート
+    │   ├── learning/LearningService.ts # ホームの集計・問題の詳細・（第2段階）ブックマーク・間違いノート・（第3段階）学習診断・復習の日
     │   ├── learning/SkippedRecordsService.ts # 読み込めなかった（壊れた）レコードの報告をまとめる（3.3）
     │   ├── backup/BackupService.ts / BackupSerializer.ts # 書き出し・検証してからの全置き換え（形式は BackupSerializer の実装に任せる）
     │   └── exam/MockExamService.ts # （第3段階）模試の始める・選ぶ・移る・終了して採点（回答を学習記録へ）
@@ -444,15 +444,22 @@ export interface TextbookReport {
 - `isTodayGoalMet(goal)`: 目標が1問以上で、済が目標に届いた（ホームで「達成」を出す）。
 - 「残り問題数」は未回答の問題数とする（8.2 Q11）。
 
-#### （第3段階）`ReviewPolicy`（間隔をあけた復習）
+#### （第3段階）`ReviewPolicy`（間隔をあけた復習。PR 15）
 ```ts
 export interface ReviewPolicy {
-  /** 次に復習する日。対象外・卒業済みなら null */
+  /** 次に復習する日。対象外（一度も間違えていない）・卒業済みなら null */
   dueOn(record: LearningRecord): LocalDate | null;
 }
+export function isDueForReview(policy: ReviewPolicy, record: LearningRecord, today: LocalDate): boolean;  // 予定日が今日以前
+export interface ReviewContext { policy: ReviewPolicy; today: LocalDate }   // 出題で「復習の日が来た問題」を選ぶとき
+export function dueForReview(questions, records, context: ReviewContext): ReviewEntry[];  // { question, record, dueOn }
 ```
-- 既定の実装 `IntervalReviewPolicy(intervals = [1, 3, 7, 14, 30])`: 回答を時刻順にたどり、間違えたら段階 0（翌日）、予定日以降に正解したら次の段階、予定日より前の正解は段階を変えない（ほかの演習でたまたま解いた分で先に進めない）。最後の段階を過ぎたら復習を終える。
+- 既定の実装 `IntervalReviewPolicy(intervals)`（composition で `REVIEW_INTERVALS_DAYS` = `[1, 3, 7, 14, 30]` を渡す。空・1未満・整数でない間隔は `ValidationError`）: 回答を時刻順にたどり、間違えたら段階 0（その日から `intervals[0]` 日後。既定は翌日）、予定日以降に正解したら次の段階（正解した日から `intervals[段階]` 日後）、予定日より前の正解は段階を変えない（ほかの演習でたまたま解いた分で先に進めない）。最後の段階を過ぎたら復習を終える（null）。また間違えたら段階 0 に戻る。
+  - 例: 12/10 に間違える → 12/11。12/13 に正解（2日遅れ）→ 12/16。12/16 に正解 → 12/23 … 30日後の予定日以降に正解すると外れる。
+  - 日付は回答の時刻の端末ローカルの日付で数える（`LocalDate.fromDate`）。予定は保存せず、回答の並びから毎回導く（2.1）。
 - 対象は「一度でも間違えた問題」だけ（8.2 Q8）。当てずっぽうで正解した問題は☆（ブックマーク）で拾う。間隔は `src/config/reviewIntervals.ts`。
+- 間違いノート（2回続けて正解で外れる。8.2 Q7）とは別に決める。予定日に正解しても間違いノートには残ることがあり、間違いノートから外れても復習の日は来る。
+- `dueForReview` はいまある問題だけを、渡した問題の順（科目 → 番号）で返す（ホームの「今日の復習」・S8 の復習の日のタブ）。
 - 方式を変えるときはこのインターフェースの実装を差し替える（記録の形は変わらない）。
 
 #### （第3段階）`LearningStats`（学習診断。PR 14）
@@ -475,7 +482,7 @@ export interface ReviewPolicy {
 |---|---|---|
 | `subjects` | `readonly SubjectCode[]` | 空ならすべての科目（取り込んだもの） |
 | `difficulties` | `readonly Difficulty[]` | 空ならすべて |
-| `status` | `'all' \| 'unanswered' \| 'mistakes' \| 'bookmarked'`（第3段階で `'due'`） | 対象。間違いノートは `isInMistakeNotebook`、ブックマークは `isBookmarked` で選ぶ（PR 10） |
+| `status` | `'all' \| 'unanswered' \| 'mistakes' \| 'bookmarked' \| 'due'` | 対象。間違いノートは `isInMistakeNotebook`、ブックマークは `isBookmarked` で選ぶ（PR 10）。復習の日が来た問題（`'due'`。第3段階。PR 15）は `isDueForReview`（2.4） |
 | `categories` | `readonly QuizCategory[]`（`{ subject, major }`。第3段階。PR 14） | 分野（科目と大分類）。空ならすべて。学習診断の提案から始めるときだけ使う（S2 では選べず、前回の条件にも持ち込まない）。`quizCriteria` では省けて（空）、重複を除いて科目の順に並べる。「続きから」のカードでは「DL基礎・大分類の名前・未回答」（2つ以上なら「2分野」） |
 | `order` | `'sequential' \| 'shuffled'` | 順番どおり（科目 → 番号）／シャッフル |
 | `limit` | `number \| null` | 問題数（null はすべて） |
@@ -486,11 +493,11 @@ export interface ReviewPolicy {
 ```ts
 /** 条件に合う問題を選び、出題の順に並べる。乱数は注入する（テストでは決まった乱数） */
 export function selectQuestions(
-  questions: readonly Question[], records: LearningRecords, criteria: QuizCriteria, random: Random,
+  questions: readonly Question[], records: LearningRecords, criteria: QuizCriteria, random: Random, review: ReviewContext,
 ): QuestionId[];
-export function countMatching(questions, records, criteria): number;  // 「該当 n問」（limit は数えない）
+export function countMatching(questions, records, criteria, review: ReviewContext): number;  // 「該当 n問」（limit は数えない）
 ```
-- 今日（`today: LocalDate`）は、対象に「復習の日が来た問題」（`'due'`）を足す第3段階で引数に加える。
+- `review`（復習の方式と今日。2.4）は対象が `'due'` のときだけ使う。今日は `QuizService` が `Clock` の端末ローカルの日付で渡す（PR 15）。
 - シャッフルのときは全体を並べ替えてから `limit` で切る。順番どおりのときは先頭から `limit`（未回答だけ＋順番どおりなら「続きの未回答」から順に出る）。
 
 #### `QuizSession`（出題順・現在位置・結果。再開に使う）
@@ -595,7 +602,8 @@ export class TextbookImportService {
 ```ts
 export class QuizService {
   constructor(questions: QuestionRepository, records: LearningRecordRepository, sessions: QuizSessionRepository,
-              settings: SettingsStore, clock: Clock, ids: IdGenerator, random: Random, serial: SerialExecutor) {}
+              settings: SettingsStore, clock: Clock, ids: IdGenerator, random: Random, serial: SerialExecutor,
+              review: ReviewPolicy) {}   // review は第3段階（PR 15）
   countMatching(criteria: QuizCriteria): Promise<number>;
   start(criteria: QuizCriteria): Promise<QuizSession>;      // 選ぶ・表示の順を決める（設定のシャッフル）・保存
   activeSession(): Promise<QuizSession | null>;
@@ -612,16 +620,17 @@ export class QuizService {
 - `answer` は回答（`Answer`）を先に保存し、次にセッションを保存する。間でアプリが閉じても回答は失われない（再開すると同じ問題がまだ答えていない状態で出るだけ）。
 - 問題が見つからない ID（取り込みを消した科目など）は、セッションを進めるとき（`next`・`skip`）に「とばした」にして飛ばす。再開したときに今の問題が無ければ、演習の画面が「問題が見つかりません」と［とばす］を出す（PR 8）。
 - `start` は途中の演習を終わったものにしてから新しいセッションを保存し、終わった演習を新しい順に `FINISHED_SESSIONS_KEEP`（`src/config/quiz.ts`。30件）だけ残す（`prune`）。
+- 対象が「復習の日が来た問題」のとき、`countMatching`・`start` は `clock.now()` の端末ローカルの日付を今日として選ぶ（PR 15）。
 - `retry` は元の演習の `wrongIds()`・`skippedIds()` のうち、今ある問題だけを元の順のまま出す新しい演習を始める（`start` と同じく途中の演習を終わりにし、残す数で切る）。条件は元の演習の `criteria` を引き継ぎ、`retryOf` に元の演習と種類を入れる。選択肢の表示の順は設定（シャッフル）で決め直す。問題が1問も無ければ `ValidationError`。
 
 #### `LearningService`
-- `new LearningService(questions, records, clock, serial)`。
+- `new LearningService(questions, records, clock, serial, review)`（`review: ReviewPolicy` は第3段階。PR 15）。
 - `overview(): Promise<LearningOverview>`（ホームの科目の一覧）、`recordOf(id)`（問題の詳細の履歴とブックマーク。☆ も使う）。
 - `notebook(): Promise<Notebook>`（間違いノートとブックマークの一覧。S8・ホームの「今日の復習」）。
 - `setBookmark(id, bookmarked)`（☆ を付ける・外す。`Bookmark.create(id, bookmarked, clock.now())` を `serial` の中で保存する）。
 - `subscribe` は回答・ブックマーク・問題の変更を知らせる（別のタブでの変更も）。
 - （第2段階）`todayGoal(examDate, today): Promise<TodayGoal>`（ホームの試験までの日数と今日の目標。いま取り込んである問題と回答から `StudyPlan` で導く。試験日は設定から、今日は画面の `useNow`（0時で切り替わる）から受け取る）。
-- （第3段階）`stats(): Promise<LearningStats>`・`recommendations(): Promise<Recommendation[]>`（学習診断。PR 14。しきい値は `DIAGNOSIS_RULES`）・`dueForReview()`（PR 15）。
+- （第3段階）`stats(): Promise<LearningStats>`・`recommendations(): Promise<Recommendation[]>`（学習診断。PR 14。しきい値は `DIAGNOSIS_RULES`）・`dueForReview(today): Promise<ReviewEntry[]>`（復習の日が来た問題。ホームの「今日の復習」・S8 の復習の日のタブ。PR 15。今日は画面の `useNow` から受け取る）。
 
 #### `SkippedRecordsService`
 - `takeReport(): Promise<SkippedRecordsReport | null>` … 3つのリポジトリの「読み込めなかった（壊れた）レコード」の報告をまとめて返す（`{ questions: SkippedQuestionsReport | null, records: number }`。回答・ブックマーク・演習は数の合計）。報告はリポジトリが読み込んだときに溜まるので、ホームは読み込みが終わってから1回呼ぶ（3.3）。
@@ -822,6 +831,7 @@ export class StorageUnavailableError extends Error {}
 ```
 - `retryOf` は結果の画面からのやり直しなら `{ "sessionId": "…", "which": "wrong" }`（`"skipped"` も）。PR 8 で足した項目で、項目が無いレコード（PR 7 の版で保存したもの）は `null` として読む。読み方を広げただけなので DB の版は上げない。
 - `criteria.categories` は分野の並び（`[{ "subject": "GK03", "major": "架空の大分類B" }]`。ふだんは `[]`）。PR 14 で足した項目で、項目が無いレコード（PR 13 までの版）は `[]` として読む（同じく版は上げない）。中身があるのは学習診断から始めた演習だけ。設定の `lastCriteria` も同じ形だが、出題条件（S2）では分野を選べないので、いつも `[]`。
+- `criteria.status` の `"due"`（復習の日が来た問題）は PR 15 で足した値。読める値を広げただけなので版は上げない（演習のセッション・設定の `lastCriteria`・バックアップの設定で同じ）。
 
 `sessions`（模試。第3段階。PR 13 で使い始めた。版1のストアに新しい `kind` を足しただけなので DB の版は上げない）
 ```json
@@ -1185,7 +1195,8 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 │                                    │
 │ 今日の復習                          │
 │ ┌──────────────────────────────┐ │
-│ │ 間違いノート            8問  › │ │ ← 行ごとに S8 のそのタブ
+│ │ 復習の日が来た問題       4問  › │ │ ← 行ごとに S8 のそのタブ（第3段階）
+│ │ 間違いノート            8問  › │ │
 │ │ ブックマーク            3問  › │ │
 │ └──────────────────────────────┘ │
 │ 試験まで 23日・今日の目標 27問（済 5）│（第2段階）
@@ -1207,7 +1218,7 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 - カードと科目の一覧は、両方を読み終えてから出す（後からカードが出て一覧が下にずれないように）。
 - 科目のカードは「答えた問題 / 取り込んだ問題」（`45 / 150問`）・進み具合の棒・「正答率 72%」。正答率は「回答済みの問題のうち、最新の回答が正解の割合」（`latestAccuracy`。8.2 Q12）で、四捨五入。回答が無ければ「正答率 —」。読めなかった問題がある冊は「⚠ 2問を読めませんでした。設定から取り込み直せます」を添える。
 - 取り込んだ科目のカードは全体がリンクで、その科目を選んだ S2（`#/quiz/new?subject=GK02`）を開く（右端に ›）。
-- 「今日の復習」（PR 10）は教材が1冊以上あるとき、続きからのカードと科目の一覧のあいだに出す。間違いノートとブックマークの数（0問でも出す）。行はそれぞれ S8 の `?tab=mistakes`・`?tab=bookmarks` へのリンク。第3段階で復習の日が来た問題を足す（PR 15）。
+- 「今日の復習」（PR 10）は教材が1冊以上あるとき、続きからのカードと科目の一覧のあいだに出す。復習の日が来た問題（PR 15）・間違いノート・ブックマークの数（0問でも出す）。行はそれぞれ S8 の `?tab=due`・`?tab=mistakes`・`?tab=bookmarks` へのリンク。復習の日は「今日」（`useNow`。下の試験までの日数と同じく0時と前面に戻ったときに切り替える）の予定日で数える（`LearningService.dueForReview`。2.4）。
 - 試験までの日数と今日の目標（PR 12）は、今日の復習のすぐ下に1枚のカードで出す（教材が1冊以上あるとき。続きからのカード・科目の一覧と一緒に読み込む）。
   - 試験日があれば「試験まで 23日・今日の目標 27問（済 5）」と、済 ÷ 目標の棒。目標に届いたら「（済 27・達成）」と棒を緑に（文字でも示す）。今日の0時の時点で未回答が無ければ「試験まで 23日・未回答の問題はありません」。折り返すときは「試験まで 23日・」の後で折り返す。
   - 試験日の当日は「今日は試験日です」。過ぎた後は「試験日が過ぎました。設定で試験日を設定し直してください」で、カード全体が S7 へのリンク。
@@ -1228,6 +1239,7 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 │ 難易度 [基礎] [標準] [応用]          │ 選ばなければすべて
 │ 対象   (●すべて) (○未回答だけ)       │
 │        (○間違いノート) (○ブックマーク) │
+│        (○復習の日が来た問題)          │ 第3段階
 │ 順番   (●順番どおり) (○シャッフル)   │
 │ 問題数 [10] [20] [30] [すべて]       │
 │                                    │
@@ -1240,7 +1252,7 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 - 科目のカードから開いたとき（`?subject=GK02`）は、科目だけその科目にする（ほかは前回の条件）。取り込んでいない科目は押せないチップ（破線）にし、前回の条件にあっても外す（外して空になれば全科目）。
 - 科目は「全科目」のチップ（選んでいない＝すべて）と6科目のチップ（`aria-pressed` のボタン）。難易度も複数選べるチップ。対象・順番・問題数は1つを選ぶチップ（ラジオボタン）。選んだチップは色だけでなく ✓ でも示す。
 - 問題数の選択肢は `QUESTION_COUNT_OPTIONS`（`src/config/quiz.ts`。10・20・30・すべて）。
-- 対象は「すべて」「未回答だけ」「間違いノート」「ブックマーク」（PR 10）。「続きから」のカードの見出しでは「全科目・間違いノート」のように出す（`criteriaText`）。
+- 対象は「すべて」「未回答だけ」「間違いノート」「ブックマーク」（PR 10）「復習の日が来た問題」（PR 15。今日は開いたときの端末ローカルの日付）。「続きから」のカードの見出しでは「全科目・間違いノート」「全科目・復習の日」のように出す（`criteriaText`）。
 - 「該当 n問」は `QuizService.countMatching`（問題数は数えない）。出す数が該当より少なければ「（このうち 10問を出します）」、そうでなければ「（すべて出します）」。0問なら「条件に合う問題がありません。条件を変えてください」を添え、［始める］は押せない。
 - 教材が1冊も無いときは、ホームと同じ取り込みの案内を出す。
 
@@ -1329,16 +1341,16 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 - 回答が無ければ「まだ答えていません。」。［戻る］は履歴を1つ戻る（直接開いたときはホームへ）。
 - 右上に S3 と同じ ☆（PR 10）。
 
-#### S8 間違いノート・ブックマーク（PR 10）
+#### S8 復習（復習の日・間違いノート・ブックマーク。PR 10・PR 15）
 ```
 ┌──────────────────────────────────┐
 │ ‹ ホーム          復習              │
 ├──────────────────────────────────┤
-│ ┌──────────────┬──────────────┐ │
-│ │ ■間違いノート■ │  ブックマーク   │ │ 2つのタブ（下に数）
-│ │     8問       │     3問       │ │
-│ └──────────────┴──────────────┘ │
-│ 2回続けて正解すると外れます。         │ 間違いノートのタブだけ
+│ ┌──────────┬──────────┬──────────┐ │
+│ │ 復習の日  │■間違いノート■│ ブックマーク │ │ 3つのタブ（下に数）
+│ │   4問    │   8問    │   3問    │ │
+│ └──────────┴──────────┴──────────┘ │
+│ 2回続けて正解すると外れます。         │ 外れる決まり（ブックマークには無し）
 │ 科目 (✓全科目 8) (基礎・歴史 2) (機械学習 6)│ 2科目以上にあるときだけ
 │ ┌ GK02-0017               連続正解 1 / 2 ┐ │ タップで S5
 │ │ 架空の大分類A・標準                    │ │
@@ -1347,11 +1359,12 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 │ [ 8問を解く ]                        │ 一覧が空なら出さない
 └──────────────────────────────────┘
 ```
-- タブ（`?tab=mistakes|bookmarks`）と科目（`&subject=GK02`）は URL に入れる。問題の詳細から戻ったときに同じ表示に戻る。切り替えは履歴を増やさない（置き換え）。知らないタブは間違いノート、その一覧に無い科目は全科目として扱う。
-- タブは幅いっぱいの2つの切り替え（ラジオボタン。`SegmentedControl`）。選んだタブは色だけでなく下線でも示す。押した瞬間に切り替える（`flushSync`）。
-- 一覧は科目 → 番号の順（`LearningRecords.notebook`）。行には問題 ID・分類・難易度だけを出す（問題文は出さない。S4 と同じ）。右には、間違いノートは「連続正解 1 / 2」、ブックマークは最後の回答（「○ 正解」「✗ 不正解」「未回答」。○✗ は S4 と同じ色）。
-- ［n問を解く］は、表示している一覧（タブと科目で絞ったもの）を順番どおりにすべて出す演習を始める（条件は `{ subjects: 絞った科目, status: 'mistakes' | 'bookmarked', order: 'sequential', limit: null }`。前回の条件 `lastCriteria` は変えない）。途中の演習があれば S2 と同じ確認ダイアログを出す。S2 と同じく、S3 は履歴のこの画面を置き換えて開く。
-- 空のとき: 間違いノートは「間違いノートは空です」「間違えた問題がここに入ります。2回続けて正解すると外れます。」、ブックマークは「ブックマークはありません」「演習や問題の詳細で ☆ を押すと、ここに入ります。」。
+- タブ（`?tab=due|mistakes|bookmarks`）と科目（`&subject=GK02`）は URL に入れる。問題の詳細から戻ったときに同じ表示に戻る。切り替えは履歴を増やさない（置き換え）。知らないタブ・タブが無いときは間違いノート、その一覧に無い科目は全科目として扱う。
+- タブは幅いっぱいの3つの切り替え（ラジオボタン。`SegmentedControl`。並びはホームの「今日の復習」の行と同じ）。選んだタブは色だけでなく下線でも示す。押した瞬間に切り替える（`flushSync`）。3つが同じ幅で、標準の文字の大きさでは iPhone の幅で折り返さない。文字が大きいときは「間違い／ノート」「ブック／マーク」の区切りでだけ折り返す（`<wbr>` と `word-break: keep-all`。読み上げの名前は変わらない）。
+- 一覧は科目 → 番号の順（`LearningRecords.notebook`・`dueForReview`）。行には問題 ID・分類・難易度だけを出す（問題文は出さない。S4 と同じ）。右には、復習の日は予定日（「予定日 今日」「予定日 2日前」）、間違いノートは「連続正解 1 / 2」、ブックマークは最後の回答（「○ 正解」「✗ 不正解」「未回答」。○✗ は S4 と同じ色）。
+- 復習の日のタブ（PR 15）は、予定日が今日以前の問題（2.4）。一覧の上に「間違えた問題は翌日に復習の日が来ます。予定日以降に正解するたびに 3・7・14・30日後へ延び、最後まで正解すると外れます。」（間隔は `REVIEW_INTERVALS_DAYS` から作る）。「今日」は `useNow`（ホームと同じく0時と前面に戻ったときに切り替える）。
+- ［n問を解く］は、表示している一覧（タブと科目で絞ったもの）を順番どおりにすべて出す演習を始める（条件は `{ subjects: 絞った科目, status: 'due' | 'mistakes' | 'bookmarked', order: 'sequential', limit: null }`。前回の条件 `lastCriteria` は変えない）。途中の演習があれば S2 と同じ確認ダイアログを出す。S2 と同じく、S3 は履歴のこの画面を置き換えて開く。
+- 空のとき: 復習の日は「今日復習する問題はありません」と上の決まり、間違いノートは「間違いノートは空です」「間違えた問題がここに入ります。2回続けて正解すると外れます。」、ブックマークは「ブックマークはありません」「演習や問題の詳細で ☆ を押すと、ここに入ります。」。
 
 #### S6 教材の取り込み
 ```
@@ -1635,6 +1648,7 @@ mochimono-check は変更しない。必要なファイルを写して使う。�
   - ブックマーク（PR 10）: S3 の ☆ → 次の問題では付いていない → 再読み込みしても残る → S8 のブックマークのタブ（最後の回答）→ タブの切り替えで URL が変わる → S2 の対象「ブックマーク」で「該当 1問」→ S5 で ☆ を外す → 戻ると空。2冊で科目のチップで絞る → URL に入り、S5 から戻っても同じ →［n問を解く］はその科目だけ。
   - 模試（PR 13）: 6冊を取り込む → ホームの模試のカード → S9（既定は 29問・20分）→ 始める → 選ぶだけで採点が出ない・見直すの印 → 26問に答えて3問を残す → D2 で「答えた 26問・未回答 3問・見直す 1問」と番号から移る → 時間が進む → ×でホームに戻ると「途中の模試があります」と締め切りの時刻 → 続きから → 終了して採点（確認に未回答・見直すの数）→ S11 の得点・科目ごと（5・5・5・5・5・4）・開くと解説・間違い・未回答だけに絞る → 戻ると S9 の結果の一覧 → ホームの間違いノートに模試で間違えた数。時間（時計を進められるようにして `fastForward`）: 1冊だけなら取り込んだ科目だけの知らせ → 閉じている間に進む（開き直すと残りが減っている）→ 残り5分から「残りわずか」→ 開いたまま 0 になると時間切れで結果へ。閉じている間に締め切りを過ぎた模試は、ホームでは途中の模試にならず結果の一覧に入る。
   - 学習診断（PR 14）: 2冊を取り込む → ホームの学習診断のカード → 答えていないので未回答の多い分野（30問）から3つ → 「すぐに解く」で大分類A の10問を4問正解 → 大分類A が「正答率 40%（回答済み 10問）」で一番上、次が未回答の分野 → 科目の行（40%・すべての回答では 40%）を開くと大分類ごと → 難易度ごと（基礎 100%・標準 20%・応用 0%）→［解く］で大分類A の演習（S3 の分類の行）→ ×でホーム（「続きから」の見出しに分野）→ 未回答の分野の［解く］は途中の演習を確かめてから、続きの未回答から順番どおり。教材が無ければ取り込みの案内。
+  - 間隔をあけた復習（PR 15）: 12/10 に間違える → その日はホームの「復習の日が来た問題」が 0問 → 翌日に前面に戻ると（`focus`）1問 → 12/13 に S8 の復習の日のタブ（「予定日 2日前」と決まりの説明）→［1問を解く］（途中の演習の確認）→ 正解 → 0問で空（間違いノートには残る）→ 12/15 もまだ空 → 12/16 に「予定日 今日」。S2 の対象「復習の日が来た問題」は当日 0問・翌日は間違えた 2問だけ → 始める → ホームの「続きから」の見出しに「復習の日」。
   - オフライン（PR 16）: 本番ビルドで取り込んだ後、通信を切って再読み込みし、演習できる。
 - 失敗したら `test-results/`（スクリーンショット）を CI に残す。中身は架空の問題だけ。
 

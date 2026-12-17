@@ -2,6 +2,7 @@ import { FINISHED_SESSIONS_KEEP } from '../../config/quiz';
 import { Answer } from '../../domain/learning/Answer';
 import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
 import { LearningRecords } from '../../domain/learning/LearningRecords';
+import type { ReviewContext, ReviewPolicy } from '../../domain/learning/ReviewPolicy';
 import type { ChoiceKey } from '../../domain/question/ChoiceKey';
 import { ChoiceOrder } from '../../domain/question/ChoiceOrder';
 import type { Question } from '../../domain/question/Question';
@@ -14,6 +15,7 @@ import type { QuizSessionRepository } from '../../domain/quiz/QuizSessionReposit
 import type { Clock } from '../../domain/shared/Clock';
 import { DomainError } from '../../domain/shared/errors';
 import type { IdGenerator } from '../../domain/shared/IdGenerator';
+import { LocalDate } from '../../domain/shared/LocalDate';
 import type { Random } from '../../domain/shared/Random';
 import type { SerialExecutor } from '../SerialExecutor';
 import type { SettingsStore } from '../settings/SettingsStore';
@@ -32,12 +34,14 @@ export class QuizService {
     private readonly ids: IdGenerator,
     private readonly random: Random,
     private readonly serial: SerialExecutor,
+    /** 「復習の日が来た問題」の決め方（design.md 2.4） */
+    private readonly review: ReviewPolicy,
   ) {}
 
   /** 条件に合う問題の数（問題数の上限は数えない。出題条件の画面の「該当 n問」） */
   async countMatching(criteria: QuizCriteria): Promise<number> {
     const [questions, records] = await Promise.all([this.questions.findAll(), this.learningRecords()]);
-    return countMatching(questions, records, criteria);
+    return countMatching(questions, records, criteria, this.reviewContext());
   }
 
   /**
@@ -48,7 +52,7 @@ export class QuizService {
   start(criteria: QuizCriteria): Promise<QuizSession> {
     return this.serial.run(async () => {
       const [questions, records] = await Promise.all([this.questions.findAll(), this.learningRecords()]);
-      const questionIds = selectQuestions(questions, records, criteria, this.random);
+      const questionIds = selectQuestions(questions, records, criteria, this.random, this.reviewContext());
       return this.begin(criteria, questionIds, null);
     });
   }
@@ -119,13 +123,18 @@ export class QuizService {
     return this.move(sessionId, (session, now) => session.next(now));
   }
 
-  /** 演習・回答・問題が変わったら知らせる（別のタブでの変更も）。戻り値で購読をやめる */
-  /** 回答とブックマークから、全問題分の記録（対象の「未回答だけ」「間違いノート」「ブックマーク」に使う） */
+  /** 回答とブックマークから、全問題分の記録（対象の「未回答だけ」「間違いノート」「ブックマーク」「復習の日が来た問題」に使う） */
   private async learningRecords(): Promise<LearningRecords> {
     const [answers, bookmarks] = await Promise.all([this.records.findAnswers(), this.records.findBookmarks()]);
     return LearningRecords.from(answers, bookmarks);
   }
 
+  /** 「復習の日が来た問題」の方式と今日（時計の端末ローカルの日付） */
+  private reviewContext(): ReviewContext {
+    return { policy: this.review, today: LocalDate.fromDate(this.clock.now()) };
+  }
+
+  /** 演習・回答・問題が変わったら知らせる（別のタブでの変更も）。戻り値で購読をやめる */
   subscribe(listener: () => void): () => void {
     const unsubscribes = [this.sessions.subscribe(listener), this.records.subscribe(listener), this.questions.subscribe(listener)];
     return () => {
