@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { Bookmark } from '../domain/learning/Bookmark';
 import type { LearningRecordRepository } from '../domain/learning/LearningRecordRepository';
 import { answerTo } from './answers';
 import { fictionalQuestionModel } from './fictionalTextbook';
@@ -16,6 +17,7 @@ export function describeLearningRecordRepositoryContract(
       const repo = await create();
       expect(await repo.findAnswers()).toEqual([]);
       expect(await repo.findAnswersOf(q1.id)).toEqual([]);
+      expect(await repo.findBookmarks()).toEqual([]);
       expect(await repo.takeSkippedCount()).toBe(0);
     });
 
@@ -52,6 +54,25 @@ export function describeLearningRecordRepositoryContract(
       expect(listener).toHaveBeenCalledTimes(1);
       unsubscribe();
       await repo.addAnswer(answerTo(q1, { at: '2026-12-17T04:00:00.000Z' }));
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    it('ブックマークは問題ごとに1つ（保存し直すと置き換え、外したものも残る）。問題 ID の順', async () => {
+      const repo = await create();
+      await repo.saveBookmark(Bookmark.create(q2.id, true, new Date('2026-12-17T03:00:00.000Z')));
+      await repo.saveBookmark(Bookmark.create(q1.id, true, new Date('2026-12-17T03:00:00.000Z')));
+      await repo.saveBookmark(Bookmark.create(q1.id, false, new Date('2026-12-17T04:00:00.000Z')));
+      expect((await repo.findBookmarks()).map((b) => b.toSnapshot())).toEqual([
+        { questionId: q1.id, bookmarked: false, updatedAt: new Date('2026-12-17T04:00:00.000Z') },
+        { questionId: q2.id, bookmarked: true, updatedAt: new Date('2026-12-17T03:00:00.000Z') },
+      ]);
+    });
+
+    it('ブックマークを保存するたびに購読者に知らせる', async () => {
+      const repo = await create();
+      const listener = vi.fn();
+      repo.subscribe(listener);
+      await repo.saveBookmark(Bookmark.create(q1.id, true, new Date('2026-12-17T03:00:00.000Z')));
       expect(listener).toHaveBeenCalledTimes(1);
     });
 

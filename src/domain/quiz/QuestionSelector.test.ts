@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { answerTo } from '../../testing/answers';
 import { fictionalQuestionModel } from '../../testing/fictionalTextbook';
 import { SeededRandom } from '../../testing/SeededRandom';
+import { Bookmark } from '../learning/Bookmark';
 import { LearningRecords } from '../learning/LearningRecords';
 import type { Question } from '../question/Question';
+import { QuestionId } from '../question/QuestionId';
 import { countMatching, selectQuestions } from './QuestionSelector';
 import { quizCriteria, type QuizCriteria } from './QuizCriteria';
 
@@ -35,6 +37,37 @@ describe('selectQuestions', () => {
     const ids = selectQuestions(questions, records, criteria({ status: 'unanswered', limit: 2 }), new SeededRandom());
     expect(numbersOf(ids)).toBe('GK01-0003 GK01-0004');
     expect(countMatching(questions, records, criteria({ status: 'unanswered' }))).toBe(18);
+  });
+
+  it('間違いノート: 一度でも間違え、まだ2回続けて正解していない問題だけ', () => {
+    const q = (id: string) => questions.find((x) => x.id === id)!;
+    const records = LearningRecords.from([
+      answerTo(q('GK01-0001'), { at: '2026-12-01T00:00:00Z', correct: false }),
+      answerTo(q('GK01-0002'), { at: '2026-12-01T00:00:00Z', correct: false }),
+      answerTo(q('GK01-0002'), { at: '2026-12-02T00:00:00Z', correct: true }),
+      answerTo(q('GK01-0002'), { at: '2026-12-03T00:00:00Z', correct: true }), // 卒業
+      answerTo(q('GK02-0005'), { at: '2026-12-01T00:00:00Z', correct: false }),
+      answerTo(q('GK02-0005'), { at: '2026-12-02T00:00:00Z', correct: true }),
+      answerTo(q('GK02-0006'), { at: '2026-12-01T00:00:00Z', correct: true }), // 間違えていない
+    ]);
+    const ids = selectQuestions(questions, records, criteria({ status: 'mistakes' }), new SeededRandom());
+    expect(numbersOf(ids)).toBe('GK01-0001 GK02-0005');
+  });
+
+  it('ブックマーク: ☆ が付いている問題だけ（外したものは入らない）', () => {
+    const now = new Date('2026-12-01T00:00:00Z');
+    const later = new Date('2026-12-02T00:00:00Z');
+    const records = LearningRecords.from(
+      [],
+      [
+        Bookmark.create(QuestionId.parse('GK02-0003'), true, now),
+        Bookmark.create(QuestionId.parse('GK01-0007'), true, now),
+        Bookmark.create(QuestionId.parse('GK01-0004'), false, now),
+      ],
+    );
+    expect(numbersOf(selectQuestions(questions, records, criteria({ status: 'bookmarked' }), new SeededRandom()))).toBe('GK01-0007 GK02-0003');
+    const unmarked = LearningRecords.from([], [Bookmark.create(QuestionId.parse('GK02-0003'), true, now), Bookmark.create(QuestionId.parse('GK02-0003'), false, later)]);
+    expect(countMatching(questions, unmarked, criteria({ status: 'bookmarked' }))).toBe(0);
   });
 
   it('シャッフル: 全体を並べ替えてから問題数で切る（同じ種なら同じ順）', () => {

@@ -109,6 +109,7 @@ g-kentei-study/
 │   ├── import.spec.ts
 │   ├── quiz.spec.ts
 │   ├── setup.spec.ts             # 出題条件・ホームの科目の一覧・設定（シャッフル・文字の大きさ）
+│   ├── notebook.spec.ts          # 間違いノート（2回続けて正解で外れる）・ブックマーク・科目で絞る
 │   └── offline.spec.ts           # 本番ビルドでオフラインでも解ける（仕上げの PR）
 ├── public/
 │   └── icons/                    # PWA のアイコン（自作。icon.svg・icon-maskable.svg から 192・512・maskable・apple-touch-icon 180・favicon の PNG を作る）
@@ -164,7 +165,7 @@ g-kentei-study/
     │   │   ├── Answer.ts         # 1回の回答
     │   │   ├── LearningRecord.ts # 問題ごとの履歴と、そこから導く状態
     │   │   ├── LearningRecords.ts# 全問題分の記録（科目ごとの集計）
-    │   │   ├── Bookmark.ts       # （第2段階）
+    │   │   ├── Bookmark.ts       # ☆（外しても消さずに bookmarked: false で残す）
     │   │   ├── LearningRecordRepository.ts
     │   │   ├── (第2段階) StudyPlan.ts       # 試験日までの日数・今日の目標
     │   │   ├── (第3段階) ReviewPolicy.ts    # 間隔をあけた復習の予定
@@ -207,7 +208,7 @@ g-kentei-study/
     │   │   ├── recordLabel.ts    # 壊れたレコードのログに出す名前（ID だけ）
     │   │   └── changeChannel.ts  # 別タブへの変更通知（BroadcastChannel）
     │   ├── repository/           # InMemory*Repository（テスト・開発用）・並び順と保存の前の確かめ（questionOrder.ts・sessionOrder.ts）
-    │   ├── serialization/        # Mapper（QuestionMapper・AnswerMapper・QuizSessionMapper）・migrations・fieldReaders・errors
+    │   ├── serialization/        # Mapper（QuestionMapper・AnswerMapper・QuizSessionMapper・BookmarkMapper）・migrations・fieldReaders・errors
     │   ├── settings/LocalSettingsStore.ts   # localStorage の1キー
     │   ├── (第2段階) backup/BackupFileGateway.ts / JsonBackupSerializer.ts
     │   ├── storageKeys.ts        # 保存の名前（すべて `g-kentei-study:` で始まる。3.6）
@@ -235,20 +236,21 @@ g-kentei-study/
         │   ├── QuestionDetailPage.tsx# S5
         │   ├── ImportPage.tsx        # S6（開いたときに読み込む）
         │   ├── SettingsPage.tsx      # S7（開いたときに読み込む）
+        │   ├── NotebookPage.tsx      # S8 間違いノート・ブックマーク（タブと科目は URL に入れる）
         │   ├── NotFoundPage.tsx
-        │   ├── (第2段階) NotebookPage.tsx
         │   └── (第3段階) MockExamSetupPage / MockExamPage / MockExamResultPage / StatsPage
         ├── components/
         │   ├── ChoiceButton.tsx      # 選択肢の行（行全体がボタン。答えた後は ○ 正解・✗ あなたの回答・教材の記号）
         │   ├── AnswerVerdict.tsx     # ○ 正解 / ✗ 不正解（色・記号・文字。読み上げの文）
         │   ├── ExplanationList.tsx   # 肢ごとの解説・総合解説（読む順。5.3 S3）
-        │   ├── ContinueCard.tsx / QuickStartCard.tsx / SubjectCard.tsx / ProgressBar.tsx
-        │   ├── Chips.tsx             # 複数選べるチップ（ToggleChips）・1つを選ぶチップ（ChoiceChips。ラジオボタン）
+        │   ├── ContinueCard.tsx / QuickStartCard.tsx / ReviewCard.tsx（今日の復習）/ SubjectCard.tsx / ProgressBar.tsx
+        │   ├── BookmarkButton.tsx    # ヘッダーの ☆（S3・S5。押した値をすぐ見せ、保存の通知で読み直す）
+        │   ├── Chips.tsx             # 複数選べるチップ（ToggleChips）・1つを選ぶチップ（ChoiceChips。ラジオボタン）・画面の中のタブ（SegmentedControl）
         │   ├── ImportReportView.tsx  # 取り込みの冊ごとの結果（✓ ⚠ ？ ✗・番号と理由・科目の選択・同じ科目）
         │   ├── LoadError.tsx / DataVersionScreen.tsx # 読み込めない（新しい版のデータ・保存できない）・ほかのタブが新しい版で開いた
         │   ├── Modal.tsx / ConfirmDialog.tsx / BottomActionBar.tsx / PageHeader.tsx
         │   ├── ErrorBoundary.tsx / ErrorDetails.tsx / StatusMessage.tsx / icons.tsx
-        ├── format/                   # 表示専用の整形（割合・時間・問題点の文言・難易度の名前など。演習・結果・詳細・出題条件の文言は quiz.ts、ホームは home.ts）
+        ├── format/                   # 表示専用の整形（割合・時間・問題点の文言・難易度の名前など。演習・結果・詳細・出題条件の文言は quiz.ts、ホームは home.ts、間違いノート・ブックマークは notebook.ts）
         ├── hooks/                    # useActiveQuiz（途中の演習と今の問題）・useLoad（読み込みと変更の通知での読み直し）・useTextbooks・useElapsed（elapsedTimer.ts）・useFontSizeSetting（文字の大きさを html に）・（第2段階）useNow など。importBooks.ts（取り込みの画面の状態）・quizSetup.ts（出題条件の初期値）
         ├── staleVersion.ts           # 新しい版の公開後に一度だけ読み込み直す
         ├── ServiceContext.tsx
@@ -405,23 +407,25 @@ export interface TextbookReport {
 
 | メソッド | 説明 |
 |---|---|
-| `static of(questionId, answers, bookmark?)` | 回答を時刻順に並べて持つ |
-| `withAnswer(answer): LearningRecord` | 回答を足した新しい記録 |
+| `static of(questionId, answers, bookmark?)` | 回答を時刻順に並べて持つ（ほかの問題のブックマークなら `ValidationError`） |
+| `withAnswer(answer)` / `withBookmark(bookmark)` | 回答・ブックマークを足した（置き換えた）新しい記録 |
 | `isAnswered(): boolean` | 1回以上答えたか |
 | `attemptCount()` / `correctCount()` | 回数 |
 | `latest(): Answer \| null` / `isLatestCorrect(): boolean` | 最新の回答（科目の正答率に使う。8.2 Q12） |
 | `firstAnsweredAt(): Date \| null` | 初めて答えた日時（今日の目標に使う） |
 | `consecutiveCorrect(): number` | 最新から数えた連続正解の数 |
-| `isInMistakeNotebook(): boolean` | （第2段階）間違いノートに載っているか。一度でも間違え、最後に間違えた後の正解が2回未満（2回連続で正解したら卒業。同じ日の2回でもよい。また間違えたら戻る。8.2 Q7） |
-| `isBookmarked(): boolean` | （第2段階） |
+| `hasMistake(): boolean` | 一度でも間違えたか |
+| `isInMistakeNotebook(): boolean` | 間違いノートに載っているか。一度でも間違え、最後に間違えた後の正解が `MISTAKE_GRADUATION_STREAK`（2）回未満（2回連続で正解したら卒業。同じ日の2回でもよい。また間違えたら戻る。8.2 Q7） |
+| `isBookmarked(): boolean` | ☆ が付いているか（外したブックマークは付いていない） |
 
 #### `LearningRecords`（全問題分）
-- `static from(answers, bookmarks)`、`of(id)`（記録が無ければ空の記録）。
+- `static from(answers, bookmarks)`、`of(id)`（記録が無ければ空の記録）。同じ問題のブックマークが2つあれば `updatedAt` の新しいほう（同じ時刻なら後のほう）を使う（将来の同期で後勝ちにするため）。
 - `overview(questions): LearningOverview` … 科目ごとの「取り込んだ問題数・回答済みの問題数・最新の回答が正解の問題数」と全体の合計。ホームの科目の一覧に使う。
 - `latestAccuracy(counts)` … 正答率（回答済みの問題のうち、最新の回答が正解の割合。0〜1。答えていなければ `null`。8.2 Q12）。
+- `notebook(questions): Notebook` … 間違いノートとブックマークの一覧（`{ mistakes, bookmarks }`。それぞれ `{ question, record }` の並びで、渡した問題の順。いまある問題だけ）。S8 とホームの「今日の復習」に使う。
 
-#### （第2段階）`Bookmark`
-`{ questionId, bookmarked: boolean, updatedAt: Date }`。外したときも消さずに `bookmarked: false` で残す（将来の同期で「後から外した」が分かるように。8.3）。
+#### `Bookmark`（第2段階）
+`{ questionId, bookmarked: boolean, updatedAt: Date }`。外したときも消さずに `bookmarked: false` で残す（将来の同期で「後から外した」が分かるように。8.3）。`Bookmark.create(questionId, bookmarked, now)`・`restore(snapshot)`（保存したものを読むとき。日時と真偽を確かめる）・`toSnapshot()`。
 
 #### （第2段階）`StudyPlan`（試験日までの日数と今日の目標）
 - `StudyPlan.of(examDate: LocalDate)`
@@ -452,7 +456,7 @@ export interface ReviewPolicy {
 |---|---|---|
 | `subjects` | `readonly SubjectCode[]` | 空ならすべての科目（取り込んだもの） |
 | `difficulties` | `readonly Difficulty[]` | 空ならすべて |
-| `status` | `'all' \| 'unanswered'`（第2段階で `'mistakes' \| 'bookmarked'`、第3段階で `'due'`） | 対象 |
+| `status` | `'all' \| 'unanswered' \| 'mistakes' \| 'bookmarked'`（第3段階で `'due'`） | 対象。間違いノートは `isInMistakeNotebook`、ブックマークは `isBookmarked` で選ぶ（PR 10） |
 | `categories` | `readonly { subject, major }[]`（第3段階） | 診断の提案から始めるとき |
 | `order` | `'sequential' \| 'shuffled'` | 順番どおり（科目 → 番号）／シャッフル |
 | `limit` | `number \| null` | 問題数（null はすべて） |
@@ -587,12 +591,16 @@ export class QuizService {
 - `retry` は元の演習の `wrongIds()`・`skippedIds()` のうち、今ある問題だけを元の順のまま出す新しい演習を始める（`start` と同じく途中の演習を終わりにし、残す数で切る）。条件は元の演習の `criteria` を引き継ぎ、`retryOf` に元の演習と種類を入れる。選択肢の表示の順は設定（シャッフル）で決め直す。問題が1問も無ければ `ValidationError`。
 
 #### `LearningService`
-- `overview(): Promise<LearningOverview>`（ホームの科目の一覧）、`recordOf(id)`（問題の詳細の履歴）。
+- `new LearningService(questions, records, clock, serial)`。
+- `overview(): Promise<LearningOverview>`（ホームの科目の一覧）、`recordOf(id)`（問題の詳細の履歴とブックマーク。☆ も使う）。
+- `notebook(): Promise<Notebook>`（間違いノートとブックマークの一覧。S8・ホームの「今日の復習」）。
+- `setBookmark(id, bookmarked)`（☆ を付ける・外す。`Bookmark.create(id, bookmarked, clock.now())` を `serial` の中で保存する）。
+- `subscribe` は回答・ブックマーク・問題の変更を知らせる（別のタブでの変更も）。
+- （第2段階）`todayGoal()`（試験日の設定から。PR 12）。
+- （第3段階）`stats()`・`recommendations()`・`dueForReview()`。
 
 #### `SkippedRecordsService`
-- `takeReport(): Promise<SkippedRecordsReport | null>` … 3つのリポジトリの「読み込めなかった（壊れた）レコード」の報告をまとめて返す（`{ questions: SkippedQuestionsReport | null, records: number }`。回答と演習は数の合計）。報告はリポジトリが読み込んだときに溜まるので、ホームは読み込みが終わってから1回呼ぶ（3.3）。
-- （第2段階）`setBookmark(id, bookmarked)`・`notebook()`（間違いノートとブックマークの一覧）・`todayGoal()`（試験日の設定から）。
-- （第3段階）`stats()`・`recommendations()`・`dueForReview()`。
+- `takeReport(): Promise<SkippedRecordsReport | null>` … 3つのリポジトリの「読み込めなかった（壊れた）レコード」の報告をまとめて返す（`{ questions: SkippedQuestionsReport | null, records: number }`。回答・ブックマーク・演習は数の合計）。報告はリポジトリが読み込んだときに溜まるので、ホームは読み込みが終わってから1回呼ぶ（3.3）。
 
 #### `SettingsStore`（`application/settings/`。インターフェース。実装は `LocalSettingsStore`）
 ```ts
@@ -645,16 +653,18 @@ export interface LearningRecordRepository {
   /** すべての回答（時刻の順）。数千件の想定なので全件で扱う */
   findAnswers(): Promise<Answer[]>;
   findAnswersOf(id: QuestionId): Promise<Answer[]>;
-  /** 読み込めなかった（壊れた）回答のレコードの数を1回だけ報告する（以後は 0。3.3） */
+  /** 読み込めなかった（壊れた）回答・ブックマークのレコードの数を1回だけ報告する（以後は 0。3.3） */
   takeSkippedCount(): Promise<number>;
-  findBookmarks(): Promise<Bookmark[]>;                 // 第2段階（PR 10 で足す）
-  saveBookmark(bookmark: Bookmark): Promise<void>;      // 第2段階（PR 10 で足す）
+  /** すべてのブックマーク（外したものも。問題 ID の順） */
+  findBookmarks(): Promise<Bookmark[]>;
+  /** 同じ問題のブックマークは置き換える（外すときも消さない） */
+  saveBookmark(bookmark: Bookmark): Promise<void>;
   /** バックアップの読み込み。回答とブックマークを1つのトランザクションで置き換える（途中で失敗したら元のまま。PR 11 で足す） */
   replaceAll(data: { answers: readonly Answer[]; bookmarks: readonly Bookmark[] }): Promise<void>;
   subscribe(listener: () => void): () => void;
 }
 ```
-- 回答は一度読んだらメモリに持ち、足したとき・ほかのタブの通知で読み直す（`IndexedDbQuestionRepository` と同じ）。同じ ID の回答を2回足しても1つ（`put`）。
+- 回答とブックマークは1つの読み取りのトランザクションで一緒に読んでメモリに持ち、足したとき・ほかのタブの通知で読み直す（`IndexedDbQuestionRepository` と同じ）。同じ ID の回答を2回足しても1つ（`put`）。
 
 `src/domain/quiz/QuizSessionRepository.ts`
 第1段階は演習（`QuizSession`）だけを扱う形（`findActive(): Promise<QuizSession | null>`）にし、模試（PR 13）で `kind` と `MockExam` を足す。`sessions` ストアの `kind` が `'practice'` 以外のレコードは読まない（整理でも消さない）。
@@ -758,10 +768,11 @@ export class StorageUnavailableError extends Error {}
 ```
 - `retryOf` は結果の画面からのやり直しなら `{ "sessionId": "…", "which": "wrong" }`（`"skipped"` も）。PR 8 で足した項目で、項目が無いレコード（PR 7 の版で保存したもの）は `null` として読む。読み方を広げただけなので DB の版は上げない。
 
-`bookmarks`（第2段階）
+`bookmarks`（第2段階。PR 10 で使い始めた。ストアは版1で作ってあるので DB の版は上げない）
 ```json
 { "questionId": "GK02-0003", "bookmarked": true, "updatedAt": "…" }
 ```
+- 読み書きは `BookmarkMapper`。壊れたレコードは回答と同じく読み飛ばして数える（ログは問題 ID だけ。ID が読めなければ「（ID 不明）」）。
 
 - 読み込みは mochimono-check の `fieldReaders`（`requireString` など）で1件ずつ確かめる。壊れたレコードは読み飛ばして `console.warn`（中身は出さない。回答・演習は ID だけ）し、画面に「読み込めない記録がありました」を1回出す（mochimono-check の `takeSkippedDataReport` と同じ考え方）。問題が壊れていたら、その科目を取り込み直すよう案内する。
   - 報告は `QuestionRepository.takeSkippedReport`（数と科目）・`LearningRecordRepository.takeSkippedCount`・`QuizSessionRepository.takeSkippedCount`（数）。問題と回答はメモリに持つので1回の起動で1回だけ、演習は読むたびに読むので、まだ報告していないレコードの数（同じレコードは1回だけ数える）。
@@ -1048,7 +1059,7 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 | D2 | 問題の一覧シート | （S10 の上） | 番号の格子（答えた／見直す／未回答） | 3 |
 | E | エラーの画面 | — | 想定外のエラー・新しいバージョンのデータ・保存領域が使えない（5.5） | 1 |
 
-- 毎日使う画面（S1〜S5）は最初に読み込み、S6・S7 と第3段階の画面はルートの `lazy` で開いたときに読み込む（mochimono-check と同じ。プリキャッシュに入るのでオフラインでも開ける。pdf.js だけは除く）。
+- 毎日使う画面（S1〜S5・S8）は最初に読み込み、S6・S7 と第3段階の画面はルートの `lazy` で開いたときに読み込む（mochimono-check と同じ。プリキャッシュに入るのでオフラインでも開ける。pdf.js だけは除く）。
 
 ### 5.2 画面遷移
 
@@ -1091,9 +1102,10 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 │ （途中が無いときは「すぐに解く」:   │
 │   全科目・未回答から10問 [始める]） │
 │                                    │
-│ 今日の復習（第2段階〜）              │
+│ 今日の復習                          │
 │ ┌──────────────────────────────┐ │
-│ │ 間違いノート 8問   [ 復習する ] │ │
+│ │ 間違いノート            8問  › │ │ ← 行ごとに S8 のそのタブ
+│ │ ブックマーク            3問  › │ │
 │ └──────────────────────────────┘ │
 │ 試験まで 23日・今日の目標 27問（済 5）│（第2段階）
 │                                    │
@@ -1114,6 +1126,7 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 - カードと科目の一覧は、両方を読み終えてから出す（後からカードが出て一覧が下にずれないように）。
 - 科目のカードは「答えた問題 / 取り込んだ問題」（`45 / 150問`）・進み具合の棒・「正答率 72%」。正答率は「回答済みの問題のうち、最新の回答が正解の割合」（`latestAccuracy`。8.2 Q12）で、四捨五入。回答が無ければ「正答率 —」。読めなかった問題がある冊は「⚠ 2問を読めませんでした。設定から取り込み直せます」を添える。
 - 取り込んだ科目のカードは全体がリンクで、その科目を選んだ S2（`#/quiz/new?subject=GK02`）を開く（右端に ›）。
+- 「今日の復習」（PR 10）は教材が1冊以上あるとき、続きからのカードと科目の一覧のあいだに出す。間違いノートとブックマークの数（0問でも出す）。行はそれぞれ S8 の `?tab=mistakes`・`?tab=bookmarks` へのリンク。第3段階で復習の日が来た問題を足す（PR 15）。
 - 下部の［問題を解く］は教材が1冊以上あるときだけ出し、前回の条件の S2 を開く。
 - 読み込めない（壊れた）レコードを読み飛ばしていたら、一番上に黄色の知らせを1回出す（3.3）。
 
@@ -1125,7 +1138,8 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 │ 科目   [全科目] [基礎・歴史] [機械学習]│ 複数選べるチップ（短い名前）
 │        [DL基礎] [DL応用] [社会実装] … │
 │ 難易度 [基礎] [標準] [応用]          │ 選ばなければすべて
-│ 対象   (●すべて) (○未回答だけ)       │ 第2段階で 間違いノート・ブックマーク
+│ 対象   (●すべて) (○未回答だけ)       │
+│        (○間違いノート) (○ブックマーク) │
 │ 順番   (●順番どおり) (○シャッフル)   │
 │ 問題数 [10] [20] [30] [すべて]       │
 │                                    │
@@ -1138,13 +1152,14 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 - 科目のカードから開いたとき（`?subject=GK02`）は、科目だけその科目にする（ほかは前回の条件）。取り込んでいない科目は押せないチップ（破線）にし、前回の条件にあっても外す（外して空になれば全科目）。
 - 科目は「全科目」のチップ（選んでいない＝すべて）と6科目のチップ（`aria-pressed` のボタン）。難易度も複数選べるチップ。対象・順番・問題数は1つを選ぶチップ（ラジオボタン）。選んだチップは色だけでなく ✓ でも示す。
 - 問題数の選択肢は `QUESTION_COUNT_OPTIONS`（`src/config/quiz.ts`。10・20・30・すべて）。
+- 対象は「すべて」「未回答だけ」「間違いノート」「ブックマーク」（PR 10）。「続きから」のカードの見出しでは「全科目・間違いノート」のように出す（`criteriaText`）。
 - 「該当 n問」は `QuizService.countMatching`（問題数は数えない）。出す数が該当より少なければ「（このうち 10問を出します）」、そうでなければ「（すべて出します）」。0問なら「条件に合う問題がありません。条件を変えてください」を添え、［始める］は押せない。
 - 教材が1冊も無いときは、ホームと同じ取り込みの案内を出す。
 
 #### S3 演習（答える前）
 ```
 ┌──────────────────────────────────┐
-│ ×     12 / 30            ☆（第2段階）│ 進み具合は細い棒でも出す
+│ ×     12 / 30                     ☆ │ 進み具合は細い棒でも出す
 │ GK02・架空の大分類A・標準              │ 小さく
 ├──────────────────────────────────┤
 │ 問題文（大きめの文字・広めの行間）      │
@@ -1161,6 +1176,7 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 └──────────────────────────────────┘
 ```
 - ヘッダーの「×」（読み上げでは「演習を中断してホームへ」）は履歴を1つ戻る（直接開いたときはホームへ）。見出しは「12 / 30」。
+- 右上の ☆（`BookmarkButton`。PR 10）はいまの問題のブックマーク。答える前でも後でも押せ、押すたびに付ける・外す。付いているときは塗りつぶした黄色の星（色だけでなく形と `aria-pressed` でも示す。読み上げは「ブックマーク」）。押した値をすぐに見せ、保存の通知で読み直す。保存に失敗したら元に戻し、読み上げの名前を「ブックマーク（保存できませんでした）」にする。問題が変わるたびに作り直す（前の問題の印を出さない）。今の問題が見つからないときは出さない。
 - 今の問題が見つからない（教材を削除した科目の問題）ときは「この問題は見つかりません（教材を削除した科目の問題です）。とばして次へ進めます。」と［とばす］。途中の演習が無いのに開いたら「途中の演習はありません。」と［ホームへ］。
 - 問題ごとに選択肢のボタンを作り直す（前の問題のボタンを次の問題に使い回さない。続けて押したときに前の問題のつもりで次の問題に答えないように）。保存に失敗したら、その問題の下にエラーを出し、もう一度押せる。
 
@@ -1223,6 +1239,31 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 - 読むだけ（押せる選択肢は無い）。選択肢と記号は教材のまま（演習でシャッフルしていても、履歴の「アを選択」は教材の記号）。
 - 解説は正解の肢 → 総合解説 → 残りの肢の順（`explanationsInReadingOrder` に正解の肢を「選んだ肢」として渡す。見出しは「イ（正解）の解説」）。
 - 回答が無ければ「まだ答えていません。」。［戻る］は履歴を1つ戻る（直接開いたときはホームへ）。
+- 右上に S3 と同じ ☆（PR 10）。
+
+#### S8 間違いノート・ブックマーク（PR 10）
+```
+┌──────────────────────────────────┐
+│ ‹ ホーム          復習              │
+├──────────────────────────────────┤
+│ ┌──────────────┬──────────────┐ │
+│ │ ■間違いノート■ │  ブックマーク   │ │ 2つのタブ（下に数）
+│ │     8問       │     3問       │ │
+│ └──────────────┴──────────────┘ │
+│ 2回続けて正解すると外れます。         │ 間違いノートのタブだけ
+│ 科目 (✓全科目 8) (基礎・歴史 2) (機械学習 6)│ 2科目以上にあるときだけ
+│ ┌ GK02-0017               連続正解 1 / 2 ┐ │ タップで S5
+│ │ 架空の大分類A・標準                    │ │
+│ ┌ GK02-0042               連続正解 0 / 2 ┐ │
+├──────────────────────────────────┤
+│ [ 8問を解く ]                        │ 一覧が空なら出さない
+└──────────────────────────────────┘
+```
+- タブ（`?tab=mistakes|bookmarks`）と科目（`&subject=GK02`）は URL に入れる。問題の詳細から戻ったときに同じ表示に戻る。切り替えは履歴を増やさない（置き換え）。知らないタブは間違いノート、その一覧に無い科目は全科目として扱う。
+- タブは幅いっぱいの2つの切り替え（ラジオボタン。`SegmentedControl`）。選んだタブは色だけでなく下線でも示す。押した瞬間に切り替える（`flushSync`）。
+- 一覧は科目 → 番号の順（`LearningRecords.notebook`）。行には問題 ID・分類・難易度だけを出す（問題文は出さない。S4 と同じ）。右には、間違いノートは「連続正解 1 / 2」、ブックマークは最後の回答（「○ 正解」「✗ 不正解」「未回答」。○✗ は S4 と同じ色）。
+- ［n問を解く］は、表示している一覧（タブと科目で絞ったもの）を順番どおりにすべて出す演習を始める（条件は `{ subjects: 絞った科目, status: 'mistakes' | 'bookmarked', order: 'sequential', limit: null }`。前回の条件 `lastCriteria` は変えない）。途中の演習があれば S2 と同じ確認ダイアログを出す。S2 と同じく、S3 は履歴のこの画面を置き換えて開く。
+- 空のとき: 間違いノートは「間違いノートは空です」「間違えた問題がここに入ります。2回続けて正解すると外れます。」、ブックマークは「ブックマークはありません」「演習や問題の詳細で ☆ を押すと、ここに入ります。」。
 
 #### S6 教材の取り込み
 ```
@@ -1289,7 +1330,7 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
   - 文字の大きさ: 標準 17px（iOS の本文と同じ）・大 19px・特大 21px（設定）。行間は本文 1.75、選択肢 1.6。段落の間をあける。1行が長くなりすぎないよう、横長の画面では幅を 40em までにする。
   - 文字の色は背景に対して 4.5:1 以上（ライト・ダークの両方）。
   - 解説の見出し（「ウ（正解）の解説」「総合解説」）は太字で区切る。
-- **色の名前**（`tokens.css`）: 正解は `--color-success`（文字・枠）と `--color-success-soft`（背景）、誤りは `--color-danger` と `--color-danger-soft`。ライト・ダークの両方で、文字と背景の組み合わせが 4.5:1 以上になることを `tokens.test.ts` で確かめる。
+- **色の名前**（`tokens.css`）: 正解は `--color-success`（文字・枠）と `--color-success-soft`（背景）、誤りは `--color-danger` と `--color-danger-soft`。☆ を付けたときはヘッダーの上の `--color-bookmark`（黄色）。ライト・ダークの両方で、文字と背景の組み合わせが 4.5:1 以上になることを `tokens.test.ts` で確かめる。
 - **ダークモード**: `prefers-color-scheme` で切り替える（mochimono-check の `tokens.css` の作りを使い、色はこのアプリ用に変える）。
 - **読み上げ**: 固定バーは「操作」の領域、採点の結果は `role="status"`。ボタンの名前は見えている文字を含める。
 - **UI の文言は日本語**。
@@ -1421,6 +1462,8 @@ mochimono-check は変更しない。必要なファイルを写して使う。�
   - 結果: 最後まで進む（とばすも） → 結果の数と行 → 行から問題の詳細と回答の履歴 → 戻る → 間違えた問題をもう一度 → 結果 → ホームの「すぐに解く」。
   - 出題条件（PR 9）: 科目のカード → その科目を選んだ S2 → 難易度・問題数を変えるたびに「該当 n問」が変わる → 始める → 答える → ×でホームに戻る → 科目の進み具合と正答率。前回の条件を覚える（再読み込みしても）・途中の演習があれば確認ダイアログ・教材が無いときの案内。
   - 設定（PR 9）: 選択肢のシャッフルを切る → 教材の記号のまま出る。文字の大きさ → `html` の `data-font-size` と本文の大きさが変わり、再読み込みしても残る。
+  - 間違いノート（PR 10）: 間違える → ホームの「今日の復習」→ S8 に「連続正解 0 / 2」→［1問を解く］（途中の演習の確認）→ 正解 → まだ残る（1 / 2）→ もう一度正解 → 外れて空 → S2 の対象「間違いノート」も 0問。時刻は固定なので、回答の前後が分かるよう1回答えるごとに時計を進める。
+  - ブックマーク（PR 10）: S3 の ☆ → 次の問題では付いていない → 再読み込みしても残る → S8 のブックマークのタブ（最後の回答）→ タブの切り替えで URL が変わる → S2 の対象「ブックマーク」で「該当 1問」→ S5 で ☆ を外す → 戻ると空。2冊で科目のチップで絞る → URL に入り、S5 から戻っても同じ →［n問を解く］はその科目だけ。
   - オフライン（PR 16）: 本番ビルドで取り込んだ後、通信を切って再読み込みし、演習できる。
 - 失敗したら `test-results/`（スクリーンショット）を CI に残す。中身は架空の問題だけ。
 

@@ -18,6 +18,8 @@
   --color-on-accent: #ffffff;
   --color-header: #2d5aa0;
   --color-on-header: #ffffff;
+  /* ヘッダーの ☆ を付けたとき（ヘッダーの色の上に置く） */
+  --color-bookmark: #ffd54a;
   --color-danger: #c4382f;
   --color-on-danger: #ffffff;
   --color-danger-soft: #fdecea;
@@ -83,6 +85,7 @@
     --color-on-accent: #0b1424;
     --color-header: #1f3a66;
     --color-on-header: #f1f5fb;
+    --color-bookmark: #ffd54a;
     --color-danger: #f07167;
     /* 明るい赤の上は白では 4.5:1 に届かないので、濃い色の文字にする */
     --color-on-danger: #1a0c0b;

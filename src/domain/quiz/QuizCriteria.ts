@@ -2,8 +2,8 @@ import { DIFFICULTIES, isDifficulty, type Difficulty } from '../question/Difficu
 import { SUBJECT_CODES, isSubjectCode, type SubjectCode } from '../question/SubjectCode';
 import { ValidationError } from '../shared/errors';
 
-/** 対象（第2段階で 'mistakes'・'bookmarked'、第3段階で 'due' を足す） */
-export const QUIZ_STATUSES = ['all', 'unanswered'] as const;
+/** 対象: すべて・未回答だけ・間違いノート・ブックマーク（第3段階で 'due' を足す） */
+export const QUIZ_STATUSES = ['all', 'unanswered', 'mistakes', 'bookmarked'] as const;
 export type QuizStatus = (typeof QUIZ_STATUSES)[number];
 
 /** 順番どおり（科目 → 番号）／シャッフル */

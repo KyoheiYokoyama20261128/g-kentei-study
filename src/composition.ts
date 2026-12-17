@@ -88,7 +88,7 @@ export function createServices(options: CreateServicesOptions = {}): Services {
   return {
     textbookImport: new TextbookImportService(reader, questions, clock, serial),
     quiz: new QuizService(questions, learningRecords, sessions, settings, clock, ids, random, serial),
-    learning: new LearningService(questions, learningRecords),
+    learning: new LearningService(questions, learningRecords, clock, serial),
     skippedRecords: new SkippedRecordsService(questions, learningRecords, sessions),
     settings,
     clock,

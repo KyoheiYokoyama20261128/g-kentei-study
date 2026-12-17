@@ -1,7 +1,9 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
 import { FINISHED_SESSIONS_KEEP } from '../../config/quiz';
+import { Bookmark } from '../../domain/learning/Bookmark';
 import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
+import { QuestionId } from '../../domain/question/QuestionId';
 import type { QuestionRepository } from '../../domain/question/QuestionRepository';
 import type { QuizSessionRepository } from '../../domain/quiz/QuizSessionRepository';
 import { DomainError, ValidationError } from '../../domain/shared/errors';
@@ -67,6 +69,18 @@ describe('QuizService.start', () => {
     expect(session.choiceOrders.some((o) => !o.isIdentity())).toBe(true);
     expect(session.startedAt).toEqual(START);
     expect((await sessions.findActive())?.toSnapshot()).toEqual(session.toSnapshot());
+  });
+
+  it('対象が間違いノート・ブックマークなら、その問題だけ（☆ はブックマークのストアから）', async () => {
+    const repos = await setup();
+    const { service, records } = repos;
+    const first = await service.start(testCriteria({ subjects: ['GK02'] }));
+    const correct = await correctKeyOf(repos, 'GK02-0001');
+    await service.answer(first.id, (['a', 'b', 'c', 'd'] as const).find((k) => k !== correct)!, 1000);
+    await records.saveBookmark(Bookmark.create(QuestionId.parse('GK01-0004'), true, START));
+    expect(await service.countMatching(testCriteria({ status: 'mistakes' }))).toBe(1);
+    expect((await service.start(testCriteria({ status: 'mistakes' }))).questionIds).toEqual(['GK02-0001']);
+    expect((await service.start(testCriteria({ status: 'bookmarked' }))).questionIds).toEqual(['GK01-0004']);
   });
 
   it('設定がシャッフルなしなら、選択肢は教材の順', async () => {

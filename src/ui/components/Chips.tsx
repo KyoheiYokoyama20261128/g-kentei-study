@@ -104,3 +104,42 @@ export function ChoiceChips<T>({
     </fieldset>
   );
 }
+
+/**
+ * 画面の中の表示の切り替え（間違いノート・ブックマークの2つのタブ。S8）。幅いっぱいの2つ以上のボタンで、1つを選ぶ（ラジオボタン）。
+ * 見出しは読み上げだけ
+ */
+export function SegmentedControl<T extends string>({
+  legend,
+  name,
+  options,
+  value,
+  onChange,
+}: {
+  legend: string;
+  name: string;
+  /** detail は名前の下に小さく出す（「8問」） */
+  options: readonly { value: T; label: string; detail?: string }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <fieldset className="segmented">
+      <legend className="visually-hidden">{legend}</legend>
+      {options.map((option) => (
+        <label key={option.value} className="segmented__option">
+          <input
+            type="radio"
+            className="chip__input"
+            name={name}
+            value={option.value}
+            checked={option.value === value}
+            onChange={() => onChange(option.value)}
+          />
+          <span>{option.label}</span>
+          {option.detail !== undefined && <span className="segmented__detail">{option.detail}</span>}
+        </label>
+      ))}
+    </fieldset>
+  );
+}

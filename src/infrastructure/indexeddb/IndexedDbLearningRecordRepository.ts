@@ -1,7 +1,9 @@
 import { compareAnswers, type Answer } from '../../domain/learning/Answer';
+import type { Bookmark } from '../../domain/learning/Bookmark';
 import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
-import type { QuestionId } from '../../domain/question/QuestionId';
+import { QuestionId } from '../../domain/question/QuestionId';
 import { answerFromRecord, answerToRecord } from '../serialization/AnswerMapper';
+import { bookmarkFromRecord, bookmarkToRecord } from '../serialization/BookmarkMapper';
 import type { ChangeChannel } from './changeChannel';
 import { STORES } from './database';
 import { requestResult, type Database } from './idb';
@@ -13,12 +15,23 @@ export interface IndexedDbLearningRecordRepositoryOptions {
   readonly logger?: Pick<Console, 'warn'>;
 }
 
+interface Loaded {
+  readonly answers: Answer[];
+  readonly bookmarks: Bookmark[];
+}
+
+/** ブックマークのレコードのログに出す名前（問題 ID の形なら ID、それ以外は出さない） */
+function bookmarkLabel(raw: unknown): string {
+  const id = typeof raw === 'object' && raw !== null ? (raw as { questionId?: unknown }).questionId : undefined;
+  return typeof id === 'string' && QuestionId.isValid(id) ? id : '（ID 不明）';
+}
+
 /**
- * IndexedDB の answers ストアに保存する（design.md 3.1〜3.3）。回答は数千件の想定なので、一度読んだらメモリに持ち、
- * 足したとき・別のタブの変更の通知で読み直す。壊れたレコードは読み飛ばして console.warn（ID だけ）し、takeSkippedCount で1回だけ報告する
+ * IndexedDB の answers・bookmarks ストアに保存する（design.md 3.1〜3.3）。回答は数千件の想定なので、一度読んだらメモリに持ち、
+ * 保存したとき・別のタブの変更の通知で読み直す。壊れたレコードは読み飛ばして console.warn（ID だけ）し、takeSkippedCount で1回だけ報告する
  */
 export class IndexedDbLearningRecordRepository implements LearningRecordRepository {
-  private cache: Promise<Answer[]> | null = null;
+  private cache: Promise<Loaded> | null = null;
   private readonly listeners = new Set<() => void>();
   private unsubscribeChannel: (() => void) | null = null;
   private pendingSkipped = 0;
@@ -39,22 +52,26 @@ export class IndexedDbLearningRecordRepository implements LearningRecordReposito
     await this.db.run([STORES.answers], 'readwrite', async (tx) => {
       tx.objectStore(STORES.answers).put(answerToRecord(answer));
     });
-    this.cache = null;
-    this.emit();
-    this.channel?.post('learning');
+    this.changed();
   }
 
   async findAnswers(): Promise<Answer[]> {
-    this.db.ensureUsable();
-    this.cache ??= this.load().catch((e: unknown) => {
-      this.cache = null;
-      throw e;
-    });
-    return [...(await this.cache)];
+    return [...(await this.loaded()).answers];
   }
 
   async findAnswersOf(id: QuestionId): Promise<Answer[]> {
     return (await this.findAnswers()).filter((a) => a.questionId === id);
+  }
+
+  async findBookmarks(): Promise<Bookmark[]> {
+    return [...(await this.loaded()).bookmarks];
+  }
+
+  async saveBookmark(bookmark: Bookmark): Promise<void> {
+    await this.db.run([STORES.bookmarks], 'readwrite', async (tx) => {
+      tx.objectStore(STORES.bookmarks).put(bookmarkToRecord(bookmark));
+    });
+    this.changed();
   }
 
   async takeSkippedCount(): Promise<number> {
@@ -79,11 +96,22 @@ export class IndexedDbLearningRecordRepository implements LearningRecordReposito
     };
   }
 
-  private async load(): Promise<Answer[]> {
-    const records = await this.db.run([STORES.answers], 'readonly', (tx) => requestResult(tx.objectStore(STORES.answers).getAll()));
-    const answers: Answer[] = [];
+  private loaded(): Promise<Loaded> {
+    this.db.ensureUsable();
+    this.cache ??= this.load().catch((e: unknown) => {
+      this.cache = null;
+      throw e;
+    });
+    return this.cache;
+  }
+
+  private async load(): Promise<Loaded> {
+    const [answerRecords, bookmarkRecords] = await this.db.run([STORES.answers, STORES.bookmarks], 'readonly', (tx) =>
+      Promise.all([requestResult(tx.objectStore(STORES.answers).getAll()), requestResult(tx.objectStore(STORES.bookmarks).getAll())]),
+    );
     let skipped = 0;
-    for (const raw of records) {
+    const answers: Answer[] = [];
+    for (const raw of answerRecords) {
       try {
         answers.push(answerFromRecord(raw));
       } catch (e) {
@@ -91,11 +119,27 @@ export class IndexedDbLearningRecordRepository implements LearningRecordReposito
         this.logger.warn(`回答のレコードを読み飛ばしました: ${recordLabel(raw)}`, e instanceof Error ? e.message : '');
       }
     }
+    const bookmarks: Bookmark[] = [];
+    for (const raw of bookmarkRecords) {
+      try {
+        bookmarks.push(bookmarkFromRecord(raw));
+      } catch (e) {
+        skipped++;
+        this.logger.warn(`ブックマークのレコードを読み飛ばしました: ${bookmarkLabel(raw)}`, e instanceof Error ? e.message : '');
+      }
+    }
     if (skipped > 0 && !this.reported) {
       this.reported = true;
       this.pendingSkipped = skipped;
     }
-    return answers.sort(compareAnswers);
+    // ブックマークのストアのキーは問題 ID なので、読んだ順が問題 ID の順
+    return { answers: answers.sort(compareAnswers), bookmarks };
+  }
+
+  private changed(): void {
+    this.cache = null;
+    this.emit();
+    this.channel?.post('learning');
   }
 
   private emit(): void {

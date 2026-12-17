@@ -27,6 +27,8 @@ describe('criteriaText / sessionTitle', () => {
     expect(criteriaText(testCriteria({ subjects: ['GK02'], status: 'unanswered', order: 'shuffled' }))).toBe('機械学習・未回答・シャッフル');
     expect(criteriaText(testCriteria({ subjects: ['GK01', 'GK06'], difficulties: ['basic', 'advanced'] }))).toBe('基礎・歴史・法規・倫理・基礎・応用');
     expect(criteriaText(testCriteria({ subjects: ['GK01', 'GK02', 'GK03'] }))).toBe('3科目');
+    expect(criteriaText(testCriteria({ status: 'mistakes' }))).toBe('全科目・間違いノート');
+    expect(criteriaText(testCriteria({ subjects: ['GK03'], status: 'bookmarked' }))).toBe('DL基礎・ブックマーク');
   });
 
   it('やり直しの演習は何のやり直しか', () => {

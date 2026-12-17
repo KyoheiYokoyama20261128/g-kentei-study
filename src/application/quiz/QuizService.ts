@@ -36,8 +36,8 @@ export class QuizService {
 
   /** 条件に合う問題の数（問題数の上限は数えない。出題条件の画面の「該当 n問」） */
   async countMatching(criteria: QuizCriteria): Promise<number> {
-    const [questions, answers] = await Promise.all([this.questions.findAll(), this.records.findAnswers()]);
-    return countMatching(questions, LearningRecords.from(answers), criteria);
+    const [questions, records] = await Promise.all([this.questions.findAll(), this.learningRecords()]);
+    return countMatching(questions, records, criteria);
   }
 
   /**
@@ -47,8 +47,8 @@ export class QuizService {
    */
   start(criteria: QuizCriteria): Promise<QuizSession> {
     return this.serial.run(async () => {
-      const [questions, answers] = await Promise.all([this.questions.findAll(), this.records.findAnswers()]);
-      const questionIds = selectQuestions(questions, LearningRecords.from(answers), criteria, this.random);
+      const [questions, records] = await Promise.all([this.questions.findAll(), this.learningRecords()]);
+      const questionIds = selectQuestions(questions, records, criteria, this.random);
       return this.begin(criteria, questionIds, null);
     });
   }
@@ -120,6 +120,12 @@ export class QuizService {
   }
 
   /** 演習・回答・問題が変わったら知らせる（別のタブでの変更も）。戻り値で購読をやめる */
+  /** 回答とブックマークから、全問題分の記録（対象の「未回答だけ」「間違いノート」「ブックマーク」に使う） */
+  private async learningRecords(): Promise<LearningRecords> {
+    const [answers, bookmarks] = await Promise.all([this.records.findAnswers(), this.records.findBookmarks()]);
+    return LearningRecords.from(answers, bookmarks);
+  }
+
   subscribe(listener: () => void): () => void {
     const unsubscribes = [this.sessions.subscribe(listener), this.records.subscribe(listener), this.questions.subscribe(listener)];
     return () => {
