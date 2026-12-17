@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest';
+import type { ImportDraft } from '../../application/import/TextbookImportService';
+import type { SubjectCode } from '../../domain/question/SubjectCode';
+import { parseTextbook } from '../../domain/textbook/TextbookParser';
+import { validateTextbook } from '../../domain/textbook/TextbookValidator';
+import { fictionalTextbookPages, type FictionalTextbookOptions } from '../../testing/fictionalTextbook';
+import {
+  chosenCount,
+  chosenDrafts,
+  duplicateOf,
+  importReducer,
+  INITIAL_IMPORT_STATE,
+  readingProgress,
+  type ImportAction,
+  type ImportState,
+} from './importBooks';
+
+/** 架空の教材を解析・検証した下書き（科目が分からなければ report は null） */
+function draftOf(fileName: string, options: FictionalTextbookOptions): ImportDraft {
+  const parsed = parseTextbook(fictionalTextbookPages(options), { fileName });
+  return { fileName, parsed, report: parsed.subject === null ? null : validateTextbook(parsed, parsed.subject) };
+}
+
+const withSubject = (draft: ImportDraft, subject: SubjectCode): ImportDraft => ({ ...draft, report: validateTextbook(draft.parsed, subject) });
+
+const GK01 = draftOf('a.pdf', { subject: 'GK01' });
+const GK01_AGAIN = draftOf('b.pdf', { subject: 'GK01', corrupt: { dropOverall: [5] } });
+const GK02_PARTIAL = draftOf('c.pdf', { subject: 'GK02', corrupt: { dropOverall: [42], answerMismatch: [107] } });
+const UNKNOWN = draftOf('d.pdf', { subject: 'GK03', headerSubject: false });
+const EMPTY = draftOf('e.pdf', { subject: 'GK04', count: 0 });
+
+function run(...actions: ImportAction[]): ImportState {
+  return actions.reduce(importReducer, INITIAL_IMPORT_STATE);
+}
+
+const add = (...names: string[]): ImportAction => ({ type: 'add', books: names.map((fileName, i) => ({ id: i + 1, fileName })) });
+
+describe('取り込みの画面の状態', () => {
+  it('選んだ冊は待ち → 読んでいる → 読めた／読めなかった の順に進む', () => {
+    let state = run(add('a.pdf', 'b.pdf'));
+    expect(state.books.map((b) => b.status)).toEqual(['waiting', 'waiting']);
+    expect(readingProgress(state)).toEqual({ book: 1, books: 2, page: 0, pages: 0 });
+    state = importReducer(state, { type: 'progress', id: 1, page: 34, pages: 77 });
+    expect(readingProgress(state)).toEqual({ book: 1, books: 2, page: 34, pages: 77 });
+    state = importReducer(state, { type: 'read', id: 1, draft: GK01 });
+    state = importReducer(state, { type: 'progress', id: 2, page: 1, pages: 3 });
+    expect(readingProgress(state)).toEqual({ book: 2, books: 2, page: 1, pages: 3 });
+    state = importReducer(state, { type: 'failed', id: 2, error: new Error('x') });
+    expect(state.books.map((b) => b.status)).toEqual(['read', 'failed']);
+    expect(readingProgress(state)).toBeNull();
+  });
+
+  it('保存するのは、科目が決まり合格した問題が1問以上ある冊だけ', () => {
+    const state = run(
+      add('a.pdf', 'c.pdf', 'd.pdf', 'e.pdf', 'f.pdf'),
+      { type: 'read', id: 1, draft: GK01 },
+      { type: 'read', id: 2, draft: GK02_PARTIAL },
+      { type: 'read', id: 3, draft: UNKNOWN },
+      { type: 'read', id: 4, draft: EMPTY },
+      { type: 'failed', id: 5, error: new Error('x') },
+    );
+    expect(chosenDrafts(state).map((d) => d.fileName)).toEqual(['a.pdf', 'c.pdf']);
+    expect(chosenCount(state)).toEqual({ textbooks: 2, questions: 298 });
+  });
+
+  it('科目を選ぶと保存する冊に入る', () => {
+    const state = run(add('d.pdf'), { type: 'read', id: 1, draft: UNKNOWN }, { type: 'subject', id: 1, draft: withSubject(UNKNOWN, 'GK03') });
+    expect(chosenCount(state)).toEqual({ textbooks: 1, questions: 150 });
+  });
+
+  it('同じ科目の冊が2つなら、先に選んだ冊を保存し、選び直せる', () => {
+    let state = run(add('a.pdf', 'b.pdf'), { type: 'read', id: 1, draft: GK01 }, { type: 'read', id: 2, draft: GK01_AGAIN });
+    expect(chosenDrafts(state).map((d) => d.fileName)).toEqual(['a.pdf']);
+    expect(duplicateOf(state, 1)).toEqual({ subject: 'GK01', chosen: true });
+    expect(duplicateOf(state, 2)).toEqual({ subject: 'GK01', chosen: false });
+
+    state = importReducer(state, { type: 'prefer', id: 2 });
+    expect(chosenDrafts(state).map((d) => d.fileName)).toEqual(['b.pdf']);
+    expect(chosenCount(state)).toEqual({ textbooks: 1, questions: 149 });
+    expect(duplicateOf(state, 2)).toEqual({ subject: 'GK01', chosen: true });
+
+    // 選んだ冊を外すと、残った冊を保存する
+    state = importReducer(state, { type: 'remove', id: 2 });
+    expect(chosenDrafts(state).map((d) => d.fileName)).toEqual(['a.pdf']);
+    expect(duplicateOf(state, 1)).toBeNull();
+  });
+
+  it('科目を選び直して重なったら、先に選んだ冊を保存する', () => {
+    const state = run(
+      add('a.pdf', 'c.pdf'),
+      { type: 'read', id: 1, draft: GK01 },
+      { type: 'read', id: 2, draft: GK02_PARTIAL },
+      { type: 'subject', id: 2, draft: withSubject(GK02_PARTIAL, 'GK01') },
+    );
+    expect(chosenDrafts(state).map((d) => d.fileName)).toEqual(['a.pdf']);
+    expect(duplicateOf(state, 2)).toEqual({ subject: 'GK01', chosen: false });
+  });
+
+  it('同じ科目でない冊を「この冊を保存する」にしても何も変わらない', () => {
+    const state = run(add('d.pdf'), { type: 'read', id: 1, draft: UNKNOWN });
+    expect(importReducer(state, { type: 'prefer', id: 1 })).toBe(state);
+  });
+});

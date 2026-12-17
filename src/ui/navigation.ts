@@ -9,6 +9,8 @@ export interface NavState {
    * 置き換えた親画面の下には元の画面があるので、親画面からは履歴を戻れる。
    */
   replaceWithParent?: boolean;
+  /** 取り込みの画面で保存した冊と問題の数（ホームに「保存しました」を出す） */
+  imported?: { textbooks: number; questions: number };
 }
 export const FORWARD: NavState = { canGoBack: true };
 

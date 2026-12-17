@@ -1,10 +1,10 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 /**
  * 通しのテストの共通の準備（design.md 7.1）。
  * - 時刻: 2026-12-10(木) 20:00（日本時間）に固定する
  * - 通信: 開発サーバー（localhost）以外への通信はすべて止める（テストで外部のサービスに接続しない。CLAUDE.md）
- * 架空の教材の取り込みの手順は、取り込みの画面（PR 6）で足す
+ * - 教材: 開発サーバーは VITE_FAKE_PDF=1 で動くので、どのファイルを選んでも架空の教材として読む（src/dev/FakePdfReader.ts）
  */
 export const NOW = new Date('2026-12-10T20:00:00+09:00');
 
@@ -14,4 +14,33 @@ export async function setUp(page: Page): Promise<void> {
     (url) => url.hostname !== 'localhost',
     (route) => route.abort(),
   );
+}
+
+/**
+ * 取り込みの画面で選ぶファイル。中身は FakePdfReader が読む架空の教材の指定（実物の PDF は使わない）:
+ * 'fake:GK01'（その科目の全問合格の冊）・'fake:GK02:problems'（0041・0107 が不合格）・'fake:empty'・'fake:broken'、
+ * それ以外は見出しに科目の無い冊（科目はファイル名から探す）
+ */
+export function fakePdf(name: string, spec: string) {
+  return { name, mimeType: 'application/pdf', buffer: Buffer.from(spec, 'utf8') };
+}
+
+/** 取り込みの画面で架空の教材を選ぶ */
+export async function choosePdfs(page: Page, files: ReturnType<typeof fakePdf>[]): Promise<void> {
+  await page.locator('input[type="file"]').setInputFiles(files);
+}
+
+/** ホームから架空の教材を取り込んで保存する（ほかの通しのテストの準備） */
+export async function importFictionalBooks(page: Page, files: ReturnType<typeof fakePdf>[]): Promise<void> {
+  await page.goto('./#/import');
+  await choosePdfs(page, files);
+  const save = page.getByRole('button', { name: /^保存する（/ });
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(page.getByText(/を保存しました$/)).toBeVisible();
+}
+
+/** 取り込みの画面の冊ごとの結果（見出しで探す） */
+export function bookCard(page: Page, heading: string | RegExp) {
+  return page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: heading }) });
 }

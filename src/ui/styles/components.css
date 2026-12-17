@@ -266,3 +266,441 @@
   overflow-wrap: anywhere;
   color: var(--color-text);
 }
+
+/* ---- 見出しつきのまとまり（ホームの科目・設定の各欄） ---- */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.section__title {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--color-text-muted);
+}
+
+.card-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.status-message__note {
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
+/* ---- 知らせ・エラー（mochimono-check から） ---- */
+.notice {
+  overflow-wrap: anywhere;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-small);
+  background: var(--color-accent-soft);
+  font-weight: 600;
+}
+
+.notice--warning {
+  background: var(--color-warning-soft);
+}
+
+.form-error {
+  overflow-wrap: anywhere;
+  color: var(--color-danger);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.form-error--block {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-small);
+  background: var(--color-danger-soft);
+}
+
+/* ---- 文字だけのボタン（外す・残りを表示） ---- */
+.text-button {
+  min-height: var(--tap-min);
+  min-width: var(--tap-min);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--color-accent-strong);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.text-button:active {
+  background: var(--color-surface-pressed);
+}
+
+/* ---- 選択欄 ---- */
+.select {
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: 0 var(--space-3);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 1rem;
+}
+
+/* ---- 下部固定バー（mochimono-check から。片手で親指が届く位置。design.md 5.4） ---- */
+.bottom-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-bar);
+  padding: var(--space-3) calc(var(--space-4) + var(--safe-right)) calc(var(--space-3) + var(--safe-bottom))
+    calc(var(--space-4) + var(--safe-left));
+}
+
+.bottom-bar__inner {
+  display: flex;
+  gap: var(--space-3);
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.bottom-bar__inner > * {
+  flex: 1;
+}
+
+/* ---- モーダル（ダイアログ・シート。mochimono-check から） ---- */
+.modal {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  max-width: none;
+  max-height: none;
+}
+
+.modal::backdrop {
+  background: var(--color-backdrop);
+}
+
+.modal__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  background: var(--color-surface);
+  padding: var(--space-5) var(--space-4);
+}
+
+.modal--dialog {
+  width: min(100vw - 32px, 400px);
+  margin: auto;
+}
+
+.modal--dialog .modal__body {
+  border-radius: var(--radius);
+}
+
+.modal--sheet {
+  width: 100%;
+  margin: auto 0 0;
+}
+
+/*
+ * 見えている範囲（visualViewport。useFitToVisualViewport が --vv-top / --vv-height を入れる）に重ね、
+ * シートをその下端に置く。iPhone でキーボードが出てもシートがキーボードの上に乗る
+ */
+.modal--sheet[open] {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  inset: auto 0 auto 0;
+  top: var(--vv-top, 0px);
+  height: var(--vv-height, 100dvh);
+  margin: 0;
+  animation: sheet-up 220ms ease-out;
+}
+
+.modal--sheet .modal__body {
+  /* 画面が低いときはシートの中をスクロールする */
+  width: 100%;
+  max-height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  max-width: 640px;
+  margin: 0 auto;
+  border-radius: var(--radius) var(--radius) 0 0;
+  padding-bottom: calc(var(--space-4) + var(--safe-bottom));
+  padding-left: calc(var(--space-4) + var(--safe-left));
+  padding-right: calc(var(--space-4) + var(--safe-right));
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.modal__title {
+  font-size: 1.1rem;
+  font-weight: 800;
+}
+
+.modal__message {
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.modal__actions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.modal__actions > * {
+  flex: 1;
+}
+
+/* ---- ホームの科目のカード（design.md 5.3 S1） ---- */
+.subject-card {
+  gap: var(--space-2);
+}
+
+.subject-card__title {
+  font-weight: 800;
+  line-height: 1.5;
+}
+
+.subject-card__code {
+  color: var(--color-accent-strong);
+}
+
+.subject-card__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.subject-card__muted {
+  color: var(--color-text-muted);
+}
+
+.subject-card__action {
+  min-height: var(--tap-min);
+}
+
+.subject-card__count {
+  font-weight: 700;
+}
+
+.subject-card__warning {
+  color: var(--color-warning);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+/* ---- 取り込みの画面（design.md 4.5・5.3 S6） ---- */
+.import-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-weight: 700;
+}
+
+.import-progress progress {
+  width: 100%;
+  height: 10px;
+  accent-color: var(--color-accent);
+}
+
+.import-books {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.import-book {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1.5px solid var(--color-border);
+  border-left-width: 6px;
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+/* 結果は記号と文字でも示し、左の線の色は補助（design.md 5.4） */
+.import-book--complete {
+  border-left-color: var(--color-accent);
+}
+
+.import-book--partial,
+.import-book--unknown {
+  border-left-color: var(--color-warning);
+}
+
+.import-book--unsavable {
+  border-left-color: var(--color-danger);
+}
+
+.import-book__head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.import-book__mark {
+  flex: 0 0 auto;
+  width: 1.5em;
+  font-size: 1.2rem;
+  font-weight: 800;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.import-book--complete .import-book__mark {
+  color: var(--color-accent-strong);
+}
+
+.import-book--partial .import-book__mark,
+.import-book--unknown .import-book__mark {
+  color: var(--color-warning);
+}
+
+.import-book--unsavable .import-book__mark {
+  color: var(--color-danger);
+}
+
+.import-book__heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.import-book__title {
+  font-size: 1rem;
+  font-weight: 800;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.import-book__file {
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.import-book__status {
+  font-weight: 600;
+}
+
+.import-book__count {
+  font-weight: 800;
+}
+
+.import-book__subject {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.import-book__duplicate {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.import-book__lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.import-book__lines ul {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+.import-book__lines--muted {
+  color: var(--color-text-muted);
+}
+
+.import-book__lines-label {
+  font-weight: 800;
+}
+
+.import-book__lines .text-button {
+  align-self: flex-start;
+}
+
+/* ---- 設定の画面（design.md 5.3 S7） ---- */
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.settings-list > .settings-row + .settings-row {
+  border-top: 1px solid var(--color-border);
+}
+
+.settings-row {
+  padding: 0;
+}
+
+.settings-list > .settings-row {
+  padding: var(--space-3) var(--space-4);
+}
+
+.settings-row--muted {
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
+.textbook-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.textbook-row__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.textbook-row__title {
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.textbook-row__meta {
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
+.textbook-row__delete {
+  flex: 0 0 auto;
+  min-height: var(--tap-min);
+  color: var(--color-danger);
+}

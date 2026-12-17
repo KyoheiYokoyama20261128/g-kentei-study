@@ -1,0 +1,198 @@
+import { useEffect, useId, useReducer, useRef, useState, type MouseEvent } from 'react';
+import { useNavigate } from 'react-router';
+import type { SubjectCode } from '../../domain/question/SubjectCode';
+import { BottomActionBar } from '../components/BottomActionBar';
+import { ImportReportView } from '../components/ImportReportView';
+import { PageHeader } from '../components/PageHeader';
+import { errorMessage } from '../format/errorMessage';
+import { progressText, saveLabel } from '../format/importReport';
+import {
+  chosenCount,
+  chosenDrafts,
+  duplicateOf,
+  importReducer,
+  INITIAL_IMPORT_STATE,
+  readingProgress,
+  type ImportBook,
+} from '../hooks/importBooks';
+import type { NavState } from '../navigation';
+import { useServices } from '../ServiceContext';
+
+/** オフラインで「PDF を選ぶ」を押したとき（pdf.js はオフライン用のキャッシュに入れないので。design.md 4.1） */
+const OFFLINE_MESSAGE = '取り込みにはインターネット接続が必要です（教材は送信しません）';
+
+/**
+ * S6 教材の取り込み（design.md 4.1・4.5・5.3）。
+ * PDF を選ぶ（複数可）→ 1冊ずつ順に、この端末の中で解析・検証 → 冊ごとの結果 → 保存してホームへ。
+ * 画面を離れたら解析を中止する（保存の前なら何も変わらない）
+ */
+export function ImportPage() {
+  const { textbookImport } = useServices();
+  const navigate = useNavigate();
+  const [state, dispatch] = useReducer(importReducer, INITIAL_IMPORT_STATE);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const inputId = useId();
+
+  // 読む順番待ちの冊（1冊ずつ順に読む。メモリを使いすぎないよう並行にしない）
+  const files = useRef(new Map<number, File>());
+  const queue = useRef<number[]>([]);
+  const running = useRef(false);
+  const nextId = useRef(1);
+  const controller = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const current = new AbortController();
+    const waiting = files.current;
+    controller.current = current;
+    return () => {
+      // 画面を離れたら解析を中止する
+      current.abort(new DOMException('取り込みの画面を離れました', 'AbortError'));
+      queue.current = [];
+      waiting.clear();
+    };
+  }, []);
+
+  const readQueue = async () => {
+    if (running.current) return;
+    running.current = true;
+    try {
+      for (let id = queue.current.shift(); id !== undefined; id = queue.current.shift()) {
+        const file = files.current.get(id);
+        const signal = controller.current?.signal;
+        if (file === undefined || signal === undefined || signal.aborted) continue;
+        const bookId = id;
+        dispatch({ type: 'progress', id: bookId, page: 0, pages: 0 });
+        try {
+          const data = await file.arrayBuffer();
+          const draft = await textbookImport.read(
+            { name: file.name, data },
+            (page, pages) => dispatch({ type: 'progress', id: bookId, page, pages }),
+            signal,
+          );
+          dispatch({ type: 'read', id: bookId, draft });
+        } catch (error) {
+          if (signal.aborted) return;
+          dispatch({ type: 'failed', id: bookId, error });
+        } finally {
+          files.current.delete(bookId);
+        }
+      }
+    } finally {
+      running.current = false;
+    }
+  };
+
+  // ファイルを選ぶ欄は、iPhone で確実に開けるよう label で開く（mochimono-check と同じ）。オフラインなら開かずに知らせる
+  const choose = (event: MouseEvent<HTMLLabelElement>) => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      event.preventDefault();
+      setNotice(OFFLINE_MESSAGE);
+      return;
+    }
+    setNotice(null);
+  };
+
+  const addFiles = (list: FileList | null) => {
+    const chosen = [...(list ?? [])];
+    if (chosen.length === 0) return;
+    const books = chosen.map((file) => {
+      const id = nextId.current++;
+      files.current.set(id, file);
+      queue.current.push(id);
+      return { id, fileName: file.name };
+    });
+    dispatch({ type: 'add', books });
+    setSaveError(null);
+    void readQueue();
+  };
+
+  const changeSubject = (book: ImportBook, subject: SubjectCode) => {
+    if (book.status !== 'read') return;
+    dispatch({ type: 'subject', id: book.id, draft: textbookImport.withSubject(book.draft, subject) });
+  };
+
+  const remove = (id: number) => {
+    queue.current = queue.current.filter((q) => q !== id);
+    files.current.delete(id);
+    dispatch({ type: 'remove', id });
+  };
+
+  const progress = readingProgress(state);
+  const count = chosenCount(state);
+  const canSave = progress === null && count.textbooks > 0 && !saving;
+
+  const save = async () => {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const saved = await textbookImport.save(chosenDrafts(state));
+      void navigate('/', { replace: true, state: { imported: saved } satisfies NavState });
+    } catch (error) {
+      setSaveError(errorMessage(error));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className={`page${state.books.length > 0 ? ' page--with-bar' : ''}`}>
+      <PageHeader title="教材の取り込み" back={{ parent: '/settings', label: '戻る' }} />
+      <main className="page__content">
+        <p>教材の PDF を選んでください（複数可）。解析はこの端末の中だけで行い、教材はどこにも送りません。</p>
+        <label htmlFor={inputId} className="button button--secondary button--block" onClick={choose}>
+          PDF を選ぶ
+        </label>
+        <input
+          id={inputId}
+          className="visually-hidden"
+          type="file"
+          accept="application/pdf,.pdf"
+          multiple
+          onChange={(e) => {
+            addFiles(e.currentTarget.files);
+            // 同じファイルをもう一度選べるように
+            e.currentTarget.value = '';
+          }}
+        />
+        {notice && (
+          <p className="notice notice--warning" role="alert">
+            {notice}
+          </p>
+        )}
+        {progress !== null && (
+          <div className="import-progress" role="status">
+            <p>{progressText(progress.book, progress.books, progress.page, progress.pages)}</p>
+            <progress max={Math.max(progress.pages, 1)} value={progress.page} aria-hidden="true" />
+          </div>
+        )}
+        {state.books.length > 0 && (
+          <ul className="import-books" aria-label="選んだ冊">
+            {state.books.map((book) => (
+              <ImportReportView
+                key={book.id}
+                book={book}
+                duplicate={duplicateOf(state, book.id)}
+                onSubject={(subject) => changeSubject(book, subject)}
+                onPrefer={() => dispatch({ type: 'prefer', id: book.id })}
+                onRemove={() => remove(book.id)}
+              />
+            ))}
+          </ul>
+        )}
+        {saveError && (
+          <p className="form-error form-error--block" role="alert">
+            {saveError}
+          </p>
+        )}
+      </main>
+      {state.books.length > 0 && (
+        <BottomActionBar>
+          <button type="button" className="button button--primary" disabled={!canSave} onClick={() => void save()}>
+            {saving ? '保存しています' : saveLabel(count.textbooks, count.questions, progress !== null)}
+          </button>
+        </BottomActionBar>
+      )}
+    </div>
+  );
+}

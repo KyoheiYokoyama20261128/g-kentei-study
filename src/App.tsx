@@ -1,8 +1,19 @@
+import { useSyncExternalStore } from 'react';
 import { Outlet, RouterProvider, ScrollRestoration, createHashRouter } from 'react-router';
+import type { Services } from './composition';
+import { DataVersionScreen } from './ui/components/DataVersionScreen';
 import { HomePage } from './ui/pages/HomePage';
 import { NotFoundPage } from './ui/pages/NotFoundPage';
+import { ServiceProvider, useServices } from './ui/ServiceContext';
 
 function RootLayout() {
+  const { dataVersion } = useServices();
+  // ほかのタブが新しい版で保存データを開いたら、この画面では読み書きせずに再読み込みを促す（design.md 3.4）
+  const superseded = useSyncExternalStore(
+    (listener) => dataVersion.subscribe(listener),
+    () => dataVersion.isSuperseded(),
+  );
+  if (superseded) return <DataVersionScreen />;
   return (
     <>
       <Outlet />
@@ -11,20 +22,31 @@ function RootLayout() {
   );
 }
 
+// 毎日使う画面は最初に読み込み、取り込み・設定の画面は開いたときに読み込む（design.md 5.1。
+// 起動を軽くする。PWA のプリキャッシュに入るのでオフラインでも開ける。pdf.js は「PDF を選ぶ」の後に読み込む）
+const importPage = () => import('./ui/pages/ImportPage');
+const settingsPage = () => import('./ui/pages/SettingsPage');
+
 // GitHub Pages のサブパスで 404 にならないよう HashRouter（#/quiz など。画面の一覧は design.md 5.1）
 const router = createHashRouter([
   {
     element: <RootLayout />,
     errorElement: <NotFoundPage />,
-    // 画面を直接開いた（再読み込みした）ときの、最初の読み込みの間の表示（lazy の画面を足したときに使う）
+    // 取り込み・設定の画面を直接開いた（再読み込みした）ときの、最初の読み込みの間の表示
     hydrateFallbackElement: <div className="page" aria-busy="true" />,
     children: [
       { index: true, element: <HomePage /> },
+      { path: '/import', lazy: async () => ({ Component: (await importPage()).ImportPage }) },
+      { path: '/settings', lazy: async () => ({ Component: (await settingsPage()).SettingsPage }) },
       { path: '*', element: <NotFoundPage /> },
     ],
   },
 ]);
 
-export function App() {
-  return <RouterProvider router={router} />;
+export function App({ services }: { services: Services }) {
+  return (
+    <ServiceProvider services={services}>
+      <RouterProvider router={router} />
+    </ServiceProvider>
+  );
 }

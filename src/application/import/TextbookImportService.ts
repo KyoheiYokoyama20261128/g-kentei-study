@@ -76,6 +76,11 @@ export class TextbookImportService {
     return this.questions.listTextbooks();
   }
 
+  /** 問題・冊の情報が変わったら知らせる（別のタブでの変更も）。戻り値で購読をやめる */
+  subscribe(listener: () => void): () => void {
+    return this.questions.subscribe(listener);
+  }
+
   /** その科目の問題を消す（学習記録は残り、取り込み直せばまた結びつく。design.md 4.6） */
   deleteTextbook(subject: SubjectCode): Promise<void> {
     return this.serial.run(() => this.questions.deleteTextbook(subject));
