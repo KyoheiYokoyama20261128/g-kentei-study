@@ -1,6 +1,8 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import type { PdfReader } from './application/import/PdfReader';
+import { createServices } from './composition';
 import { requestPersistentStorage } from './infrastructure/persistentStorage';
 import { ErrorBoundary } from './ui/components/ErrorBoundary';
 import { installStaleVersionReload } from './ui/staleVersion';
@@ -9,14 +11,23 @@ import './ui/styles/index.css';
 // 新しい版の公開で古い版の分割ファイルが無くなっていたら、一度だけ読み込み直す（design.md 5.5）。最初に入れる
 installStaleVersionReload(window);
 
-// データが消されにくくなるよう永続化を頼む（対応していなければ何もしない。結果は設定の画面に出す: PR 6）
-void requestPersistentStorage(typeof navigator === 'undefined' ? undefined : navigator.storage);
+// データが消されにくくなるよう永続化を頼む（対応していなければ何もしない）。結果は設定の画面に出す
+const persistentStorage = requestPersistentStorage(typeof navigator === 'undefined' ? undefined : navigator.storage);
 
-// IndexedDB を開く処理（新しい版のデータ・保存領域が使えないときの画面）と組み立て（composition.ts）は PR 5 で足す
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <ErrorBoundary>
-      <App />
-    </ErrorBoundary>
-  </StrictMode>,
-);
+// 開発サーバーで VITE_FAKE_PDF=1 なら、PDF の読み取りを架空の教材に差し替える（design.md 7.1）。
+// 本番ビルドでは import.meta.env.DEV が false になり、この分岐ごと（架空の教材も）消える
+const pdfReaderPromise: Promise<PdfReader | undefined> =
+  import.meta.env.DEV && import.meta.env.VITE_FAKE_PDF === '1'
+    ? import('./dev/FakePdfReader').then((m) => new m.FakePdfReader())
+    : Promise.resolve(undefined);
+
+void pdfReaderPromise.then((pdfReader) => {
+  const services = createServices({ pdfReader, persistentStorage });
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <ErrorBoundary>
+        <App services={services} />
+      </ErrorBoundary>
+    </StrictMode>,
+  );
+});

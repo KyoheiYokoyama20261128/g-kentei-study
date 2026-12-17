@@ -14,6 +14,7 @@ Node.js 22 を使う。
 ```sh
 npm install
 npm run dev              # 開発サーバー（http://localhost:5173/g-kentei-study/）
+VITE_FAKE_PDF=1 npm run dev  # PDF の読み取りを架空の教材に差し替える（どのファイルを選んでも架空の教材として読む）
 npm test                 # テスト（Vitest）
 npm run lint             # ESLint
 npm run build            # 型チェックと本番ビルド

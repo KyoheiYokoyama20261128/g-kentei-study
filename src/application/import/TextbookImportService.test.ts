@@ -101,4 +101,15 @@ describe('TextbookImportService.save', () => {
     expect((await service.listTextbooks()).map((t) => t.subject)).toEqual(['GK02']);
     expect((await questions.findAll()).every((q) => q.subject === 'GK02')).toBe(true);
   });
+
+  it('保存・削除を購読した画面に知らせる', async () => {
+    const { service } = setup({ 'GK01.pdf': { subject: 'GK01' } });
+    const listener = vi.fn();
+    const unsubscribe = service.subscribe(listener);
+    await service.save([await service.read(file('GK01.pdf'))]);
+    expect(listener).toHaveBeenCalledTimes(1);
+    unsubscribe();
+    await service.deleteTextbook('GK01');
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
 });
