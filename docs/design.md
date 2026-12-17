@@ -98,6 +98,7 @@ g-kentei-study/
 ├── scripts/
 │   ├── check-no-materials.mjs    # 教材が混ざっていないかの確認（CI と手元。7.2）
 │   ├── check-no-materials.test.ts
+│   ├── render-icons.mjs          # アイコンの PNG を SVG から作り直す（アイコンを変えたときだけ手元で）
 │   └── (予定) check-pack.mjs     # 追加問題ファイルの形式の検証（npm run check:pack。4.8）
 ├── tests/
 │   └── fixtures/                 # 実物の教材 PDF を置く場所（コミットしない。.gitignore 済み）
@@ -108,7 +109,7 @@ g-kentei-study/
 │   ├── quiz.spec.ts
 │   └── offline.spec.ts           # 本番ビルドでオフラインでも解ける（仕上げの PR）
 ├── public/
-│   └── icons/                    # PWA のアイコン（192・512・maskable・apple-touch-icon 180・favicon）
+│   └── icons/                    # PWA のアイコン（自作。icon.svg・icon-maskable.svg から 192・512・maskable・apple-touch-icon 180・favicon の PNG を作る）
 ├── index.html
 ├── package.json
 ├── tsconfig.json / tsconfig.app.json / tsconfig.node.json / tsconfig.e2e.json
