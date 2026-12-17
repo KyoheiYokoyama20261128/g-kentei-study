@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { SUBJECT_NAMES } from '../../config/subjects';
 import { SUBJECT_CODES, isSubjectCode, type SubjectCode } from '../../domain/question/SubjectCode';
 import { errorMessage } from '../format/errorMessage';
-import { bookIssueLines, countText, noteLines, problemLines } from '../format/importReport';
+import { bookIssueLines, countText, noteLines, pageCheckLines, problemLines, unsavableText } from '../format/importReport';
 import type { ImportBook } from '../hooks/importBooks';
 
 /** 一覧を最初に出す行の数（多ければ［残り n件を表示］） */
@@ -70,9 +70,7 @@ export function ImportReportView({ book, duplicate, onSubject, onPrefer, onRemov
           {report.isComplete() ? '（全問読めました）' : `（読めなかった${report.expectedCount - report.questions.length}問は保存しません）`}
         </p>
       )}
-      {book.status === 'read' && report !== null && !report.canSave() && (
-        <p className="import-book__status">教材の PDF として読めませんでした</p>
-      )}
+      {book.status === 'read' && report !== null && !report.canSave() && <p className="import-book__status">{unsavableText(report)}</p>}
       {book.status === 'read' && report === null && <p className="import-book__status">科目が分かりませんでした。科目を選んでください</p>}
 
       {book.status === 'read' && (
@@ -119,6 +117,18 @@ export function ImportReportView({ book, duplicate, onSubject, onPrefer, onRemov
           />
           <ReportLines label="参考（保存はできます）" lines={noteLines(report.notes)} muted />
         </>
+      )}
+
+      {book.status === 'read' && book.draft.parsed.pageChecks.length > 0 && (
+        // 「正答：」の数が合わないときの調査用（数と字の種類だけ。スクリーンショットで相談できる。design.md 4.5）
+        <details className="import-book__debug">
+          <summary>調査用の情報（教材の文は含みません）</summary>
+          <ul>
+            {pageCheckLines(book.draft.parsed.pageChecks).map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+          </ul>
+        </details>
       )}
     </li>
   );

@@ -4,6 +4,7 @@ import {
   EXPECTED_MAJOR_CATEGORY_COUNT,
   QUESTIONS_PER_MAJOR_CATEGORY,
 } from '../../domain/textbook/textbookFormat';
+import type { AnswerPageCheck } from '../../domain/textbook/TextbookParser';
 import type { TextbookReport } from '../../domain/textbook/TextbookValidator';
 
 /**
@@ -88,6 +89,30 @@ export function noteLines(notes: readonly ReportNote[]): string[] {
   const position = numbersOf('answer-block-position');
   if (position.length > 0) lines.push(`「正答：」の位置がずれている問題: ${numberList(position)}`);
   return lines;
+}
+
+/** 調査用の情報で並べるページの数 */
+export const PAGE_CHECK_LIMIT = 3;
+
+/**
+ * 「正答：」の数が合わなかったページの調査用の文（1ページに1つ。中の区切りは改行。design.md 4.5）。
+ * スクリーンショットで相談するためのもの。**数と字の種類だけ**（字の種類の並びは domain の textShape。教材の文は出さない）
+ */
+export function pageCheckLines(checks: readonly AnswerPageCheck[], limit = PAGE_CHECK_LIMIT): string[] {
+  const lines = checks.slice(0, limit).map((c) =>
+    [
+      `${c.pageNumber}ページ: 問題${c.questions}・「正答：」${c.answerLines}・右の行${c.rightLines}・「正答」を含む${c.rightWithWord}・「答」を含む${c.rightWithChar}・左の「正答」${c.leftWithWord}`,
+      `右の先頭: ${c.topShapes.map((shape) => shape || '（なし）').join(' ／ ')}`,
+      `「答」の前後: ${c.answerCharShape ?? '（なし）'}`,
+    ].join('\n'),
+  );
+  if (checks.length > limit) lines.push(`ほか${checks.length - limit}ページ`);
+  return lines;
+}
+
+/** 冊が保存できないときの一言（番号は見つかったのに1問も読めなかったのか、教材の形でないのか） */
+export function unsavableText(report: Pick<TextbookReport, 'foundCount'>): string {
+  return report.foundCount > 0 ? `${report.foundCount}問見つかりましたが、正しく読めた問題がありません` : '教材の PDF として読めませんでした';
 }
 
 /** 「150問中148問」（分母は1冊の問題の数、分子は合格した問題の数） */

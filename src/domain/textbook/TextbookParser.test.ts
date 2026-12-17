@@ -177,6 +177,36 @@ describe('parseTextbook: 壊れた問題の下書き', () => {
   });
 });
 
+describe('parseTextbook: 右側の印の書き方の違い（PDF の作り方・取り出し方による）', () => {
+  it.each(['prefixed', 'spaced', 'compat'] as const)('%s でも全問を元の文のとおりに読む', (labelStyle) => {
+    const parsed = parse({ labelStyle });
+    expect(parsed.bookIssues).toEqual([]);
+    expect(parsed.pageChecks).toEqual([]);
+    expect(parsed.drafts).toHaveLength(150);
+    for (const draft of parsed.drafts) expect(draft, `${draft.number}`).toMatchObject(expectedDraft(draft.number));
+  });
+});
+
+describe('parseTextbook: 調査用の情報（「正答：」の数が合わないページ）', () => {
+  it('合わないページだけ、数と字の種類を残す（教材の文は入れない）', () => {
+    const parsed = parse({ corrupt: { dropAnswerLine: [9] } });
+    expect(parsed.pageChecks).toHaveLength(1);
+    const check = parsed.pageChecks[0]!;
+    // 表紙が1ページ目、2問ずつなので 9・10 は6ページ目
+    expect(check).toMatchObject({ pageNumber: 6, questions: 2, answerLines: 1, rightWithWord: 1, leftWithWord: 0 });
+    expect(check.rightLines).toBeGreaterThan(10);
+    // 見出し「解答・解説（架空）」と 10 の「正答：」の行
+    expect(check.rightWithChar).toBeGreaterThanOrEqual(2);
+    expect(check.answerCharShape).toBe('解 答 ・ 解 説 U+FF08 漢 漢');
+    expect(check.topShapes).toHaveLength(2);
+    expect(check.topShapes[0]).toMatch(/^カ ： 【 [正漢] 】/u);
+  });
+
+  it('合っていれば残さない', () => {
+    expect(parse().pageChecks).toEqual([]);
+  });
+});
+
 describe('parseTextbook: 科目', () => {
   it('見出しの科目コードを、ファイル名より先に使う', () => {
     expect(parse({ subject: 'GK05' }, 'GK01_fictional.pdf').subject).toBe('GK05');
@@ -204,8 +234,8 @@ describe('parseTextbook: 科目', () => {
 
 describe('parseTextbook: 問題が無い', () => {
   it('ページが無い・番号が1つも無ければ no-questions（欠番は並べない）', () => {
-    expect(parseTextbook([], { fileName: 'GK01.pdf' })).toEqual({ subject: 'GK01', drafts: [], bookIssues: [{ kind: 'no-questions' }] });
+    expect(parseTextbook([], { fileName: 'GK01.pdf' })).toEqual({ subject: 'GK01', drafts: [], bookIssues: [{ kind: 'no-questions' }], pageChecks: [] });
     const coverOnly = fictionalTextbookPages().slice(0, 1);
-    expect(parseTextbook(coverOnly, { fileName: FILE })).toEqual({ subject: 'GK02', drafts: [], bookIssues: [{ kind: 'no-questions' }] });
+    expect(parseTextbook(coverOnly, { fileName: FILE })).toEqual({ subject: 'GK02', drafts: [], bookIssues: [{ kind: 'no-questions' }], pageChecks: [] });
   });
 });

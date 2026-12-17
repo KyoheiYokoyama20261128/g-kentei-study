@@ -46,15 +46,30 @@ export const CATEGORY_MAX_LINES = 3;
 /** 分類の行の終わりの目印 */
 export const DIFFICULTY_MARK = /難易度\s*[：:]/u;
 
-/** 右側の1問分の始まり（`正答：ウ`） */
-export const ANSWER_LINE_PATTERN = /^正答\s*[：:]\s*([アイウエ])?/u;
+/*
+ * ここから下の印は「詰めた形」（labelMatch.ts。字を普通の形に直し、空白を除いたもの）に対して合わせる。
+ * 詰めた形では全角の「：」も半角の「:」になる。比の記号「∶」も受け付ける
+ */
+const COLON = '[:∶]';
+
+/** 選択肢・肢ごとの解説の記号の印（`ア：`） */
+export function choiceLabelPattern(label: string): RegExp {
+  return new RegExp(`^${label}${COLON}`, 'u');
+}
+/** 右側の1問分の始まり（`正答：ウ`）。行の先頭でなくてもよい（前に番号・見出しがある形。ANSWER_PREFIX_MAX） */
+export const ANSWER_LABEL = new RegExp(`正答${COLON}`, 'u');
+/** 「正答：」の前に置けるもの（番号・記号・短い見出し）の長さ（詰めた形の字の数）。これより長い・句点を含むなら文の中の言葉 */
+export const ANSWER_PREFIX_MAX = 20;
 /** 肢ごとの解説の正誤の印 */
-export const CORRECT_MARK = '【正】';
-export const WRONG_MARK = '【誤】';
+export const CORRECT_MARK = /^【正】/u;
+export const WRONG_MARK = /^【誤】/u;
 /** 総合解説の始まり */
-export const OVERALL_PATTERN = /^総合解説\s*[：:]\s*/u;
+export const OVERALL_LABEL = new RegExp(`^総合解説${COLON}`, 'u');
 /** 「対象：」の行（シラバスの版と基準日） */
-export const SYLLABUS_PATTERN = /^対象\s*[：:]\s*/u;
+export const SYLLABUS_LABEL = new RegExp(`^対象${COLON}`, 'u');
+
+/** 調査用の情報（design.md 4.5）で、行の先頭から見せる字の数 */
+export const SHAPE_LENGTH = 12;
 
 /** 参考: 難易度の内訳（基礎45・標準75・応用30） */
 export const EXPECTED_DIFFICULTY_COUNTS = { basic: 45, standard: 75, advanced: 30 } as const;

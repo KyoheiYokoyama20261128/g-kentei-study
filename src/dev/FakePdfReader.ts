@@ -11,6 +11,7 @@ import { fictionalTextbookPages, type FictionalTextbookOptions } from '../testin
  *
  * - `fake:GK01`（GK01〜GK06）: その科目の全問合格の冊
  * - `fake:GK02:problems`: 2問に問題点がある冊（0041 肢ごとの解説が3つ・0107 正答と【正】の肢が違う）
+ * - `fake:GK06:noanswer`: 「正答：」の行が1つも無い冊（番号は全部あるのに1問も読めない。調査用の情報が出る）
  * - `fake:empty`: 問題が1問も無い（教材の PDF でないものを選んだ）
  * - `fake:broken`: 開けない（パスワード付きなど）
  * - それ以外（空のファイル・開発で選んだ PDF など）: 見出しに科目の無い GK01 の冊（科目はファイル名から探し、無ければ画面で選ぶ）
@@ -46,6 +47,9 @@ export function fakeOptionsOf(pdf: ArrayBuffer): FictionalTextbookOptions | 'bro
   if (variant === 'problems') {
     // 0041 は正解がアなので、エの解説を消しても問題点は「肢ごとの解説」だけになる
     return { subject, corrupt: { dropExplanation: [{ number: 41, key: 'd' }], answerMismatch: [107] } };
+  }
+  if (variant === 'noanswer') {
+    return { subject, corrupt: { dropAnswerLine: Array.from({ length: 150 }, (_, i) => i + 1) } };
   }
   return { subject };
 }

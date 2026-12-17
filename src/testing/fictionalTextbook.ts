@@ -142,6 +142,14 @@ export interface FictionalCorruptions {
   readonly rightOffset?: readonly { number: number; dy: number }[];
 }
 
+/**
+ * 右側の印（「正答：」「ア：【正】」「総合解説：」「対象：」）の書き方。PDF の作り方・取り出し方の違いを再現する（既定 'plain'）
+ * - 'prefixed': 「正答：」の行の左に、番号の断片（`No.0001`）を同じ高さで置く
+ * - 'spaced': 印の字を1字ずつの断片にして間を空ける（行にまとめると「正 答 ： ウ」のように空白が入る）
+ * - 'compat': 印の「：」を半角にし、正答の記号を半角カナにする
+ */
+export type FictionalLabelStyle = 'plain' | 'prefixed' | 'spaced' | 'compat';
+
 export interface FictionalTextbookOptions {
   readonly subject?: SubjectCode;
   /** 問題の数（既定 150） */
@@ -152,6 +160,7 @@ export interface FictionalTextbookOptions {
   readonly coverPage?: boolean;
   /** 著作権表示の行の y（既定は下端の帯の中。ページ番号は常に帯の中） */
   readonly footerY?: number;
+  readonly labelStyle?: FictionalLabelStyle;
   readonly corrupt?: FictionalCorruptions;
 }
 
@@ -201,12 +210,27 @@ interface Line {
   readonly size: number;
   /** 断片を分けない（番号など） */
   readonly single?: boolean;
+  /** 先頭のこの字数（印）を、1字ずつ間を空けた断片にする（labelStyle 'spaced'） */
+  readonly spacedLabel?: number;
 }
+
+/** 'spaced' の印の字の間（文字の高さの割合。行にまとめると空白が入る大きさ） */
+const SPACED_GAP_RATIO = 0.4;
 
 /** 1行を断片にする。長い行は真ん中で2つに分ける（pdf.js も1行を複数の断片で返すことがある） */
 function fragmentsOf(line: Line): TextFragment[] {
   const chars = [...line.text];
   const make = (text: string, x: number): TextFragment => ({ text, x, y: line.y, width: textWidth(text, line.size), height: line.size });
+  if (line.spacedLabel !== undefined && line.spacedLabel > 0) {
+    const out: TextFragment[] = [];
+    let x = line.x;
+    for (const char of chars.slice(0, line.spacedLabel)) {
+      out.push(make(char, x));
+      x += charWidth(char, line.size) + line.size * SPACED_GAP_RATIO;
+    }
+    const rest = chars.slice(line.spacedLabel).join('');
+    return rest === '' ? out : [...out, ...fragmentsOf({ text: rest, x, y: line.y, size: line.size })];
+  }
   if (line.single === true || chars.length < 8) return [make(line.text, line.x)];
   const half = Math.floor(chars.length / 2);
   const first = chars.slice(0, half).join('');
@@ -273,36 +297,49 @@ function leftFragments(lines: readonly Line[], yearStem: boolean): TextFragment[
   });
 }
 
-function rightLines(q: FictionalQuestion, startY: number, corrupt: FictionalCorruptions): Line[] {
+const HALFWIDTH_LABELS: Readonly<Record<string, string>> = { ア: 'ｱ', イ: 'ｲ', ウ: 'ｳ', エ: 'ｴ' };
+
+function rightLines(q: FictionalQuestion, startY: number, corrupt: FictionalCorruptions, style: FictionalLabelStyle): Line[] {
   const n = q.number;
   const lines: Line[] = [];
   let y = startY;
-  const push = (text: string, extraGap = false) => {
+  const colon = style === 'compat' ? ':' : '：';
+  /** prefix はその行の先頭の印（'spaced' のとき1字ずつにする） */
+  const push = (text: string, extraGap = false, prefix = '') => {
     if (extraGap) y += RIGHT_STEP;
-    lines.push({ text, x: RIGHT_X, y, size: RIGHT_SIZE });
+    const spacedLabel = style === 'spaced' && prefix !== '' ? [...prefix].length : undefined;
+    lines.push({ text, x: RIGHT_X, y, size: RIGHT_SIZE, ...(spacedLabel === undefined ? {} : { spacedLabel }) });
     y += RIGHT_STEP;
   };
 
   if (!has(corrupt.dropAnswerLine, n)) {
     const correctIndex = CHOICE_KEYS.indexOf(q.correctKey);
     const shown = has(corrupt.answerMismatch, n)
-      ? CHOICE_LABELS[(correctIndex + 1) % 4]
+      ? (CHOICE_LABELS[(correctIndex + 1) % 4] as string)
       : has(corrupt.answerUnreadable, n)
         ? '？'
-        : CHOICE_LABELS[correctIndex];
-    push(`正答：${shown}`);
+        : (CHOICE_LABELS[correctIndex] as string);
+    const label = `正答${colon}`;
+    const answer = `${label}${style === 'compat' ? (HALFWIDTH_LABELS[shown] ?? shown) : shown}`;
+    if (style === 'prefixed') {
+      // 番号の断片の右に、同じ高さで「正答：」
+      lines.push({ text: `No.${String(n).padStart(4, '0')}`, x: RIGHT_X, y, size: RIGHT_SIZE, single: true });
+      lines.push({ text: answer, x: RIGHT_X + 60, y, size: RIGHT_SIZE, single: true });
+      y += RIGHT_STEP;
+    } else push(answer, false, label);
   }
   CHOICE_KEYS.forEach((key, i) => {
     if (corrupt.dropExplanation?.some((d) => d.number === n && d.key === key)) return;
     const correct = key === q.correctKey;
     const markCorrect = (correct && !has(corrupt.noCorrectMark, n)) || (!correct && has(corrupt.extraCorrectMark, n) && i === (CHOICE_KEYS.indexOf(q.correctKey) + 1) % 4);
-    const prefix = `${CHOICE_LABELS[i]}：${markCorrect ? '【正】' : '【誤】'}`;
-    for (const piece of paragraphLines(q.explanations[i] as string, prefix, RIGHT_CHARS, RIGHT_SIZE)) push(piece.text, piece.extraGap);
+    const prefix = `${CHOICE_LABELS[i]}${colon}${markCorrect ? '【正】' : '【誤】'}`;
+    paragraphLines(q.explanations[i] as string, prefix, RIGHT_CHARS, RIGHT_SIZE).forEach((piece, j) => push(piece.text, piece.extraGap, j === 0 ? prefix : ''));
   });
   if (!has(corrupt.dropOverall, n)) {
-    for (const piece of paragraphLines(q.overallExplanation, '総合解説：', RIGHT_CHARS, RIGHT_SIZE)) push(piece.text, piece.extraGap);
+    const prefix = `総合解説${colon}`;
+    paragraphLines(q.overallExplanation, prefix, RIGHT_CHARS, RIGHT_SIZE).forEach((piece, j) => push(piece.text, piece.extraGap, j === 0 ? prefix : ''));
   }
-  if (!has(corrupt.dropSyllabus, n)) push(`対象：${q.syllabusNote}`);
+  if (!has(corrupt.dropSyllabus, n)) push(`対象${colon}${q.syllabusNote}`, false, `対象${colon}`);
   return lines;
 }
 
@@ -363,7 +400,7 @@ export function fictionalTextbookPages(options: FictionalTextbookOptions = {}): 
       fragments.push(...leftFragments(left, has(corrupt.yearStem, n)));
 
       const offset = corrupt.rightOffset?.find((o) => o.number === n)?.dy ?? 0;
-      const right = rightLines(q, Math.max(numberY + offset, rightY), corrupt);
+      const right = rightLines(q, Math.max(numberY + offset, rightY), corrupt, options.labelStyle ?? 'plain');
       assertInsidePage(right, n);
       fragments.push(...right.flatMap(fragmentsOf));
       rightY = (right[right.length - 1]?.y ?? numberY) + RIGHT_STEP * 2;
