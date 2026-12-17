@@ -127,7 +127,7 @@ g-kentei-study/
     │
     ├── config/                   # 調整できる定数（画面・出題の既定値など）
     │   ├── subjects.ts           # 科目コードと科目名（GK01〜GK06。要件の一覧）
-    │   ├── quizDefaults.ts       # 問題数の選択肢・所要時間の上限など
+    │   ├── quiz.ts               # 終わった演習を残す数・（PR 9）問題数の選択肢など
     │   ├── (第3段階) mockExamPresets.ts   # 145問100分・58問40分・29問20分
     │   ├── (第3段階) reviewIntervals.ts   # 1・3・7・14・30日
     │   └── (第3段階) diagnosisRules.ts    # 提案のしきい値
@@ -178,13 +178,13 @@ g-kentei-study/
     ├── application/              # アプリケーション層（段取りだけ）
     │   ├── errors.ts             # UserFacingError（画面にそのまま出してよいエラー）
     │   ├── SerialExecutor.ts     # 変更操作を1つずつ実行
-    │   ├── SettingsStore.ts      # 設定のインターフェース（実装は infrastructure/settings）
+    │   ├── settings/SettingsStore.ts # 設定の型・既定値・インターフェース（実装は infrastructure/settings）
     │   ├── import/
     │   │   ├── PdfReader.ts      # PDF → ページの文字の断片（実装は PdfJsReader）
     │   │   ├── importErrors.ts   # FileReadError・PdfLibraryLoadError
     │   │   └── TextbookImportService.ts
-    │   ├── QuizService.ts
-    │   ├── LearningService.ts    # ホームの集計・問題の詳細・（第2段階）ブックマーク・間違いノート
+    │   ├── quiz/QuizService.ts
+    │   ├── learning/LearningService.ts # ホームの集計・問題の詳細・（第2段階）ブックマーク・間違いノート
     │   ├── (第2段階) BackupService.ts / BackupSerializer.ts
     │   └── (第3段階) MockExamService.ts
     │
@@ -200,9 +200,10 @@ g-kentei-study/
     │   │   ├── IndexedDbQuestionRepository.ts
     │   │   ├── IndexedDbLearningRecordRepository.ts
     │   │   ├── IndexedDbQuizSessionRepository.ts
+    │   │   ├── recordLabel.ts    # 壊れたレコードのログに出す名前（ID だけ）
     │   │   └── changeChannel.ts  # 別タブへの変更通知（BroadcastChannel）
-    │   ├── repository/           # InMemory*Repository（テスト・開発用）・並び順と保存の前の確かめ（questionOrder.ts）
-    │   ├── serialization/        # DTO・Mapper・migrations・fieldReaders・errors
+    │   ├── repository/           # InMemory*Repository（テスト・開発用）・並び順と保存の前の確かめ（questionOrder.ts・sessionOrder.ts）
+    │   ├── serialization/        # Mapper（QuestionMapper・AnswerMapper・QuizSessionMapper）・migrations・fieldReaders・errors
     │   ├── settings/LocalSettingsStore.ts   # localStorage の1キー
     │   ├── (第2段階) backup/BackupFileGateway.ts / JsonBackupSerializer.ts
     │   ├── storageKeys.ts        # 保存の名前（すべて `g-kentei-study:` で始まる。3.6）
@@ -218,7 +219,8 @@ g-kentei-study/
     │   ├── SeededRandom.ts       # 決まった乱数
     │   ├── fakes.ts              # 固定の Clock・IdGenerator など
     │   ├── FakeBroadcastBus.ts   # BroadcastChannel の偽物（ほかのタブへの通知のテスト）
-    │   └── questionRepositoryContract.ts # QuestionRepository の約束のテスト（IndexedDb・InMemory の両方で動かす）
+    │   ├── answers.ts / quizSessions.ts / InMemorySettingsStore.ts # 架空の問題への回答・演習・設定
+    │   └── *RepositoryContract.ts # リポジトリの約束のテスト（問題・学習記録・演習。IndexedDb・InMemory の両方で動かす）
     │
     └── ui/
         ├── pages/
@@ -454,11 +456,11 @@ export interface ReviewPolicy {
 ```ts
 /** 条件に合う問題を選び、出題の順に並べる。乱数は注入する（テストでは決まった乱数） */
 export function selectQuestions(
-  questions: readonly Question[], records: LearningRecords, criteria: QuizCriteria,
-  random: Random, today: LocalDate,
+  questions: readonly Question[], records: LearningRecords, criteria: QuizCriteria, random: Random,
 ): QuestionId[];
-export function countMatching(questions, records, criteria, today): number;  // 「該当 n問」
+export function countMatching(questions, records, criteria): number;  // 「該当 n問」（limit は数えない）
 ```
+- 今日（`today: LocalDate`）は、対象に「復習の日が来た問題」（`'due'`）を足す第3段階で引数に加える。
 - シャッフルのときは全体を並べ替えてから `limit` で切る。順番どおりのときは先頭から `limit`（未回答だけ＋順番どおりなら「続きの未回答」から順に出る）。
 
 #### `QuizSession`（出題順・現在位置・結果。再開に使う）
@@ -477,11 +479,13 @@ export function countMatching(questions, records, criteria, today): number;  // 
 | メソッド | 説明 |
 |---|---|
 | `static start({ id, criteria, questionIds, choiceOrders, now })` | 0問なら `ValidationError` |
+| `static restore(snapshot)` / `toSnapshot()` | 保存した形から（数・位置・ID・結果の形を確かめる。合わなければ `ValidationError`） |
 | `currentId()` / `currentOrder()` / `currentResult()` | いまの問題・表示の順・結果（答え済みなら再開したときも解説の状態で出す） |
 | `answer(answer: Answer, now)` | いまの位置に結果を入れる。答え済みの位置なら `DomainError`（答えは変えられない） |
 | `skip(now)` | 答えずに次へ（記録しない。5.3 S3・8.2 Q6） |
-| `next(now)` | 次の位置へ。最後なら `finishedAt` を入れる |
-| `isFinished()` | |
+| `next(now)` | 答えた後に次の位置へ。最後なら `finishedAt` を入れる。答えていなければ `DomainError`（答えずに進むのは `skip`） |
+| `finish(now)` | 途中で終わりにする（新しい演習を始めたとき） |
+| `isFinished()` / `isLast()` | `isLast` は最後の位置か（［次へ］が［結果を見る］になる） |
 | `progress()` | `{ total, answered, correct, skipped }` |
 | `skippedIds()` / `wrongIds()` | 結果の画面の「とばした問題を解く」「間違えた問題をもう一度」に使う |
 
@@ -559,6 +563,7 @@ export class QuizService {
   countMatching(criteria: QuizCriteria): Promise<number>;
   start(criteria: QuizCriteria): Promise<QuizSession>;      // 選ぶ・表示の順を決める（設定のシャッフル）・保存
   activeSession(): Promise<QuizSession | null>;
+  session(id: string): Promise<QuizSession | null>;       // 終わったものも（結果の画面）
   questionOf(id: QuestionId): Promise<Question | null>;
   answer(sessionId: string, chosenKey: ChoiceKey, elapsedMs: number): Promise<QuizSession>;
   skip(sessionId: string): Promise<QuizSession>;
@@ -568,23 +573,26 @@ export class QuizService {
 }
 ```
 - `answer` は回答（`Answer`）を先に保存し、次にセッションを保存する。間でアプリが閉じても回答は失われない（再開すると同じ問題がまだ答えていない状態で出るだけ）。
-- 問題が見つからない ID（取り込みを消した科目など）は、セッションを進めるときに飛ばす。
+- 問題が見つからない ID（取り込みを消した科目など）は、セッションを進めるとき（`next`・`skip`）に「とばした」にして飛ばす。再開したときに今の問題が無ければ、演習の画面が「問題が見つかりません」と［とばす］を出す（PR 8）。
+- `start` は途中の演習を終わったものにしてから新しいセッションを保存し、終わった演習を新しい順に `FINISHED_SESSIONS_KEEP`（`src/config/quiz.ts`。30件）だけ残す（`prune`）。
+- `retry` は結果の画面（S4）と一緒に PR 8 で足す（やり直しの演習の条件の出し方を画面と一緒に決める）。
 
 #### `LearningService`
 - `overview(): Promise<LearningOverview>`（ホームの科目の一覧）、`recordOf(id)`（問題の詳細の履歴）。
 - （第2段階）`setBookmark(id, bookmarked)`・`notebook()`（間違いノートとブックマークの一覧）・`todayGoal()`（試験日の設定から）。
 - （第3段階）`stats()`・`recommendations()`・`dueForReview()`。
 
-#### `SettingsStore`（インターフェース。実装は `LocalSettingsStore`）
+#### `SettingsStore`（`application/settings/`。インターフェース。実装は `LocalSettingsStore`）
 ```ts
 export interface Settings {
   shuffleChoices: boolean;               // 既定 true（8.2 Q4）
   fontSize: 'standard' | 'large' | 'xlarge';  // 既定 standard
-  examDate: LocalDate | null;            // 第2段階
+  examDate: LocalDate | null;            // 第2段階（PR 12 で足す）
   lastCriteria: QuizCriteria | null;     // 出題条件（S2）で前回選んだもの
 }
 export interface SettingsStore { get(): Settings; update(changes: Partial<Settings>): void; subscribe(l: () => void): () => void }
 ```
+- `get()` は変わるまで同じオブジェクトを返す（UI は `useSyncExternalStore` でそのまま使える）。別のタブでの変更は `storage` イベントで知らせる。
 
 #### （第2段階）`BackupService` / `BackupSerializer`
 mochimono-check の `BackupService` と同じ形（書き出しと、検証してからの全置き換え。1件でも不正なら何も変えない）。対象は学習記録（回答・ブックマーク）と設定だけ（3.7）。
@@ -625,18 +633,20 @@ export interface LearningRecordRepository {
   /** すべての回答（時刻の順）。数千件の想定なので全件で扱う */
   findAnswers(): Promise<Answer[]>;
   findAnswersOf(id: QuestionId): Promise<Answer[]>;
-  findBookmarks(): Promise<Bookmark[]>;                 // 第2段階
-  saveBookmark(bookmark: Bookmark): Promise<void>;      // 第2段階
-  /** バックアップの読み込み。回答とブックマークを1つのトランザクションで置き換える（途中で失敗したら元のまま） */
+  findBookmarks(): Promise<Bookmark[]>;                 // 第2段階（PR 10 で足す）
+  saveBookmark(bookmark: Bookmark): Promise<void>;      // 第2段階（PR 10 で足す）
+  /** バックアップの読み込み。回答とブックマークを1つのトランザクションで置き換える（途中で失敗したら元のまま。PR 11 で足す） */
   replaceAll(data: { answers: readonly Answer[]; bookmarks: readonly Bookmark[] }): Promise<void>;
   subscribe(listener: () => void): () => void;
 }
 ```
+- 回答は一度読んだらメモリに持ち、足したとき・ほかのタブの通知で読み直す（`IndexedDbQuestionRepository` と同じ）。同じ ID の回答を2回足しても1つ（`put`）。
 
 `src/domain/quiz/QuizSessionRepository.ts`
+第1段階は演習（`QuizSession`）だけを扱う形（`findActive(): Promise<QuizSession | null>`）にし、模試（PR 13）で `kind` と `MockExam` を足す。`sessions` ストアの `kind` が `'practice'` 以外のレコードは読まない（整理でも消さない）。
 ```ts
 export interface QuizSessionRepository {
-  findActive(kind: 'practice' | 'mock'): Promise<QuizSession | MockExam | null>;  // 途中のもの（最大1つずつ）
+  findActive(kind: 'practice' | 'mock'): Promise<QuizSession | MockExam | null>;  // 途中のもの（最大1つずつ。複数あれば最後に更新したもの）
   findById(id: string): Promise<QuizSession | MockExam | null>;
   save(session: QuizSession | MockExam): Promise<void>;
   /** 終わった演習を新しい順に keep 件だけ残す（模試は消さない） */
@@ -735,7 +745,7 @@ export class StorageUnavailableError extends Error {}
 { "questionId": "GK02-0003", "bookmarked": true, "updatedAt": "…" }
 ```
 
-- 読み込みは mochimono-check の `fieldReaders`（`requireString` など）で1件ずつ確かめる。壊れたレコードは読み飛ばして `console.warn`（中身は出さない）し、画面に「読み込めない記録がありました」を1回出す（mochimono-check の `takeSkippedDataReport` と同じ考え方）。問題が壊れていたら、その科目を取り込み直すよう案内する。
+- 読み込みは mochimono-check の `fieldReaders`（`requireString` など）で1件ずつ確かめる。壊れたレコードは読み飛ばして `console.warn`（中身は出さない。回答・演習は ID だけ）し、画面に「読み込めない記録がありました」を1回出す（mochimono-check の `takeSkippedDataReport` と同じ考え方）。問題が壊れていたら、その科目を取り込み直すよう案内する。回答・演習の壊れたレコードの画面の案内は、ホームの PR（PR 9）で足す（それまでは `console.warn` だけ）。
 
 ### 3.4 版と移行
 
@@ -756,7 +766,8 @@ export class StorageUnavailableError extends Error {}
 | `g-kentei-study:settings:v1` | `{ "schemaVersion": 1, "shuffleChoices": true, "fontSize": "standard", "examDate": "2027-03-01" \| null, "lastCriteria": { … } \| null, "updatedAt": "…" }` |
 | sessionStorage `g-kentei-study:stale-reload-at` | 新しい版で読み込み直した時刻（5.5。mochimono-check の `staleVersion.ts`） |
 
-- 読めない・壊れているときは既定値で動く（警告だけ）。書けないときは、その起動の間は選んだ値を使う（mochimono-check の効果音の設定と同じ）。
+- 読めない・壊れているときは既定値で動く（警告だけ。壊れた項目だけを既定値にし、ほかの項目は使う）。書けないときは、その起動の間は選んだ値を使う（mochimono-check の効果音の設定と同じ）。
+- `schemaVersion` がアプリより新しければ既定値で動き、上書きしない（新しい版の設定を消さない）。
 - 形を変えるときは `schemaVersion` を上げ、移行を足す（キーの `v1` はそのまま）。
 
 ### 3.6 同じドメインの mochimono-check との共有に注意

@@ -1,0 +1,241 @@
+import { IDBFactory } from 'fake-indexeddb';
+import { describe, expect, it, vi } from 'vitest';
+import { FINISHED_SESSIONS_KEEP } from '../../config/quiz';
+import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
+import type { QuestionRepository } from '../../domain/question/QuestionRepository';
+import type { QuizSessionRepository } from '../../domain/quiz/QuizSessionRepository';
+import { DomainError, ValidationError } from '../../domain/shared/errors';
+import { openAppDatabase } from '../../infrastructure/indexeddb/database';
+import { IndexedDbLearningRecordRepository } from '../../infrastructure/indexeddb/IndexedDbLearningRecordRepository';
+import { IndexedDbQuestionRepository } from '../../infrastructure/indexeddb/IndexedDbQuestionRepository';
+import { IndexedDbQuizSessionRepository } from '../../infrastructure/indexeddb/IndexedDbQuizSessionRepository';
+import { InMemoryLearningRecordRepository } from '../../infrastructure/repository/InMemoryLearningRecordRepository';
+import { InMemoryQuestionRepository } from '../../infrastructure/repository/InMemoryQuestionRepository';
+import { InMemoryQuizSessionRepository } from '../../infrastructure/repository/InMemoryQuizSessionRepository';
+import { FixedClock, SequentialIdGenerator } from '../../testing/fakes';
+import { InMemorySettingsStore } from '../../testing/InMemorySettingsStore';
+import { fictionalBook } from '../../testing/questionRepositoryContract';
+import { testCriteria } from '../../testing/quizSessions';
+import { SeededRandom } from '../../testing/SeededRandom';
+import { SerialExecutor } from '../SerialExecutor';
+import type { Settings } from '../settings/SettingsStore';
+import { QuizService } from './QuizService';
+
+const START = new Date('2026-12-17T03:00:00.000Z');
+
+interface Repositories {
+  questions: QuestionRepository;
+  records: LearningRecordRepository;
+  sessions: QuizSessionRepository;
+}
+
+function inMemory(): Repositories {
+  return { questions: new InMemoryQuestionRepository(), records: new InMemoryLearningRecordRepository(), sessions: new InMemoryQuizSessionRepository() };
+}
+
+function serviceOf(repos: Repositories, settings: Partial<Settings> = {}, clock = new FixedClock(START), idPrefix = 'id') {
+  const service = new QuizService(
+    repos.questions,
+    repos.records,
+    repos.sessions,
+    new InMemorySettingsStore(settings),
+    clock,
+    new SequentialIdGenerator(idPrefix),
+    new SeededRandom(11),
+    new SerialExecutor(),
+  );
+  return { service, clock, ...repos };
+}
+
+/** GK01 の 1〜5 と GK02 の 1〜3 を取り込んだ状態 */
+async function setup(settings: Partial<Settings> = {}) {
+  const repos = inMemory();
+  for (const book of [fictionalBook('GK01', [1, 2, 3, 4, 5]), fictionalBook('GK02', [1, 2, 3])]) {
+    await repos.questions.saveTextbook(book.textbook, book.questions);
+  }
+  return serviceOf(repos, settings);
+}
+
+const correctKeyOf = async (repos: { questions: QuestionRepository }, id: string) =>
+  (await repos.questions.findById(id as never))!.correctKey;
+
+describe('QuizService.start', () => {
+  it('条件で選び、順番どおりに先頭から。選択肢の表示の順は設定がシャッフルなら並べ替える', async () => {
+    const { service, sessions } = await setup();
+    const session = await service.start(testCriteria({ subjects: ['GK01'], limit: 3 }));
+    expect(session.questionIds).toEqual(['GK01-0001', 'GK01-0002', 'GK01-0003']);
+    expect(session.choiceOrders.some((o) => !o.isIdentity())).toBe(true);
+    expect(session.startedAt).toEqual(START);
+    expect((await sessions.findActive())?.toSnapshot()).toEqual(session.toSnapshot());
+  });
+
+  it('設定がシャッフルなしなら、選択肢は教材の順', async () => {
+    const { service } = await setup({ shuffleChoices: false });
+    const session = await service.start(testCriteria({ order: 'shuffled' }));
+    expect(session.questionIds).toHaveLength(8);
+    expect(session.choiceOrders.every((o) => o.isIdentity())).toBe(true);
+  });
+
+  it('条件に合う問題が無ければ ValidationError で、何も保存しない', async () => {
+    const { service, sessions } = await setup();
+    await expect(service.start(testCriteria({ subjects: ['GK06'] }))).rejects.toBeInstanceOf(ValidationError);
+    expect(await sessions.findActive()).toBeNull();
+    expect(await service.countMatching(testCriteria({ subjects: ['GK06'] }))).toBe(0);
+  });
+
+  it('新しく始めたら、前の途中の演習は終わったものにする（答えた分の回答は残る）', async () => {
+    const { service, records, clock } = await setup();
+    const first = await service.start(testCriteria({ limit: 2 }));
+    await service.answer(first.id, 'a', 1000);
+    clock.advanceMinutes(5);
+    const second = await service.start(testCriteria({ subjects: ['GK02'] }));
+    expect((await service.activeSession())?.id).toBe(second.id);
+    expect((await service.session(first.id))?.finishedAt).toEqual(clock.now());
+    expect(await records.findAnswers()).toHaveLength(1);
+  });
+
+  it('終わった演習は新しい順に決まった数だけ残す', async () => {
+    const { service, sessions } = await setup();
+    const prune = vi.spyOn(sessions, 'prune');
+    await service.start(testCriteria());
+    expect(prune).toHaveBeenCalledWith(FINISHED_SESSIONS_KEEP);
+  });
+});
+
+describe('QuizService.answer / next / skip', () => {
+  it('答える → 回答を記録し、セッションに結果を入れる（位置はそのまま） → 次へで進む', async () => {
+    const repos = await setup();
+    const { service, records, clock } = repos;
+    const session = await service.start(testCriteria({ subjects: ['GK02'] }));
+    clock.advanceMinutes(1);
+    const key = await correctKeyOf(repos, 'GK02-0001');
+    const answered = await service.answer(session.id, key, 41_250);
+    expect(answered.position).toBe(0);
+    expect(answered.currentResult()).toMatchObject({ kind: 'answered', chosenKey: key, isCorrect: true });
+
+    const [answer] = await records.findAnswers();
+    expect(answer!.toSnapshot()).toMatchObject({ questionId: 'GK02-0001', chosenKey: key, isCorrect: true, elapsedMs: 41_250, mode: 'practice', sessionId: session.id });
+    expect(answer!.answeredAt).toEqual(clock.now());
+    expect(answered.currentResult()).toMatchObject({ answerId: answer!.id });
+
+    const moved = await service.next(session.id);
+    expect(moved.currentId()).toBe('GK02-0002');
+    expect((await service.activeSession())?.position).toBe(1);
+  });
+
+  it('答えは変えられない（2回目は DomainError で、回答も増えない）。答えずに次へは進めない', async () => {
+    const { service, records } = await setup();
+    const session = await service.start(testCriteria({ limit: 2 }));
+    await expect(service.next(session.id)).rejects.toBeInstanceOf(DomainError);
+    await service.answer(session.id, 'b', 1000);
+    await expect(service.answer(session.id, 'c', 1000)).rejects.toBeInstanceOf(DomainError);
+    expect(await records.findAnswers()).toHaveLength(1);
+  });
+
+  it('とばすと記録せずに次へ。最後まで進むと終わり、途中の演習は無くなる', async () => {
+    const { service, records } = await setup();
+    const session = await service.start(testCriteria({ limit: 2 }));
+    await service.skip(session.id);
+    await service.answer(session.id, 'a', 1000);
+    const finished = await service.next(session.id);
+    expect(finished.isFinished()).toBe(true);
+    expect(finished.progress()).toMatchObject({ total: 2, answered: 1, skipped: 1 });
+    expect(await records.findAnswers()).toHaveLength(1);
+    expect(await service.activeSession()).toBeNull();
+    await expect(service.answer(session.id, 'a', 1000)).rejects.toBeInstanceOf(DomainError);
+  });
+
+  it('問題が見つからない位置（取り込みを消した科目）は、進むときにとばす', async () => {
+    const { service, questions } = await setup();
+    const session = await service.start(testCriteria({ order: 'sequential' }));
+    expect(session.questionIds.slice(4, 6)).toEqual(['GK01-0005', 'GK02-0001']);
+    for (let i = 0; i < 4; i++) await service.skip(session.id);
+    await questions.deleteTextbook('GK02');
+    await service.answer(session.id, 'a', 1000);
+    const finished = await service.next(session.id);
+    expect(finished.isFinished()).toBe(true);
+    expect(finished.skippedIds()).toHaveLength(7);
+  });
+
+  it('問題が無い位置で答えようとしたら DomainError（回答は保存しない）。演習が無ければ DomainError', async () => {
+    const { service, questions, records } = await setup();
+    const session = await service.start(testCriteria({ subjects: ['GK02'] }));
+    await questions.deleteTextbook('GK02');
+    await expect(service.answer(session.id, 'a', 1000)).rejects.toBeInstanceOf(DomainError);
+    expect(await records.findAnswers()).toEqual([]);
+    await expect(service.next('nothing')).rejects.toBeInstanceOf(DomainError);
+  });
+
+  it('回答を先に保存する（セッションの保存に失敗しても回答は残り、再開すると同じ問題が答える前の状態で出る）', async () => {
+    const { service, sessions, records } = await setup();
+    const session = await service.start(testCriteria({ limit: 2 }));
+    vi.spyOn(sessions, 'save').mockRejectedValueOnce(new Error('保存できません'));
+    await expect(service.answer(session.id, 'a', 1000)).rejects.toThrow('保存できません');
+    expect(await records.findAnswers()).toHaveLength(1);
+    const resumed = await service.activeSession();
+    expect(resumed?.position).toBe(0);
+    expect(resumed?.currentResult()).toBeNull();
+  });
+
+  it('答える・進むたびに購読者に知らせる', async () => {
+    const { service } = await setup();
+    const session = await service.start(testCriteria({ limit: 2 }));
+    const listener = vi.fn();
+    const unsubscribe = service.subscribe(listener);
+    await service.answer(session.id, 'a', 1000);
+    expect(listener).toHaveBeenCalled();
+    const calls = listener.mock.calls.length;
+    unsubscribe();
+    await service.next(session.id);
+    expect(listener).toHaveBeenCalledTimes(calls);
+  });
+});
+
+describe('始める → 答える → 次へ → 閉じて再開（IndexedDB）', () => {
+  function indexedDbRepositories(factory: IDBFactory): Repositories {
+    const db = openAppDatabase(factory);
+    return {
+      questions: new IndexedDbQuestionRepository(db),
+      records: new IndexedDbLearningRecordRepository(db),
+      sessions: new IndexedDbQuizSessionRepository(db),
+    };
+  }
+
+  it('閉じて開き直しても、同じ問題・同じ選択肢の順・答えた結果から続けられる', async () => {
+    const factory = new IDBFactory();
+    const first = indexedDbRepositories(factory);
+    const book = fictionalBook('GK03', [1, 2, 3]);
+    await first.questions.saveTextbook(book.textbook, book.questions);
+    const before = serviceOf(first, { shuffleChoices: true });
+
+    const started = await before.service.start(testCriteria({ order: 'shuffled' }));
+    const firstId = started.currentId();
+    await before.service.answer(started.id, await correctKeyOf(first, firstId), 30_000);
+    await before.service.next(started.id);
+    before.clock.advanceMinutes(1);
+    const secondId = (await before.service.activeSession())!.currentId();
+    await before.service.answer(started.id, 'a', 20_000);
+    const closedAt = await before.service.activeSession();
+
+    // アプリを閉じて開き直す（同じ端末の IndexedDB を新しい接続・新しいサービスで読む）
+    const reopened = serviceOf(indexedDbRepositories(factory), {}, new FixedClock(new Date('2026-12-18T00:00:00.000Z')), 'after');
+    const resumed = await reopened.service.activeSession();
+    expect(resumed).not.toBeNull();
+    expect(resumed!.toSnapshot()).toEqual(closedAt!.toSnapshot());
+    expect(resumed!.currentId()).toBe(secondId);
+    expect(resumed!.currentResult()?.kind).toBe('answered'); // 答えた後（解説の状態）で再開
+    expect(resumed!.choiceOrders.map(String)).toEqual(started.choiceOrders.map(String));
+    expect(resumed!.results[0]).toMatchObject({ kind: 'answered', isCorrect: true });
+
+    // 続きから: 次へ → 最後の問題に答えて終わる。回答は3件とも残る
+    const third = await reopened.service.next(started.id);
+    expect(third.position).toBe(2);
+    await reopened.service.answer(started.id, 'b', 10_000);
+    const finished = await reopened.service.next(started.id);
+    expect(finished.isFinished()).toBe(true);
+    expect(await reopened.service.activeSession()).toBeNull();
+    const answers = await reopened.records.findAnswers();
+    expect(answers.map((a) => a.sessionId)).toEqual([started.id, started.id, started.id]);
+    expect(answers.map((a) => a.questionId)).toEqual(finished.questionIds);
+  });
+});

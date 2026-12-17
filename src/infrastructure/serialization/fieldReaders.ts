@@ -1,3 +1,4 @@
+import { ValidationError } from '../../domain/shared/errors';
 import { CorruptDataError } from './errors';
 
 /**
@@ -57,4 +58,41 @@ export function requireNumberArrayOrNull(obj: Record<string, unknown>, key: stri
     throw new CorruptDataError(`${path}.${key} が数値の配列ではありません`);
   }
   return [...(value as number[])];
+}
+
+export function requireBoolean(obj: Record<string, unknown>, key: string, path: string): boolean {
+  const value = obj[key];
+  if (typeof value !== 'boolean') throw new CorruptDataError(`${path}.${key} が真偽値ではありません`);
+  return value;
+}
+
+/** キーは必須で、値は null か数値 */
+export function requireNumberOrNull(obj: Record<string, unknown>, key: string, path: string): number | null {
+  if (!(key in obj)) throw new CorruptDataError(`${path}.${key} がありません`);
+  return obj[key] === null ? null : requireNumber(obj, key, path);
+}
+
+export function requireArray(obj: Record<string, unknown>, key: string, path: string): unknown[] {
+  const value = obj[key];
+  if (!Array.isArray(value)) throw new CorruptDataError(`${path}.${key} が配列ではありません`);
+  return [...(value as unknown[])];
+}
+
+export function requireStringArray(obj: Record<string, unknown>, key: string, path: string): string[] {
+  const value = requireArray(obj, key, path);
+  if (!value.every((v) => typeof v === 'string')) throw new CorruptDataError(`${path}.${key} が文字列の配列ではありません`);
+  return value as string[];
+}
+
+/**
+ * ドメインの確かめ（ValidationError）で弾かれたら、項目の名前だけの CorruptDataError にする
+ * （ドメインの文言・値（教材の文）をエラーに入れない）
+ */
+export function asCorrupt<T>(path: string, create: () => T): T {
+  try {
+    return create();
+  } catch (e) {
+    if (e instanceof ValidationError) throw new CorruptDataError(`${path}.${e.field} が不正です`);
+    throw e;
+  }
 }

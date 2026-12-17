@@ -1,0 +1,29 @@
+import type { LearningRecords } from '../learning/LearningRecords';
+import type { Question } from '../question/Question';
+import { QuestionId } from '../question/QuestionId';
+import { shuffle, type Random } from '../shared/Random';
+import type { QuizCriteria } from './QuizCriteria';
+
+/** 条件（科目・難易度・対象）に合う問題（科目 → 番号の順） */
+function matching(questions: readonly Question[], records: LearningRecords, criteria: QuizCriteria): Question[] {
+  return questions
+    .filter((q) => criteria.subjects.length === 0 || criteria.subjects.includes(q.subject))
+    .filter((q) => criteria.difficulties.length === 0 || criteria.difficulties.includes(q.difficulty))
+    .filter((q) => criteria.status === 'all' || !records.of(q.id).isAnswered())
+    .sort((a, b) => QuestionId.compare(a.id, b.id));
+}
+
+/** 条件に合う問題の数（出題条件の画面の「該当 n問」。問題数の上限は数えない） */
+export function countMatching(questions: readonly Question[], records: LearningRecords, criteria: QuizCriteria): number {
+  return matching(questions, records, criteria).length;
+}
+
+/**
+ * 条件に合う問題を選び、出題の順に並べる（design.md 2.5）。
+ * シャッフルなら全体を並べ替えてから問題数で切る。順番どおりなら先頭から（未回答だけ＋順番どおりなら「続きの未回答」から順に出る）
+ */
+export function selectQuestions(questions: readonly Question[], records: LearningRecords, criteria: QuizCriteria, random: Random): QuestionId[] {
+  const found = matching(questions, records, criteria).map((q) => q.id);
+  const ordered = criteria.order === 'shuffled' ? shuffle(found, random) : found;
+  return criteria.limit === null ? ordered : ordered.slice(0, criteria.limit);
+}
