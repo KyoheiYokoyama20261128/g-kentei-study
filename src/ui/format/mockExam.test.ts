@@ -18,6 +18,11 @@ import {
   presetLabel,
   remainingText,
   restartConfirmMessage,
+  shortDateText,
+  trendChartLabel,
+  trendPercent,
+  trendSubjectsTitle,
+  trendSummary,
   subjectScoreText,
   usedTimeText,
 } from './mockExam';
@@ -99,5 +104,31 @@ describe('模試の表示の文', () => {
       '取り込んだ 1科目（GK02）だけから出します。',
       '出せる問題が 10問なので、10問で出します（時間は 20分のまま）。',
     ]);
+  });
+});
+
+describe('得点の推移の表示の文（PR 23）', () => {
+  const point = (day: number, correct: number, total: number) => ({
+    examId: `e${day}`,
+    finishedAt: new Date(`2026-12-${day}T12:05:00.000Z`),
+    preset: { questionCount: total, timeLimitMs: 20 * 60_000 },
+    total,
+    correct,
+  });
+
+  it('最新の正答率と、見えている % どうしの前回との差', () => {
+    expect(trendSummary([])).toBeNull();
+    expect(trendSummary([point(10, 20, 29)])).toEqual({ latest: '最新 69%（20 / 29問）', change: null });
+    expect(trendSummary([point(10, 14, 29), point(12, 20, 29)])?.change).toBe('前回より 21ポイント上がりました');
+    expect(trendSummary([point(10, 20, 29), point(12, 37, 58)])?.change).toBe('前回より 5ポイント下がりました');
+    expect(trendSummary([point(10, 1, 2), point(12, 29, 58)])?.change).toBe('前回と同じです');
+  });
+
+  it('グラフの読み上げ・点の高さ・日付・科目ごとの見出し', () => {
+    expect(trendChartLabel([point(10, 16, 29), point(12, 36, 58)])).toBe('模試の正答率の推移（古い順）: 12/10 55%（29問）、12/12 62%（58問）');
+    expect(trendPercent({ correct: 0, total: 0 })).toBe(0);
+    expect(trendPercent({ correct: 2, total: 3 })).toBe(67);
+    expect(shortDateText(new Date('2026-12-31T15:30:00.000Z'))).toBe('1/1');
+    expect(trendSubjectsTitle(3)).toBe('科目ごと（直近3回）');
   });
 });

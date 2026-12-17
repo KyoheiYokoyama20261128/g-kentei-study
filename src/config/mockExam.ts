@@ -23,3 +23,9 @@ export const DEFAULT_MOCK_EXAM_PRESET: MockExamPreset = MOCK_EXAM_PRESETS[0]!;
 
 /** 残り時間の色を変えるしきい値（残り5分。design.md 5.3 S10） */
 export const MOCK_EXAM_WARNING_MS = 5 * 60_000;
+
+/** 模試の準備（S9）の得点の推移に並べる回数（新しいほうから。PR 23） */
+export const MOCK_EXAM_TREND_POINTS = 10;
+
+/** 得点の推移で、科目ごとの正答率をまとめる直近の回数（PR 23。1回の科目の問題が少なくてもぶれにくいように） */
+export const MOCK_EXAM_TREND_RECENT = 5;

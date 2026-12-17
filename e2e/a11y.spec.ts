@@ -181,6 +181,17 @@ test('模試（準備・解く・問題の一覧・結果）', async ({ page }) 
   await expect(page.getByText(/^29問中 1問 正解/)).toBeVisible();
   await page.locator('.exam-review__item summary').first().click();
   await expectAccessible(page, '模試の結果');
+
+  // 2回目を終えると、準備の画面に得点の推移（グラフ・科目ごと。PR 23）
+  await page.getByRole('button', { name: '模試' }).click();
+  await page.getByRole('button', { name: '29問・20分で始める' }).click();
+  await expect(heading(page)).toHaveText('1 / 29');
+  await page.getByRole('button', { name: '終了して採点' }).click();
+  await page.getByRole('dialog', { name: '終了して採点しますか？' }).getByRole('button', { name: '採点する' }).click();
+  await expect(page.getByText(/^29問中 0問 正解/)).toBeVisible();
+  await page.getByRole('button', { name: '模試' }).click();
+  await expect(page.getByRole('region', { name: '得点の推移' }).getByRole('img')).toBeVisible();
+  await expectAccessible(page, '模試の準備（得点の推移）');
 });
 
 test('追加問題（取り込み・出題条件・演習・設定）', async ({ page }) => {

@@ -164,6 +164,8 @@ describe('MockExamService', () => {
     expect(afterSelect.isFinished()).toBe(true);
     expect(afterSelect.selections[0]).toBeNull();
     expect((await service.history()).map((e) => e.id)).toEqual([third.id, second.id, exam.id]);
+    // 得点の推移は終わった順（古い順）
+    expect((await service.trend()).points.map((p) => p.examId)).toEqual([exam.id, second.id, third.id]);
   });
 
   it('途中の模試があるときに始めると、前の模試を終わらせて採点する', async () => {
