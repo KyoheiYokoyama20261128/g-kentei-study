@@ -25,9 +25,9 @@ test('科目のカードから出題条件を開き、難易度と問題数を�
   await page.getByRole('link', { name: /^GK02 / }).click();
   await expect(page).toHaveURL(/#\/quiz\/new\?subject=GK02$/);
   await expect(heading(page)).toHaveText('問題を解く');
-  await expect(page.getByRole('button', { name: 'GK02 機械学習・数理統計' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: '機械学習（GK02 機械学習・数理統計）' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: '全科目' })).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByRole('button', { name: /^GK03 .*（未取り込み）$/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /^DL基礎（GK03 .*・未取り込み）$/ })).toBeDisabled();
   await expect(matching(page)).toHaveText('該当 150問（このうち 10問を出します）');
 
   // 条件を変えるたびに数え直す
@@ -36,7 +36,7 @@ test('科目のカードから出題条件を開き、難易度と問題数を�
   await expect(matching(page)).toHaveText('該当 45問（このうち 10問を出します）');
   await page.getByRole('button', { name: '全科目' }).click();
   await expect(matching(page)).toHaveText('該当 90問（このうち 10問を出します）');
-  await page.getByRole('button', { name: 'GK02 機械学習・数理統計' }).click();
+  await page.getByRole('button', { name: '機械学習（GK02 機械学習・数理統計）' }).click();
   await page.getByRole('radio', { name: '20問' }).check();
   await expect(matching(page)).toHaveText('該当 45問（このうち 20問を出します）');
 

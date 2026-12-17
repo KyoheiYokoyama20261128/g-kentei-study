@@ -87,7 +87,7 @@ function QuestionDetail({ question, record }: { question: Question; record: Lear
           );
         })}
       </ol>
-      <ExplanationList blocks={question.explanationsInReadingOrder(question.correctKey, IDENTITY)} order={IDENTITY} syllabusNote={question.syllabusNote} />
+      <ExplanationList blocks={question.explanationsInReadingOrder(question.correctKey, IDENTITY)} order={IDENTITY} syllabusNote={question.syllabusNote} headingLevel={2} />
       <section className="section" aria-labelledby="history-title">
         <h2 id="history-title" className="section__title">
           あなたの回答

@@ -41,7 +41,7 @@
 - `npm test` テスト
 - `npm run lint` Lint
 - `npm run build` 本番ビルド（型チェック込み）
-- `npm run e2e` 通しのテスト（Playwright。開発サーバーを自分で立ち上げる。design.md 7.1）
+- `npm run e2e` 通しのテスト（Playwright。開発サーバーと、オフラインの確認用の本番ビルド（vite preview）を自分で立ち上げる。design.md 7.1）
 - `npm run check:materials` 教材が混ざっていないかの確認（コミットの前に必ず。design.md 7.2）
 
 ## アーキテクチャ（レイヤー）
@@ -89,7 +89,8 @@
 - IndexedDB の実装・Mapper・バックアップは、往復（保存 → 読み込みで同じになる）と、壊れたデータ・新しい版の扱いをテスト
 - バックアップのテストで、書き出した JSON に問題の文の項目が無いことを確かめる
 - テストファイルは対象と同じディレクトリに `*.test.ts`
-- 画面をまたぐ主な流れは通しのテスト（`e2e/`、design.md 7.1）。PDF の読み取りは `FakePdfReader`（架空の教材）に差し替え、外部には接続しない
+- 画面をまたぐ主な流れは通しのテスト（`e2e/`、design.md 7.1）。PDF の読み取りは `FakePdfReader`（架空の教材）に差し替え、外部には接続しない。本番ビルドのオフラインのテストだけは、架空の教材をその場で PDF にして本物の pdf.js で読む
+- 画面を足したら `e2e/a11y.spec.ts`（axe。ライトとダーク）にも足す
 
 ## UI 方針
 - iPhone の片手・親指で操作する。主要な操作（次へ・始める・保存する）は画面下部の固定バー（`safe-area-inset-bottom` を考慮）。タップ領域は最小 48×48pt、選択肢は行全体がボタン

@@ -70,6 +70,7 @@ function fakeWindow(storage: MemoryStorage | undefined = new MemoryStorage()) {
     addEventListener: (type, listener) => target.addEventListener(type, listener),
     sessionStorage: storage,
     location: { reload },
+    navigator: { onLine: true },
     setTimeout: (handler) => timers.push(handler),
   };
   const preloadError = () => target.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
@@ -108,6 +109,19 @@ describe('installStaleVersionReload', () => {
     runTimers();
     expect(reload).not.toHaveBeenCalled();
     expect(isReloadingForNewVersion()).toBe(false);
+  });
+
+  it('通信が無いときの失敗は古い版のせいではないので、読み込み直さない（記録もしない）', () => {
+    const storage = new MemoryStorage();
+    const { win, reload, preloadError, runTimers } = fakeWindow(storage);
+    Object.defineProperty(win, 'navigator', { value: { onLine: false } });
+    installStaleVersionReload(win, () => T0);
+
+    expect(preloadError()).toBe(true);
+    runTimers();
+    expect(reload).not.toHaveBeenCalled();
+    expect(isReloadingForNewVersion()).toBe(false);
+    expect(storage.getItem(STALE_RELOAD_KEY)).toBeNull();
   });
 
   it('sessionStorage を読むと例外になる環境では読み込み直さない', () => {

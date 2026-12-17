@@ -144,14 +144,14 @@ test('科目で絞ると URL に入り、問題の詳細から戻っても同じ
   await page.goto('./#/notebook?tab=bookmarks');
   await expect(notebookRows(page, 'ブックマーク')).toHaveCount(3);
   await expect(page.getByRole('radio', { name: /^全科目/ })).toBeChecked();
-  await page.getByRole('radio', { name: 'GK02 2問' }).check();
+  await page.getByRole('radio', { name: '機械学習 2問（GK02）' }).check();
   await expect(page).toHaveURL(/#\/notebook\?tab=bookmarks&subject=GK02$/);
   await expect(notebookRows(page, 'ブックマーク')).toHaveCount(2);
 
   await notebookRows(page, 'ブックマーク').first().getByRole('link').click();
   await expect(heading(page)).toHaveText('GK02-0001');
   await page.getByRole('button', { name: '戻る' }).click();
-  await expect(page.getByRole('radio', { name: 'GK02 2問' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: '機械学習 2問（GK02）' })).toBeChecked();
   await expect(notebookRows(page, 'ブックマーク')).toHaveCount(2);
 
   await page.getByRole('button', { name: '2問を解く' }).click();
