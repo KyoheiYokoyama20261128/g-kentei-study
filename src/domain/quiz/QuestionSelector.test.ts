@@ -7,13 +7,13 @@ import { LearningRecords } from '../learning/LearningRecords';
 import type { Question } from '../question/Question';
 import { QuestionId } from '../question/QuestionId';
 import { countMatching, selectQuestions } from './QuestionSelector';
-import { quizCriteria, type QuizCriteria } from './QuizCriteria';
+import { quizCriteria, type QuizCriteriaParams } from './QuizCriteria';
 
 // 架空の問題: GK01 と GK02 を 10問ずつ（難易度は番号で決まる: 1〜3 基礎・4〜8 標準・9〜10 応用）
 const questions: Question[] = (['GK02', 'GK01'] as const).flatMap((subject) =>
   Array.from({ length: 10 }, (_, i) => fictionalQuestionModel(subject, 10 - i)),
 );
-const criteria = (change: Partial<QuizCriteria> = {}) =>
+const criteria = (change: Partial<QuizCriteriaParams> = {}) =>
   quizCriteria({ subjects: [], difficulties: [], status: 'all', order: 'sequential', limit: null, ...change });
 const none = LearningRecords.from([]);
 const numbersOf = (ids: readonly string[]) => ids.join(' ');
@@ -27,6 +27,16 @@ describe('selectQuestions', () => {
   it('科目・難易度で絞る', () => {
     const ids = selectQuestions(questions, none, criteria({ subjects: ['GK02'], difficulties: ['advanced'] }), new SeededRandom());
     expect(numbersOf(ids)).toBe('GK02-0009 GK02-0010');
+  });
+
+  it('分野（科目と大分類）で絞る。同じ名前の大分類でも科目が違えば入らない', () => {
+    // 架空の教材は 1〜30 が大分類A、31〜60 が大分類B。GK01 に31〜33、GK02 に31を足して確かめる
+    const withB = [...questions, ...[31, 32, 33].map((n) => fictionalQuestionModel('GK01', n)), fictionalQuestionModel('GK02', 31)];
+    const inA = criteria({ categories: [{ subject: 'GK02', major: '架空の大分類A' }], difficulties: ['basic'] });
+    expect(numbersOf(selectQuestions(withB, none, inA, new SeededRandom()))).toBe('GK02-0001 GK02-0002 GK02-0003');
+    const inB = criteria({ categories: [{ subject: 'GK01', major: '架空の大分類B' }] });
+    expect(numbersOf(selectQuestions(withB, none, inB, new SeededRandom()))).toBe('GK01-0031 GK01-0032 GK01-0033');
+    expect(countMatching(withB, none, inB)).toBe(3);
   });
 
   it('未回答だけ＋順番どおりなら、続きの未回答から出る', () => {

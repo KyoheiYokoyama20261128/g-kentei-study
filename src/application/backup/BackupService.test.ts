@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Bookmark } from '../../domain/learning/Bookmark';
+import { quizCriteria } from '../../domain/quiz/QuizCriteria';
 import { LocalDate } from '../../domain/shared/LocalDate';
 import { JsonBackupSerializer } from '../../infrastructure/backup/JsonBackupSerializer';
 import { InMemoryLearningRecordRepository } from '../../infrastructure/repository/InMemoryLearningRecordRepository';
@@ -51,6 +52,22 @@ describe('BackupService', () => {
     expect(root.bookmarks).toHaveLength(2);
     expect(root.settings).toEqual({ shuffleChoices: false, fontSize: 'large', examDate: '2027-03-01' });
     expect(summary).toEqual({ exportedAt: new Date('2026-12-17T12:05:00.000Z'), answerCount: 2, bookmarkCount: 1 });
+  });
+
+  it('前回の出題条件は書き出さない（分野の大分類の名前も入らない）', async () => {
+    const { backup, settings } = await setup();
+    const withCategory = quizCriteria({
+      subjects: [],
+      difficulties: [],
+      status: 'unanswered',
+      order: 'sequential',
+      limit: 10,
+      categories: [{ subject: q1.subject, major: q1.majorCategory }],
+    });
+    settings.update({ lastCriteria: withCategory });
+    const { json } = await backup.exportAll();
+    expect(JSON.parse(json).settings).not.toHaveProperty('lastCriteria');
+    expect(json).not.toContain(q1.majorCategory);
   });
 
   it('書き出し → 記録が変わる → 読み込みで、書き出したときに戻る（全置き換え）', async () => {

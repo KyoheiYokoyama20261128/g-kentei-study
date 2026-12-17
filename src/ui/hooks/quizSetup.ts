@@ -16,7 +16,8 @@ export function initialSetup(last: QuizCriteria | null, subjectParam: string | n
       ? [subjectParam]
       : base.subjects.filter((s) => imported.includes(s));
   const limit = QUESTION_COUNT_OPTIONS.includes(base.limit) ? base.limit : DEFAULT_QUESTION_COUNT;
-  return quizCriteria({ ...base, subjects, limit });
+  // 分野（学習診断から始めるときだけ）は出題条件の画面では選べないので、持ち込まない
+  return quizCriteria({ ...base, subjects, limit, categories: [] });
 }
 
 /** チップを押したときの選び直し（選んでいれば外し、選んでいなければ足す。並びは quizCriteria が決まった順にする） */

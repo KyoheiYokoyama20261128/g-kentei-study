@@ -1,22 +1,22 @@
 import { useState, useSyncExternalStore } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { QUESTION_COUNT_OPTIONS } from '../../config/quiz';
 import { SUBJECT_NAMES, SUBJECT_SHORT_NAMES } from '../../config/subjects';
 import { DIFFICULTIES } from '../../domain/question/Difficulty';
 import { SUBJECT_CODES, type SubjectCode } from '../../domain/question/SubjectCode';
 import { quizCriteria, type QuizCriteria, type QuizOrder, type QuizStatus } from '../../domain/quiz/QuizCriteria';
-import type { QuizSession } from '../../domain/quiz/QuizSession';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { ChoiceChips, ToggleChips, type ChipOption } from '../components/Chips';
-import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LoadError } from '../components/LoadError';
 import { PageHeader } from '../components/PageHeader';
+import { StartQuizConfirm } from '../components/StartQuizConfirm';
 import { errorMessage } from '../format/errorMessage';
-import { difficultyName, matchingText, plannedCount, positionText, questionCountLabel } from '../format/quiz';
+import { difficultyName, matchingText, plannedCount, questionCountLabel } from '../format/quiz';
 import { useLoad } from '../hooks/useLoad';
 import { initialSetup, toggled } from '../hooks/quizSetup';
+import { useStartQuiz } from '../hooks/useStartQuiz';
 import { useTextbooks } from '../hooks/useTextbooks';
-import { FORWARD, type NavState } from '../navigation';
+import { FORWARD } from '../navigation';
 import { useServices } from '../ServiceContext';
 
 const STATUS_OPTIONS: readonly ChipOption<QuizStatus>[] = [
@@ -72,8 +72,6 @@ export function QuizSetupPage() {
 
 function SetupForm({ imported }: { imported: readonly SubjectCode[] }) {
   const { quiz, settings } = useServices();
-  const navigate = useNavigate();
-  const location = useLocation();
   const [params] = useSearchParams();
   const lastCriteria = useSyncExternalStore(
     (listener) => settings.subscribe(listener),
@@ -93,41 +91,11 @@ function SetupForm({ imported }: { imported: readonly SubjectCode[] }) {
   );
   const count = matching.status === 'ready' ? plannedCount(matching.data, effective.limit) : null;
 
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  /** 始めようとしたときの途中の演習（確認ダイアログに出す） */
-  const [confirming, setConfirming] = useState<QuizSession | null>(null);
-
-  const start = async () => {
-    setPending(true);
-    setError(null);
-    try {
-      await quiz.start(effective);
-      // 演習の画面の「×」で出題条件ではなくホームに戻るよう、この画面を履歴から置き換える
-      // （戻れるかどうかはこの画面の state をそのまま渡す。URL を直接開いたときは「×」がホームに置き換える）
-      void navigate('/quiz', { replace: true, state: location.state as NavState | null });
-    } catch (e) {
-      setError(e);
-      setPending(false);
-    }
-  };
-
-  const begin = async () => {
-    setPending(true);
-    setError(null);
+  const startQuiz = useStartQuiz();
+  const begin = () => {
     // 前回選んだ条件として覚える（次に開いたときの初期値。design.md 5.3 S2）
     settings.update({ lastCriteria: effective });
-    try {
-      const active = await quiz.activeSession();
-      if (active === null) {
-        await start();
-        return;
-      }
-      setConfirming(active);
-    } catch (e) {
-      setError(e);
-    }
-    setPending(false);
+    void startQuiz.begin(effective);
   };
 
   const subjectOptions: ChipOption<SubjectCode>[] = SUBJECT_CODES.map((subject) => ({
@@ -167,28 +135,18 @@ function SetupForm({ imported }: { imported: readonly SubjectCode[] }) {
           <p className="setup-matching__note">条件に合う問題がありません。条件を変えてください</p>
         )}
         {matching.status === 'error' && <LoadError error={matching.error} />}
-        {error !== null && (
+        {startQuiz.error !== null && (
           <p className="form-error" role="alert">
-            {errorMessage(error)}
+            {errorMessage(startQuiz.error)}
           </p>
         )}
       </main>
       <BottomActionBar>
-        <button type="button" className="button button--primary" disabled={pending || count === null || count === 0} onClick={() => void begin()}>
+        <button type="button" className="button button--primary" disabled={startQuiz.pending || count === null || count === 0} onClick={begin}>
           {count === null ? '数えています' : `${count}問で始める`}
         </button>
       </BottomActionBar>
-      <ConfirmDialog
-        open={confirming !== null}
-        title="新しく始めますか？"
-        message={confirming === null ? undefined : `途中の演習（${positionText(confirming)}）は終わりにします。答えた記録は残ります。`}
-        confirmLabel="始める"
-        onConfirm={async () => {
-          setConfirming(null);
-          await start();
-        }}
-        onCancel={() => setConfirming(null)}
-      />
+      <StartQuizConfirm {...startQuiz.confirm} />
     </>
   );
 }

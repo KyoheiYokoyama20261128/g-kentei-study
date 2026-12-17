@@ -30,6 +30,29 @@ describe('LearningService', () => {
     expect(overview.total).toEqual({ questionCount: 3, answeredCount: 2, latestCorrectCount: 1 });
   });
 
+  it('stats: いまある問題の科目・分野・難易度ごとの集計（間違いノートはブックマークと別に数える）', async () => {
+    const { service, records, book } = await setup();
+    const [q1, q2] = book.questions;
+    await records.addAnswer(answerTo(q1!, { at: '2026-12-16T00:00:00.000Z', correct: false }));
+    await records.addAnswer(answerTo(q1!, { at: '2026-12-17T00:00:00.000Z', correct: true }));
+    await records.addAnswer(answerTo(q2!, { at: '2026-12-17T00:00:00.000Z', correct: false }));
+    await service.setBookmark(book.questions[2]!.id, true);
+    const stats = await service.stats();
+    expect(stats.total).toEqual({ questionCount: 3, answeredCount: 2, latestCorrectCount: 1, attemptCount: 3, correctAttemptCount: 1, mistakeCount: 2 });
+    expect(stats.subjects.map((s) => s.subject)).toEqual(['GK02']);
+    expect(stats.subjects[0]!.categories.map((c) => c.category)).toEqual([{ subject: 'GK02', major: '架空の大分類A' }]);
+  });
+
+  it('recommendations: 設定のしきい値で、次にやるべき分野と始める条件', async () => {
+    const { service, records, book } = await setup();
+    await records.addAnswer(answerTo(book.questions[0]!, { at: '2026-12-17T00:00:00.000Z', correct: false }));
+    const list = await service.recommendations();
+    // 回答済みが5問に届かないので正答率では選ばず、未回答のある分野（2問）
+    expect(list).toHaveLength(1);
+    expect(list[0]!.reason).toEqual({ kind: 'unanswered', count: 2 });
+    expect(list[0]!.criteria).toMatchObject({ categories: [{ subject: 'GK02', major: '架空の大分類A' }], status: 'unanswered', limit: 10 });
+  });
+
   it('recordOf: 1問の履歴（記録が無ければ空）', async () => {
     const { service, records, book } = await setup();
     const q1 = book.questions[0]!;

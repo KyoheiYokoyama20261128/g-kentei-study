@@ -3,7 +3,7 @@ import { ChoiceOrder } from '../../domain/question/ChoiceOrder';
 import type { Difficulty } from '../../domain/question/Difficulty';
 import type { QuestionId } from '../../domain/question/QuestionId';
 import type { SubjectCode } from '../../domain/question/SubjectCode';
-import { quizCriteria, type QuizCriteria, type QuizOrder, type QuizStatus } from '../../domain/quiz/QuizCriteria';
+import { quizCriteria, type QuizCategory, type QuizCriteria, type QuizOrder, type QuizStatus } from '../../domain/quiz/QuizCriteria';
 import { QuizSession, type RetryOrigin, type SessionResult } from '../../domain/quiz/QuizSession';
 import { CorruptDataError } from './errors';
 import {
@@ -26,6 +26,11 @@ export interface QuizCriteriaRecord {
   readonly status: string;
   readonly order: string;
   readonly limit: number | null;
+  /**
+   * 分野（科目と大分類）。学習診断の提案から始めた演習だけが中身を持つ（大分類の名前は取り込んだ問題のもの。端末の中だけに置き、
+   * バックアップには入れない。design.md 3.3）。PR 14 で足した項目で、無いレコードは空として読む（足しただけなので版は上げない）
+   */
+  readonly categories: readonly { readonly subject: string; readonly major: string }[];
 }
 
 export type SessionResultRecord =
@@ -35,7 +40,10 @@ export type SessionResultRecord =
 /** 演習の種類（模試は 'mock'。MockExamMapper） */
 export const PRACTICE_KIND = 'practice';
 
-/** IndexedDB の sessions のレコード（版1。design.md 3.3）。問題 ID・記号・時刻・数値だけで、教材の文を持たない */
+/**
+ * IndexedDB の sessions のレコード（版1。design.md 3.3）。問題 ID・記号・時刻・数値だけで、問題の文を持たない
+ * （学習診断から始めた演習の条件だけは大分類の名前を持つ）
+ */
 export interface QuizSessionRecord {
   readonly id: string;
   readonly kind: typeof PRACTICE_KIND;
@@ -62,6 +70,7 @@ export function criteriaToRecord(criteria: QuizCriteria): QuizCriteriaRecord {
     status: criteria.status,
     order: criteria.order,
     limit: criteria.limit,
+    categories: criteria.categories.map((c) => ({ subject: c.subject, major: c.major })),
   };
 }
 
@@ -74,8 +83,19 @@ export function criteriaFromRaw(raw: unknown, path: string): QuizCriteria {
     status: requireString(raw, 'status', path) as QuizStatus,
     order: requireString(raw, 'order', path) as QuizOrder,
     limit: requireNumberOrNull(raw, 'limit', path),
+    categories: categoriesFromRaw(raw.categories, `${path}.categories`),
   };
   return asCorrupt(path, () => quizCriteria(params));
+}
+
+/** 分野の並び。項目が無ければ（PR 14 より前に保存したもの）空 */
+function categoriesFromRaw(raw: unknown, path: string): QuizCategory[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) throw new CorruptDataError(`${path} の形式が不正です`);
+  return raw.map((item, i) => {
+    if (!isRecord(item)) throw new CorruptDataError(`${path}[${i}] の形式が不正です`);
+    return { subject: requireString(item, 'subject', `${path}[${i}]`) as SubjectCode, major: requireString(item, 'major', `${path}[${i}]`) };
+  });
 }
 
 function resultToRecord(result: SessionResult | null): SessionResultRecord | null {

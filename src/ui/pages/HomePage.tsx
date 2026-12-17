@@ -13,6 +13,7 @@ import { MockExamCard } from '../components/MockExamCard';
 import { PageHeader } from '../components/PageHeader';
 import { QuickStartCard } from '../components/QuickStartCard';
 import { ReviewCard } from '../components/ReviewCard';
+import { StatsCard } from '../components/StatsCard';
 import { StudyGoalCard } from '../components/StudyGoalCard';
 import { SubjectCard } from '../components/SubjectCard';
 import { skippedRecordsLines } from '../format/home';
@@ -27,7 +28,7 @@ const UNANSWERED = quizCriteria({ subjects: [], difficulties: [], status: 'unans
 
 /**
  * S1 ホーム（design.md 5.3）。一番上に「続きから」（途中の演習が無ければ「すぐに解く」）、その下に今日の復習（間違いノート・ブックマーク）、
- * 試験までの日数と今日の目標（「今日」は端末ローカルの0時と、アプリが前面に戻ったときに切り替える）、模試、科目ごとの進み具合と正答率。
+ * 試験までの日数と今日の目標（「今日」は端末ローカルの0時と、アプリが前面に戻ったときに切り替える）、模試、学習診断、科目ごとの進み具合と正答率。
  * 下部の［問題を解く］と科目のカードから出題条件（S2）へ
  */
 export function HomePage() {
@@ -135,6 +136,7 @@ export function HomePage() {
             <ReviewCard counts={quizState.data.review} />
             <StudyGoalCard goal={quizState.data.goal} />
             <MockExamCard active={quizState.data.activeExam} />
+            <StatsCard />
           </>
         )}
         {state.status === 'ready' && ready && (

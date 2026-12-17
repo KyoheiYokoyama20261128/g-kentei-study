@@ -31,6 +31,19 @@ describe('criteriaText / sessionTitle', () => {
     expect(criteriaText(testCriteria({ subjects: ['GK03'], status: 'bookmarked' }))).toBe('DL基礎・ブックマーク');
   });
 
+  it('学習診断から始めた演習は分野（科目の短い名前・大分類）。2つ以上なら分野の数', () => {
+    const one = testCriteria({ categories: [{ subject: 'GK03', major: '架空の大分類B' }], status: 'unanswered' });
+    expect(criteriaText(one)).toBe('DL基礎・架空の大分類B・未回答');
+    const two = testCriteria({
+      categories: [
+        { subject: 'GK03', major: '架空の大分類B' },
+        { subject: 'GK05', major: '架空の大分類C' },
+      ],
+      order: 'shuffled',
+    });
+    expect(criteriaText(two)).toBe('2分野・シャッフル');
+  });
+
   it('やり直しの演習は何のやり直しか', () => {
     const criteria = testCriteria({ subjects: ['GK02'] });
     expect(sessionTitle({ criteria, retryOf: null })).toBe('機械学習');

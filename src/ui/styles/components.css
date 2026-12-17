@@ -793,8 +793,9 @@
   color: var(--color-danger);
 }
 
-/* ---- 進み具合の細い棒（演習・「続きから」） ---- */
+/* ---- 進み具合の細い棒（演習・「続きから」・学習診断。span で作るのでブロックにする） ---- */
 .progress-bar {
+  display: block;
   height: 4px;
   width: 100%;
   background: var(--color-border);
@@ -802,6 +803,7 @@
 }
 
 .progress-bar__fill {
+  display: block;
   height: 100%;
   background: var(--color-accent);
   transition: width 200ms ease;
@@ -1812,19 +1814,19 @@ a.result-row:active {
   color: var(--color-text);
 }
 
-/* ホームの模試のカード（カード全体が S9・途中なら S10 へのリンク） */
-.exam-card {
+/* ホームの模試・学習診断のカード（カード全体がリンク。模試は S9・途中なら S10、学習診断は S12） */
+.nav-card {
   flex-direction: row;
   align-items: center;
   color: var(--color-text);
   text-decoration: none;
 }
 
-.exam-card:active {
+.nav-card:active {
   background: var(--color-surface-pressed);
 }
 
-.exam-card__text {
+.nav-card__text {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -1832,11 +1834,167 @@ a.result-row:active {
   line-height: 1.5;
 }
 
-.exam-card__title {
+.nav-card__title {
   font-weight: 800;
 }
 
-.exam-card__detail {
+.nav-card__detail {
   color: var(--color-text-muted);
   font-size: 0.9rem;
+}
+
+/* ---- 学習診断（design.md 5.3 S12） ---- */
+.stats-note {
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+/* 次にやるべき分野（番号・科目と大分類・理由・［解く］） */
+.recommend {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.recommend__rank {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: var(--color-accent-soft);
+  font-weight: 800;
+}
+
+.recommend__text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.5;
+}
+
+.recommend__subject {
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+.recommend__major {
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.recommend__reason {
+  font-size: 0.9rem;
+}
+
+/* 「正答率 40%」「（回答済み 10問）」のかたまりの途中では折り返さない */
+.recommend__reason-part {
+  display: inline-block;
+}
+
+.recommend__start {
+  flex: none;
+  min-width: 4.5rem;
+}
+
+/* 科目・難易度ごとの行（名前・正答率・棒・回答済み） */
+.stats-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stats-list--plain {
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+}
+
+.stats-row {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-1) var(--space-3);
+  align-items: baseline;
+  min-width: 0;
+}
+
+.stats-row .progress-bar {
+  grid-column: 1 / -1;
+  border-radius: 2px;
+}
+
+.stats-row__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.stats-row__value {
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.stats-row__detail {
+  grid-column: 1 / -1;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+/* 科目の行は開くと大分類ごとの行が出る */
+.stats-item {
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+}
+
+.stats-item__summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--row-min);
+  padding: var(--space-3) var(--space-4);
+  cursor: pointer;
+  list-style: none;
+}
+
+.stats-item__summary::-webkit-details-marker {
+  display: none;
+}
+
+.stats-item__chevron {
+  flex: none;
+  color: var(--color-text-muted);
+  font-size: 1.3rem;
+  transition: transform 150ms ease;
+}
+
+.stats-item[open] > .stats-item__summary .stats-item__chevron {
+  transform: rotate(90deg);
+}
+
+.stats-item[open] > .stats-item__summary {
+  border-bottom: 1.5px solid var(--color-border);
+}
+
+.stats-item__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-5);
+  list-style: none;
+}
+
+.stats-item__body .stats-row__name {
+  font-size: 0.95rem;
 }
