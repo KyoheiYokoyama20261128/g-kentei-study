@@ -155,3 +155,16 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# 教材の PDF と、そこから作ったデータ（抽出した JSON など）。公開リポジトリなのでコミットしない（CLAUDE.md「最重要：教材の扱い」）
+*.[pP][dD][fF]
+tests/fixtures/
+
+# 教科書から作った追加問題ファイルと、その置き場所（コミットしない。docs/design.md 4.8）
+private/
+*.gkq.json
+
+# 通しのテスト（Playwright）の結果
+test-results/
+playwright-report/
+dev-dist/
