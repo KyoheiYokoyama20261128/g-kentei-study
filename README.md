@@ -20,3 +20,10 @@ npm run build            # 型チェックと本番ビルド
 npm run e2e              # 通しのテスト（Playwright。初回は npx playwright install chromium）
 npm run check:materials  # 教材が混ざっていないかの確認（コミットの前に必ず）
 ```
+
+## 公開
+
+`main` に入ると GitHub Actions（`.github/workflows/deploy.yml`）が教材チェック・lint・テスト・ビルドをしてから GitHub Pages に公開する。
+最初に一度だけ、リポジトリの Settings → Pages → Build and deployment の Source を「GitHub Actions」にする。
+
+アイコンを変えたときは `public/icons/icon.svg`・`icon-maskable.svg` を直し、`node scripts/render-icons.mjs` で PNG を作り直す。

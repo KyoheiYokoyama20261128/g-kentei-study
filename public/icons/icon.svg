@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- G検定 学習のアイコン（自作）。問題のカードと4つの選択肢、3つ目に正解の印 -->
+  <rect width="512" height="512" rx="112" fill="#2d5aa0"/>
+  <g transform="translate(256 256) scale(1.15) translate(-256 -256)">
+    <rect x="136" y="112" width="240" height="288" rx="28" fill="#ffffff"/><rect x="164" y="132" width="120" height="14" rx="7" fill="#2d5aa0" opacity="0.35"/>
+    <circle cx="188" cy="176" r="15" fill="none" stroke="#9fb4d8" stroke-width="5"/><rect x="222" y="168" width="110" height="16" rx="8" fill="#c9d6ee"/>
+    <circle cx="188" cy="236" r="15" fill="none" stroke="#9fb4d8" stroke-width="5"/><rect x="222" y="228" width="96" height="16" rx="8" fill="#c9d6ee"/>
+    <circle cx="188" cy="296" r="17" fill="#2d5aa0"/><path d="M179 297l6 6 12-13" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><rect x="222" y="287" width="122" height="18" rx="9" fill="#2d5aa0"/>
+    <circle cx="188" cy="356" r="15" fill="none" stroke="#9fb4d8" stroke-width="5"/><rect x="222" y="348" width="118" height="16" rx="8" fill="#c9d6ee"/>
+  </g>
+</svg>

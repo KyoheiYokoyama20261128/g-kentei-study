@@ -1,5 +1,6 @@
-import { Navigate, Outlet, RouterProvider, ScrollRestoration, createHashRouter } from 'react-router';
+import { Outlet, RouterProvider, ScrollRestoration, createHashRouter } from 'react-router';
 import { HomePage } from './ui/pages/HomePage';
+import { NotFoundPage } from './ui/pages/NotFoundPage';
 
 function RootLayout() {
   return (
@@ -14,10 +15,12 @@ function RootLayout() {
 const router = createHashRouter([
   {
     element: <RootLayout />,
+    errorElement: <NotFoundPage />,
+    // 画面を直接開いた（再読み込みした）ときの、最初の読み込みの間の表示（lazy の画面を足したときに使う）
+    hydrateFallbackElement: <div className="page" aria-busy="true" />,
     children: [
       { index: true, element: <HomePage /> },
-      // 見つからない画面（NotFoundPage）は PR 2 で足す。それまではホームに戻す
-      { path: '*', element: <Navigate to="/" replace /> },
+      { path: '*', element: <NotFoundPage /> },
     ],
   },
 ]);
