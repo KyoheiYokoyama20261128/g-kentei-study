@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from '../shared/errors';
-import { isSameCategory, quickStartCriteria, quizCriteria, repeatedMistakesCriteria, slowQuestionsCriteria, todayMenuCriteria, type QuizCriteriaParams } from './QuizCriteria';
+import { isSameCategory, quickStartCriteria, quizCriteria, repeatedMistakesCriteria, searchCriteria, slowQuestionsCriteria, todayMenuCriteria, type QuizCriteriaParams } from './QuizCriteria';
 
 const base: QuizCriteriaParams = { subjects: [], difficulties: [], status: 'all', order: 'sequential', limit: null };
 
@@ -105,6 +105,12 @@ describe('slowQuestionsCriteria', () => {
 describe('repeatedMistakesCriteria', () => {
   it('全科目の同じ誤りを繰り返した問題を、すべて順番どおりに', () => {
     expect(repeatedMistakesCriteria()).toEqual({ subjects: [], difficulties: [], status: 'repeated', order: 'sequential', limit: null, categories: [], source: 'all' });
+  });
+});
+
+describe('searchCriteria', () => {
+  it('検索で当たった問題の演習（PR 24）: 全科目・順番どおり・出した数。探した語は持たない', () => {
+    expect(searchCriteria(7)).toEqual({ subjects: [], difficulties: [], status: 'search', order: 'sequential', limit: 7, categories: [], source: 'all' });
   });
 });
 

@@ -1,4 +1,5 @@
 import { FINISHED_SESSIONS_KEEP } from '../../config/quiz';
+import { SEARCH_MIN_LENGTH, SEARCH_QUIZ_LIMIT } from '../../config/search';
 import { Answer } from '../../domain/learning/Answer';
 import { AnswerMark } from '../../domain/learning/AnswerMark';
 import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
@@ -9,12 +10,13 @@ import { ChoiceOrder } from '../../domain/question/ChoiceOrder';
 import type { Question } from '../../domain/question/Question';
 import type { QuestionId } from '../../domain/question/QuestionId';
 import type { QuestionRepository } from '../../domain/question/QuestionRepository';
+import { searchQuestions, type SearchHit } from '../../domain/question/QuestionSearch';
 import { countMatching, selectQuestions } from '../../domain/quiz/QuestionSelector';
-import type { QuizCriteria } from '../../domain/quiz/QuizCriteria';
+import { searchCriteria, type QuizCriteria } from '../../domain/quiz/QuizCriteria';
 import { QuizSession, type RetryOrigin } from '../../domain/quiz/QuizSession';
 import type { QuizSessionRepository } from '../../domain/quiz/QuizSessionRepository';
 import type { Clock } from '../../domain/shared/Clock';
-import { DomainError } from '../../domain/shared/errors';
+import { DomainError, ValidationError } from '../../domain/shared/errors';
 import type { IdGenerator } from '../../domain/shared/IdGenerator';
 import { LocalDate } from '../../domain/shared/LocalDate';
 import type { Random } from '../../domain/shared/Random';
@@ -55,6 +57,24 @@ export class QuizService {
       const [questions, records] = await Promise.all([this.questions.findAll(), this.learningRecords()]);
       const questionIds = selectQuestions(questions, records, criteria, this.random, this.reviewContext());
       return this.begin(criteria, questionIds, null);
+    });
+  }
+
+  /** 問題を探す（S14。PR 24。端末の中だけ。語が短ければ空） */
+  async search(query: string): Promise<SearchHit[]> {
+    return searchQuestions(await this.questions.findAll(), query, { minLength: SEARCH_MIN_LENGTH });
+  }
+
+  /**
+   * 検索で当たった問題を ID の順に先頭から `SEARCH_QUIZ_LIMIT` 問まで始める（S14。PR 24）。
+   * 条件は `searchCriteria`（探した語は保存しない）。当たらなければ ValidationError
+   */
+  startSearch(query: string): Promise<QuizSession> {
+    return this.serial.run(async () => {
+      const hits = searchQuestions(await this.questions.findAll(), query, { minLength: SEARCH_MIN_LENGTH });
+      if (hits.length === 0) throw new ValidationError('questionIds', '探した語に当たる問題がありません');
+      const ids = hits.slice(0, SEARCH_QUIZ_LIMIT).map((hit) => hit.question.id);
+      return this.begin(searchCriteria(ids.length), ids, null);
     });
   }
 

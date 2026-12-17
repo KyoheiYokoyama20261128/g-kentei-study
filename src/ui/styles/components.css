@@ -2337,3 +2337,84 @@ a.result-row:active {
   flex-direction: column;
   padding: 0;
 }
+
+/* S14 問題の検索（PR 24） */
+.search-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.search-form__label {
+  font-weight: 700;
+}
+
+.search-form__input {
+  min-height: var(--tap-min);
+  padding: 0 var(--space-3);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  /* 16px 未満だと iOS が入力のたびに拡大する */
+  font-size: max(1rem, 16px);
+}
+
+.search-form__input:focus-visible {
+  border-color: var(--color-accent);
+}
+
+.search-form__hint,
+.search-none {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.search-hit {
+  gap: var(--space-1);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.search-hit:active {
+  background: var(--color-surface-pressed);
+}
+
+.search-hit__id {
+  font-weight: 700;
+}
+
+.search-hit .quiz__meta {
+  margin: 0;
+}
+
+.search-hit__snippet {
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.search-hit__field {
+  display: inline-block;
+  margin-right: var(--space-2);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+/* 当たった語（色だけでなく太字と下線でも示す） */
+.search-hit__mark {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}

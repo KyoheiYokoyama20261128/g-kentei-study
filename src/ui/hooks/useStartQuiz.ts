@@ -22,8 +22,13 @@ export interface StartQuiz {
   readonly error: unknown;
   /** 途中の演習があれば確認ダイアログを開き、無ければすぐに始めて演習の画面へ */
   readonly begin: (criteria: QuizCriteria) => Promise<void>;
+  /** 検索で当たった問題を始める（S14。PR 24。探した語は保存しない）。ほかは begin と同じ */
+  readonly beginSearch: (query: string) => Promise<void>;
   readonly confirm: StartQuizConfirmProps;
 }
+
+/** 何で始めるか（出題条件か、検索の語か） */
+type Plan = { readonly kind: 'criteria'; readonly criteria: QuizCriteria } | { readonly kind: 'search'; readonly query: string };
 
 /**
  * 出題条件（S2）・間違いノート（S8）・学習診断（S12）から演習を始める（design.md 5.2）。
@@ -40,25 +45,26 @@ export function useStartQuiz(options: { readonly from?: 'page' | 'home' } = {}):
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
   /** 始めようとした条件と、そのときの途中の演習（確認ダイアログに出す） */
-  const [confirming, setConfirming] = useState<{ active: QuizSession; criteria: QuizCriteria } | null>(null);
+  const [confirming, setConfirming] = useState<{ active: QuizSession; plan: Plan } | null>(null);
 
-  const start = async (criteria: QuizCriteria) => {
-    await quiz.start(criteria);
+  const start = async (plan: Plan) => {
+    if (plan.kind === 'criteria') await quiz.start(plan.criteria);
+    else await quiz.startSearch(plan.query);
     if (fromHome) void navigate('/quiz', { state: FORWARD });
     else void navigate('/quiz', { replace: true, state: location.state as NavState | null });
   };
 
-  const begin = async (criteria: QuizCriteria) => {
+  const begin = async (plan: Plan) => {
     setPending(true);
     setError(null);
     try {
       const active = await quiz.activeSession();
       if (active === null) {
         // 始めたら画面を移るので、押せないままにしておく
-        await start(criteria);
+        await start(plan);
         return;
       }
-      setConfirming({ active, criteria });
+      setConfirming({ active, plan });
     } catch (e) {
       setError(e);
     }
@@ -68,12 +74,13 @@ export function useStartQuiz(options: { readonly from?: 'page' | 'home' } = {}):
   return {
     pending,
     error,
-    begin,
+    begin: (criteria) => begin({ kind: 'criteria', criteria }),
+    beginSearch: (query) => begin({ kind: 'search', query }),
     confirm: {
       open: confirming !== null,
       message: confirming === null ? undefined : `途中の演習（${positionText(confirming.active)}）は終わりにします。答えた記録は残ります。`,
       onConfirm: async () => {
-        if (confirming !== null) await start(confirming.criteria);
+        if (confirming !== null) await start(confirming.plan);
       },
       onCancel: () => setConfirming(null),
     },

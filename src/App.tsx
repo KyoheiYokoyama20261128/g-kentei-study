@@ -11,6 +11,7 @@ import { QuestionDetailPage } from './ui/pages/QuestionDetailPage';
 import { QuizPage } from './ui/pages/QuizPage';
 import { QuizResultPage } from './ui/pages/QuizResultPage';
 import { QuizSetupPage } from './ui/pages/QuizSetupPage';
+import { SearchPage } from './ui/pages/SearchPage';
 import { useFontSizeSetting } from './ui/hooks/useFontSizeSetting';
 import { ServiceProvider, useServices } from './ui/ServiceContext';
 
@@ -60,6 +61,7 @@ const router = createHashRouter([
       { path: '/quiz/result/:id', element: <QuizResultPage /> },
       { path: '/questions/:id', element: <QuestionDetailPage /> },
       { path: '/notebook', element: <NotebookPage /> },
+      { path: '/search', element: <SearchPage /> },
       { path: '/import', lazy: async () => ({ Component: (await importPage()).ImportPage }) },
       { path: '/settings', lazy: async () => ({ Component: (await settingsPage()).SettingsPage }) },
       { path: '/exam', lazy: async () => ({ Component: (await mockExamSetupPage()).MockExamSetupPage }) },
