@@ -10,7 +10,7 @@ import { LocalDate } from '../shared/LocalDate';
 import type { Question } from '../question/Question';
 import { QuestionId } from '../question/QuestionId';
 import { countMatching, selectQuestions } from './QuestionSelector';
-import { quizCriteria, type QuizCriteriaParams } from './QuizCriteria';
+import { minorCategoryCriteria, quizCriteria, type QuizCriteriaParams } from './QuizCriteria';
 
 // 架空の問題: GK01 と GK02 を 10問ずつ（難易度は番号で決まる: 1〜3 基礎・4〜8 標準・9〜10 応用）
 const questions: Question[] = (['GK02', 'GK01'] as const).flatMap((subject) =>
@@ -42,6 +42,13 @@ describe('selectQuestions', () => {
     const inB = criteria({ categories: [{ subject: 'GK01', major: '架空の大分類B' }] });
     expect(numbersOf(selectQuestions(withB, none, inB, new SeededRandom(), REVIEW))).toBe('GK01-0031 GK01-0032 GK01-0033');
     expect(countMatching(withB, none, inB, REVIEW)).toBe(3);
+  });
+
+  it('小分類（PR 25）: その問題と同じ小分類の問題だけを番号の順に（架空の教材は 1 と 19 が同じ小分類 A-1）', () => {
+    const more = [...questions, fictionalQuestionModel('GK01', 19), fictionalQuestionModel('GK02', 19), fictionalQuestionModel('GK01', 20)];
+    const sameAsFirst = minorCategoryCriteria(fictionalQuestionModel('GK01', 1));
+    expect(numbersOf(selectQuestions(more, none, sameAsFirst, new SeededRandom(), REVIEW))).toBe('GK01-0001 GK01-0019');
+    expect(countMatching(more, none, sameAsFirst, REVIEW)).toBe(2);
   });
 
   it('出どころ（教材・追加）で絞る。追加した問題は教材の問題の後に、記号 → 番号の順', () => {
