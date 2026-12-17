@@ -1,0 +1,40 @@
+name: Checks
+
+# プルリクエストで、教材チェック → lint → test → build → 通しのテストを行う。公開はしない（design.md 1章・7.2）
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # 最初に、教材（PDF・抽出したデータ・教材名）が混ざっていないかを確かめる（CLAUDE.md「最重要：教材の扱い」）。
+      # Node の標準の機能だけで動くので、依存を入れる前に動かす
+      - run: npm run check:materials
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      # 型チェック（tsc -b）とビルド
+      - run: npm run build
+      # 画面を通しで確かめるテスト（e2e/。design.md 7.1）。外部のサービスには接続しない
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: test-results/
+          retention-days: 7
