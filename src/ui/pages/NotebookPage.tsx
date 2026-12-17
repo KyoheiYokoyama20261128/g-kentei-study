@@ -15,6 +15,7 @@ import { errorMessage } from '../format/errorMessage';
 import {
   countBySubject,
   dueText,
+  EXAM_DATE_REVIEW_RULE,
   lastResult,
   NOTEBOOK_TAB_LABEL_PARTS,
   NOTEBOOK_TAB_NAMES,
@@ -25,13 +26,14 @@ import {
   type NotebookTab,
 } from '../format/notebook';
 import { difficultyName } from '../format/quiz';
+import { useExamDate } from '../hooks/useExamDate';
 import { useLoad } from '../hooks/useLoad';
 import { useNow } from '../hooks/useNow';
 import { useStartQuiz } from '../hooks/useStartQuiz';
 import { FORWARD, type NavState } from '../navigation';
 import { useServices } from '../ServiceContext';
 
-const REVIEW_RULE = reviewRuleText(REVIEW_INTERVALS_DAYS);
+const REVIEW_RULE = `${reviewRuleText(REVIEW_INTERVALS_DAYS)}${EXAM_DATE_REVIEW_RULE}`;
 
 const EMPTY_TEXTS: Readonly<Record<NotebookTab, { title: string; text: string }>> = {
   due: { title: '今日復習する問題はありません', text: REVIEW_RULE },
@@ -56,17 +58,18 @@ type Row = NotebookEntry & { readonly dueOn?: LocalDate };
  */
 export function NotebookPage() {
   const { learning } = useServices();
+  const examDate = useExamDate();
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   // 日付が変わったときだけ読み直す（前面に戻るたびに now は新しくなる）
   const today = LocalDate.fromDate(useNow()).toString();
   const state = useLoad(
     async () => {
-      const [notebook, due] = await Promise.all([learning.notebook(), learning.dueForReview(LocalDate.parse(today))]);
+      const [notebook, due] = await Promise.all([learning.notebook(), learning.dueForReview(LocalDate.parse(today), examDate)]);
       return { ...notebook, due, today: LocalDate.parse(today) };
     },
     (listener) => learning.subscribe(listener),
-    [learning, today],
+    [learning, today, examDate],
   );
   const tab = notebookTabOf(params.get('tab'));
   const startQuiz = useStartQuiz();

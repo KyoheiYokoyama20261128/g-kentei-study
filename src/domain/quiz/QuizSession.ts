@@ -3,6 +3,7 @@ import { isChoiceKey, type ChoiceKey } from '../question/ChoiceKey';
 import type { ChoiceOrder } from '../question/ChoiceOrder';
 import { QuestionId } from '../question/QuestionId';
 import { DomainError, ValidationError } from '../shared/errors';
+import { LocalDate } from '../shared/LocalDate';
 import { quizCriteria, type QuizCriteria } from './QuizCriteria';
 
 /** 位置ごとの結果。答えた（回答の ID・選んだ肢・正誤）か、とばした（記録しない。design.md 8.2 Q6） */
@@ -142,6 +143,11 @@ export class QuizSession {
 
   isFinished(): boolean {
     return this.finishedAt !== null;
+  }
+
+  /** その日（端末ローカルの日付）に始めた今日のメニューか（ホームで今日のメニューのカードを出さず、続きからで続ける。PR 18） */
+  isTodayMenuStartedOn(today: LocalDate): boolean {
+    return this.criteria.status === 'today' && LocalDate.fromDate(this.startedAt).equals(today);
   }
 
   /** 最後の位置か（画面の［次へ］が［結果を見る］になる） */

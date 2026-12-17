@@ -8,6 +8,7 @@ import { QuestionId } from '../../domain/question/QuestionId';
 import type { QuestionRepository } from '../../domain/question/QuestionRepository';
 import type { QuizSessionRepository } from '../../domain/quiz/QuizSessionRepository';
 import { DomainError, ValidationError } from '../../domain/shared/errors';
+import { LocalDate } from '../../domain/shared/LocalDate';
 import { openAppDatabase } from '../../infrastructure/indexeddb/database';
 import { IndexedDbLearningRecordRepository } from '../../infrastructure/indexeddb/IndexedDbLearningRecordRepository';
 import { IndexedDbQuestionRepository } from '../../infrastructure/indexeddb/IndexedDbQuestionRepository';
@@ -98,6 +99,34 @@ describe('QuizService.start', () => {
     clock.set(new Date('2026-12-17T15:00:00.000Z'));
     expect(await service.countMatching(testCriteria({ status: 'due' }))).toBe(1);
     expect((await service.start(testCriteria({ status: 'due' }))).questionIds).toEqual(['GK02-0001']);
+  });
+
+  it('試験日があれば、復習の予定日を試験日の前日までに詰める（設定の試験日で決める）', async () => {
+    // 日本時間 12/10 に間違え、12/11 に正解 → もとの予定日は 12/14。試験日 12/13 なら前日の 12/12 に来る
+    const repos = await setup({ examDate: LocalDate.of(2026, 12, 13) });
+    const { service, clock } = repos;
+    const correct = await correctKeyOf(repos, 'GK02-0001');
+    clock.set(new Date('2026-12-10T03:00:00.000Z'));
+    const first = await service.start(testCriteria({ subjects: ['GK02'], limit: 1 }));
+    await service.answer(first.id, (['a', 'b', 'c', 'd'] as const).find((k) => k !== correct)!, 1000);
+    clock.set(new Date('2026-12-11T03:00:00.000Z'));
+    const second = await service.start(testCriteria({ status: 'due' }));
+    await service.answer(second.id, correct, 1000);
+    clock.set(new Date('2026-12-12T03:00:00.000Z'));
+    expect(await service.countMatching(testCriteria({ status: 'due' }))).toBe(1);
+  });
+
+  it('今日のメニュー: 復習の日が来た問題を先に、続けて未回答を順番どおり', async () => {
+    const repos = await setup();
+    const { service, clock } = repos;
+    const correct = await correctKeyOf(repos, 'GK02-0002');
+    const first = await service.start(testCriteria({ subjects: ['GK02'], status: 'unanswered', limit: 2 }));
+    await service.answer(first.id, await correctKeyOf(repos, 'GK02-0001'), 1000); // GK02-0001 は正解
+    await service.next(first.id);
+    await service.answer(first.id, (['a', 'b', 'c', 'd'] as const).find((k) => k !== correct)!, 1000); // GK02-0002 を間違える
+    clock.set(new Date('2026-12-18T03:00:00.000Z'));
+    const menu = await service.start(testCriteria({ status: 'today', limit: 3 }));
+    expect(menu.questionIds).toEqual(['GK02-0002', 'GK01-0001', 'GK01-0002']);
   });
 
   it('設定がシャッフルなしなら、選択肢は教材の順', async () => {

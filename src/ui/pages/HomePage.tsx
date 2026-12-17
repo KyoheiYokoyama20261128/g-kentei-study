@@ -1,10 +1,12 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import type { SkippedRecordsReport } from '../../application/learning/SkippedRecordsService';
 import { QUICK_START_LIMIT } from '../../config/quiz';
+import { todayMenu } from '../../domain/learning/StudyPlan';
 import { SUBJECT_CODES } from '../../domain/question/SubjectCode';
 import { quickStartCriteria, quizCriteria } from '../../domain/quiz/QuizCriteria';
 import { LocalDate } from '../../domain/shared/LocalDate';
+import { BackupReminderCard } from '../components/BackupReminderCard';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { ContinueCard } from '../components/ContinueCard';
 import { GearIcon } from '../components/icons';
@@ -16,8 +18,10 @@ import { ReviewCard } from '../components/ReviewCard';
 import { StatsCard } from '../components/StatsCard';
 import { StudyGoalCard } from '../components/StudyGoalCard';
 import { SubjectCard } from '../components/SubjectCard';
+import { TodayMenuCard } from '../components/TodayMenuCard';
 import { skippedRecordsLines } from '../format/home';
 import { importedNotice } from '../format/textbookSummary';
+import { useExamDate } from '../hooks/useExamDate';
 import { useLoad } from '../hooks/useLoad';
 import { useNow } from '../hooks/useNow';
 import { useTextbooks } from '../hooks/useTextbooks';
@@ -27,47 +31,52 @@ import { useServices } from '../ServiceContext';
 const UNANSWERED = quizCriteria({ subjects: [], difficulties: [], status: 'unanswered', order: 'sequential', limit: null });
 
 /**
- * S1 ホーム（design.md 5.3）。一番上に「続きから」（途中の演習が無ければ「すぐに解く」）、その下に今日の復習（復習の日が来た問題・間違いノート・ブックマーク）、
+ * S1 ホーム（design.md 5.3）。一番上に「続きから」（途中の演習が無ければ「すぐに解く」）、その下に今日のメニューとバックアップの知らせ（PR 18）、
+ * 今日の復習（復習の日が来た問題・間違いノート・ブックマーク）、
  * 試験までの日数と今日の目標（「今日」は端末ローカルの0時と、アプリが前面に戻ったときに切り替える）、模試、学習診断、科目ごとの進み具合と正答率。
  * 下部の［問題を解く］と科目のカードから出題条件（S2）へ
  */
 export function HomePage() {
   const state = useTextbooks();
-  const { quiz, learning, mockExam, skippedRecords, settings } = useServices();
-  const examDate = useSyncExternalStore(
-    (listener) => settings.subscribe(listener),
-    () => settings.get().examDate,
-  );
+  const { quiz, learning, mockExam, skippedRecords, backup, settings } = useServices();
+  const examDate = useExamDate();
   // 日付が変わったときだけ読み直す（前面に戻るたびに now は新しくなる）
   const today = LocalDate.fromDate(useNow()).toString();
   const quizState = useLoad(
     async () => {
       // 途中の模試を先に確かめる（締め切りを過ぎていれば終わらせて回答を記録するので、その後で記録を読む）
       const activeExam = await mockExam.active();
-      const [active, unanswered, overview, notebook, due, goal] = await Promise.all([
+      const day = LocalDate.parse(today);
+      const [active, unanswered, overview, notebook, due, goal, recommendations, backupReminder] = await Promise.all([
         quiz.activeSession(),
         quiz.countMatching(UNANSWERED),
         learning.overview(),
         learning.notebook(),
-        learning.dueForReview(LocalDate.parse(today)),
-        examDate === null ? null : learning.todayGoal(examDate, LocalDate.parse(today)),
+        learning.dueForReview(day, examDate),
+        examDate === null ? null : learning.todayGoal(examDate, day),
+        learning.recommendations(),
+        backup.reminder(day),
       ]);
       return {
         active,
         activeExam,
-        quickStart: quickStartCriteria(unanswered, QUICK_START_LIMIT),
+        quickStart: quickStartCriteria({ unanswered, due: due.length }, recommendations[0]?.criteria ?? null, QUICK_START_LIMIT),
+        // 途中の演習が今日始めた今日のメニューなら、続きからで続ける（もう一度始めるカードは出さない。昨日の分なら出す）
+        menu: active?.isTodayMenuStartedOn(day) === true ? null : todayMenu(goal, due.length),
+        backupReminder,
         overview,
         review: { due: due.length, mistakes: notebook.mistakes.length, bookmarks: notebook.bookmarks.length },
         goal,
       };
     },
     (listener) => {
-      const unsubscribes = [quiz.subscribe(listener), learning.subscribe(listener), mockExam.subscribe(listener)];
+      // 設定も購読する（バックアップを書き出した日時で知らせを消す）
+      const unsubscribes = [quiz.subscribe(listener), learning.subscribe(listener), mockExam.subscribe(listener), settings.subscribe(listener)];
       return () => {
         for (const unsubscribe of unsubscribes) unsubscribe();
       };
     },
-    [quiz, learning, mockExam, examDate, today],
+    [quiz, learning, mockExam, backup, settings, examDate, today],
   );
   const hasBooks = state.status === 'ready' && state.data.length > 0;
   // カードと科目の一覧は、両方を読み終えてから出す（後からカードが出て一覧が下にずれないように）
@@ -134,6 +143,8 @@ export function HomePage() {
         {hasBooks && quizState.status === 'error' && <LoadError error={quizState.error} />}
         {ready && quizState.status === 'ready' && (
           <>
+            {quizState.data.menu !== null && <TodayMenuCard menu={quizState.data.menu} />}
+            {quizState.data.backupReminder !== null && <BackupReminderCard reminder={quizState.data.backupReminder} />}
             <ReviewCard counts={quizState.data.review} />
             <StudyGoalCard goal={quizState.data.goal} />
             <MockExamCard active={quizState.data.activeExam} />

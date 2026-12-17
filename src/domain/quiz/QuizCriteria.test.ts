@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from '../shared/errors';
-import { isSameCategory, quickStartCriteria, quizCriteria, type QuizCriteriaParams } from './QuizCriteria';
+import { isSameCategory, quickStartCriteria, quizCriteria, todayMenuCriteria, type QuizCriteriaParams } from './QuizCriteria';
 
 const base: QuizCriteriaParams = { subjects: [], difficulties: [], status: 'all', order: 'sequential', limit: null };
 
@@ -60,8 +60,52 @@ describe('quizCriteria', () => {
 });
 
 describe('quickStartCriteria', () => {
-  it('未回答があれば全科目の未回答から順番どおり、無ければ全科目からシャッフル', () => {
-    expect(quickStartCriteria(5, 10)).toEqual({ subjects: [], difficulties: [], status: 'unanswered', order: 'sequential', limit: 10, categories: [], source: 'all' });
-    expect(quickStartCriteria(0, 10)).toEqual({ subjects: [], difficulties: [], status: 'all', order: 'shuffled', limit: 10, categories: [], source: 'all' });
+  const recommended = quizCriteria({
+    subjects: [],
+    difficulties: [],
+    status: 'all',
+    order: 'shuffled',
+    limit: 10,
+    categories: [{ subject: 'GK02', major: '架空の大分類A' }],
+  });
+
+  it('未回答があれば全科目の未回答から順番どおり（復習の日・提案があっても）', () => {
+    expect(quickStartCriteria({ unanswered: 5, due: 3 }, recommended, 10)).toEqual({
+      subjects: [],
+      difficulties: [],
+      status: 'unanswered',
+      order: 'sequential',
+      limit: 10,
+      categories: [],
+      source: 'all',
+    });
+  });
+
+  it('未回答が無ければ、復習の日が来た問題 → 学習診断の提案 → 全科目からシャッフル の順', () => {
+    expect(quickStartCriteria({ unanswered: 0, due: 3 }, recommended, 10)).toMatchObject({ status: 'due', order: 'sequential', limit: 10, categories: [] });
+    expect(quickStartCriteria({ unanswered: 0, due: 0 }, recommended, 10)).toBe(recommended);
+    expect(quickStartCriteria({ unanswered: 0, due: 0 }, null, 10)).toEqual({
+      subjects: [],
+      difficulties: [],
+      status: 'all',
+      order: 'shuffled',
+      limit: 10,
+      categories: [],
+      source: 'all',
+    });
+  });
+});
+
+describe('todayMenuCriteria', () => {
+  it('全科目の今日のメニューを、復習と新しい問題の合計の数だけ順番どおりに', () => {
+    expect(todayMenuCriteria({ review: 3, fresh: 12 })).toEqual({
+      subjects: [],
+      difficulties: [],
+      status: 'today',
+      order: 'sequential',
+      limit: 15,
+      categories: [],
+      source: 'all',
+    });
   });
 });

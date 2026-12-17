@@ -4,7 +4,7 @@ import type { LearningRecord } from '../../domain/learning/LearningRecord';
 import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
 import { LearningRecords, type LearningOverview, type Notebook } from '../../domain/learning/LearningRecords';
 import { learningStats, recommend, type LearningStats, type Recommendation } from '../../domain/learning/LearningStats';
-import { dueForReview, type ReviewEntry, type ReviewPolicy } from '../../domain/learning/ReviewPolicy';
+import { dueForReview, reviewContextFor, type ReviewEntry, type ReviewPolicy } from '../../domain/learning/ReviewPolicy';
 import { StudyPlan, type TodayGoal } from '../../domain/learning/StudyPlan';
 import type { QuestionId } from '../../domain/question/QuestionId';
 import { packCodesOf } from '../../domain/question/questionPack';
@@ -59,11 +59,11 @@ export class LearningService {
 
   /**
    * 復習の日が来た問題（ホームの「今日の復習」・S8 の復習の日のタブ。いまある問題だけ。科目 → 番号の順）。
-   * 今日は画面（useNow。0時で切り替わる）から受け取る
+   * 今日は画面（useNow。0時で切り替わる）から、試験日は設定から受け取る（試験日があれば予定日を試験日の前日までに詰める。PR 18）
    */
-  async dueForReview(today: LocalDate): Promise<ReviewEntry[]> {
+  async dueForReview(today: LocalDate, examDate: LocalDate | null): Promise<ReviewEntry[]> {
     const [questions, records] = await Promise.all([this.questions.findAll(), this.allRecords()]);
-    return dueForReview(questions, records, { policy: this.review, today });
+    return dueForReview(questions, records, reviewContextFor(this.review, today, examDate));
   }
 
   /** 学習診断の集計（全体・科目と分野・難易度ごと。いまある問題だけ。design.md 2.4・5.3 S12） */

@@ -60,6 +60,36 @@ export interface ReviewContext {
   readonly today: LocalDate;
 }
 
+/**
+ * 試験日に合わせた方式（design.md 2.4。PR 18）: もとの方式の予定日が試験日以降になるなら、試験日の前日に詰める
+ * （試験の前にもう一度解けるように）。最後に答えた日が試験日の前日以降なら詰めない（前日に解いた問題が同じ日にまた出ないように）
+ */
+export class ExamDateReviewPolicy implements ReviewPolicy {
+  constructor(
+    private readonly base: ReviewPolicy,
+    private readonly examDate: LocalDate,
+  ) {}
+
+  dueOn(record: LearningRecord): LocalDate | null {
+    const due = this.base.dueOn(record);
+    if (due === null) return null;
+    const lastDay = this.examDate.plusDays(-1);
+    if (due.compareTo(lastDay) <= 0) return due;
+    const latest = record.latest();
+    if (latest === null || LocalDate.fromDate(latest.answeredAt).compareTo(lastDay) >= 0) return due;
+    return lastDay;
+  }
+}
+
+/**
+ * 今日と試験日から、復習の日を決める方式と今日（design.md 2.4。PR 18）。試験日があり、今日が試験日より前なら
+ * `ExamDateReviewPolicy` で詰める。試験日が無い・当日・過ぎた後は、もとの方式のまま
+ */
+export function reviewContextFor(policy: ReviewPolicy, today: LocalDate, examDate: LocalDate | null): ReviewContext {
+  if (examDate === null || today.compareTo(examDate) >= 0) return { policy, today };
+  return { policy: new ExamDateReviewPolicy(policy, examDate), today };
+}
+
 /** 復習の日が来た問題の1行（問題・記録・予定日） */
 export interface ReviewEntry {
   readonly question: Question;

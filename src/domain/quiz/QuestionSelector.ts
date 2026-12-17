@@ -19,6 +19,8 @@ function statusFilter(status: QuizStatus, review: ReviewContext): (record: Learn
       return (record) => record.isBookmarked();
     case 'due':
       return (record) => isDueForReview(review.policy, record, review.today);
+    case 'today':
+      return (record) => isDueForReview(review.policy, record, review.today) || !record.isAnswered();
   }
 }
 
@@ -54,6 +56,14 @@ export function selectQuestions(
   review: ReviewContext,
 ): QuestionId[] {
   const found = matching(questions, records, criteria, review).map((q) => q.id);
-  const ordered = criteria.order === 'shuffled' ? shuffle(found, random) : found;
+  const arrange = (ids: QuestionId[]) => (criteria.order === 'shuffled' ? shuffle(ids, random) : ids);
+  // 今日のメニューは、復習の日が来た問題を先に、続けて未回答（それぞれの中で順番どおり・シャッフル。PR 18）
+  let ordered: QuestionId[];
+  if (criteria.status === 'today') {
+    const isDue = (id: QuestionId) => isDueForReview(review.policy, records.of(id), review.today);
+    ordered = [...arrange(found.filter(isDue)), ...arrange(found.filter((id) => !isDue(id)))];
+  } else {
+    ordered = arrange(found);
+  }
   return criteria.limit === null ? ordered : ordered.slice(0, criteria.limit);
 }

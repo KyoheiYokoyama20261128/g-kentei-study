@@ -3,7 +3,7 @@ import { answerTo } from '../../testing/answers';
 import { fictionalQuestionModel } from '../../testing/fictionalTextbook';
 import { LocalDate } from '../shared/LocalDate';
 import { LearningRecords } from './LearningRecords';
-import { isTodayGoalMet, StudyPlan } from './StudyPlan';
+import { isTodayGoalMet, StudyPlan, todayMenu } from './StudyPlan';
 
 // テストは TZ=Asia/Tokyo で実行される
 const questions = Array.from({ length: 10 }, (_, i) => fictionalQuestionModel('GK01', i + 1));
@@ -100,5 +100,22 @@ describe('isTodayGoalMet', () => {
     expect(isTodayGoalMet({ ...goal, remainingAtStartOfDay: 0, target: 0, done: 0 })).toBe(false);
     expect(isTodayGoalMet({ kind: 'exam-day' })).toBe(false);
     expect(isTodayGoalMet({ kind: 'passed', daysAgo: 1 })).toBe(false);
+  });
+});
+
+describe('todayMenu', () => {
+  const goal = (target: number, done: number) => ({ kind: 'goal', daysLeft: 10, remainingAtStartOfDay: 100, target, done }) as const;
+
+  it('復習の日が来た問題すべてと、今日の目標の残り', () => {
+    expect(todayMenu(goal(12, 5), 3)).toEqual({ review: 3, fresh: 7 });
+    expect(todayMenu(goal(12, 15), 3)).toEqual({ review: 3, fresh: 0 });
+  });
+
+  it('試験日が無い・当日・過ぎた後と、どちらも0問のときは null', () => {
+    expect(todayMenu(null, 3)).toBeNull();
+    expect(todayMenu({ kind: 'exam-day' }, 3)).toBeNull();
+    expect(todayMenu({ kind: 'passed', daysAgo: 2 }, 3)).toBeNull();
+    expect(todayMenu(goal(12, 12), 0)).toBeNull();
+    expect(todayMenu(goal(0, 0), 0)).toBeNull();
   });
 });

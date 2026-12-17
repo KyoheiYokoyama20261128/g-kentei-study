@@ -55,6 +55,23 @@ test('ホーム・取り込み', async ({ page }) => {
   await expectAccessible(page, 'ホーム（教材あり）');
 });
 
+test('ホーム（今日のメニュー・バックアップの知らせ。PR 18）', async ({ page }) => {
+  await importFictionalBooks(page, [fakePdf('first.pdf', 'fake:GK01')]);
+  await page.goto('./#/settings');
+  await page.getByRole('textbox', { name: '試験日' }).fill('2027-01-31');
+  await page.goto('./#/');
+  await page.getByRole('button', { name: '始める' }).click();
+  await wrongChoice(page).click();
+  await expect(page.getByRole('status')).toHaveText(/不正解/);
+  await page.getByRole('button', { name: '演習を中断してホームへ' }).click();
+  // 7日後: 復習の日が来た問題・新しい問題のメニューと、バックアップの知らせが出る
+  await page.clock.setFixedTime(new Date('2026-12-17T20:00:00+09:00'));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('region', { name: '今日のメニュー' })).toContainText('復習 1問');
+  await expect(page.getByRole('link', { name: /バックアップを書き出していません/ })).toBeVisible();
+  await expectAccessible(page, 'ホーム（今日のメニュー・バックアップの知らせ）');
+});
+
 test('演習・結果・問題の詳細', async ({ page }) => {
   await importFictionalBooks(page, [fakePdf('first.pdf', 'fake:GK01')]);
   await page.getByRole('button', { name: '始める' }).click();

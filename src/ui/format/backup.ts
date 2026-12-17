@@ -19,12 +19,21 @@ export function exportedNotice(result: BackupSaveResult, fileName: string, summa
 
 /** 読み込む前の確認ダイアログの文 */
 export function restoreConfirmMessage(fileName: string, summary: BackupSummary): string {
-  const at = summary.exportedAt;
-  const when = `${at.getFullYear()}/${at.getMonth() + 1}/${at.getDate()} ${pad2(at.getHours())}:${pad2(at.getMinutes())}`;
+  const when = dateTimeText(summary.exportedAt);
   return `今の学習の記録（回答・ブックマーク）と設定は消え、「${fileName}」の内容に置き換わります。このファイルは ${when} に書き出したもので、${backupContentText(summary)}です。`;
 }
 
 /** 読み込んだ後の知らせ */
 export function restoredNotice(summary: BackupSummary): string {
   return `バックアップを読み込みました（${backupContentText(summary)}）`;
+}
+
+/** 端末ローカルの「2026/12/17 21:05」 */
+function dateTimeText(at: Date): string {
+  return `${at.getFullYear()}/${at.getMonth() + 1}/${at.getDate()} ${pad2(at.getHours())}:${pad2(at.getMinutes())}`;
+}
+
+/** 設定のバックアップの欄の「前回の書き出し: 2026/12/17 21:05」（PR 18） */
+export function lastBackupText(lastBackupAt: Date | null): string {
+  return lastBackupAt === null ? '前回の書き出し: まだありません' : `前回の書き出し: ${dateTimeText(lastBackupAt)}`;
 }

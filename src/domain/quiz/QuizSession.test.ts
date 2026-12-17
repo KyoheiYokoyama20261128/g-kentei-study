@@ -5,6 +5,7 @@ import { SeededRandom } from '../../testing/SeededRandom';
 import { ChoiceOrder } from '../question/ChoiceOrder';
 import { QuestionId } from '../question/QuestionId';
 import { DomainError, ValidationError } from '../shared/errors';
+import { LocalDate } from '../shared/LocalDate';
 import { quizCriteria } from './QuizCriteria';
 import { QuizSession } from './QuizSession';
 
@@ -23,6 +24,21 @@ function started(): QuizSession {
 }
 
 describe('QuizSession', () => {
+  it('isTodayMenuStartedOn: その日（端末ローカル）に始めた今日のメニューか', () => {
+    const start = (status: 'today' | 'all') =>
+      QuizSession.start({
+        id: 'session-1',
+        criteria: quizCriteria({ subjects: [], difficulties: [], status, order: 'sequential', limit: 3 }),
+        questionIds: questions.map((q) => q.id),
+        choiceOrders: questions.map(() => ChoiceOrder.identity()),
+        // 日本時間 12/17 23:30（UTC では 12/17 14:30）
+        now: new Date('2026-12-17T14:30:00.000Z'),
+      });
+    expect(start('today').isTodayMenuStartedOn(LocalDate.of(2026, 12, 17))).toBe(true);
+    expect(start('today').isTodayMenuStartedOn(LocalDate.of(2026, 12, 18))).toBe(false);
+    expect(start('all').isTodayMenuStartedOn(LocalDate.of(2026, 12, 17))).toBe(false);
+  });
+
   it('始めると最初の問題・結果なし・終わっていない', () => {
     const session = started();
     expect(session.currentId()).toBe('GK01-0001');

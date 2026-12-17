@@ -93,6 +93,48 @@ test.describe('時刻を固定して', () => {
   });
 });
 
+test.describe('今日のメニュー（PR 18）', () => {
+  test.beforeEach(async ({ page }) => {
+    await setUp(page);
+    await importFictionalBooks(page, [fakePdf('first.pdf', 'fake:GK01')]);
+  });
+
+  const menu = (page: Page) => page.getByRole('region', { name: '今日のメニュー' });
+  const wrongChoice = (page: Page) => page.getByRole('list', { name: '選択肢' }).getByRole('button').filter({ hasText: '何度も出し直す' }).first();
+  const heading = (page: Page) => page.getByRole('heading', { level: 1 });
+
+  test('試験日があると、復習の日が来た問題と今日の目標の残りを1つの演習で解ける', async ({ page }) => {
+    await page.goto('./#/');
+    // 試験日が無ければ出さない
+    await expect(page.getByRole('link', { name: /^試験日を設定すると/ })).toBeVisible();
+    await expect(menu(page)).toHaveCount(0);
+
+    await setExamDate(page, '2026-12-20');
+    await expect(menu(page)).toContainText('新しい問題 15問');
+    await menu(page).getByRole('button', { name: '今日の分を解く' }).click();
+    await expect(heading(page)).toHaveText('1 / 15');
+    await wrongChoice(page).click();
+    await expect(page.getByRole('status')).toHaveText(/不正解/);
+    await page.getByRole('button', { name: '演習を中断してホームへ' }).click();
+
+    // 今日始めたメニューの途中は「続きから」で続ける
+    await expect(page.getByRole('link', { name: /続きから/ }).filter({ hasText: '今日のメニュー' })).toBeVisible();
+    await expect(menu(page)).toHaveCount(0);
+    await expect(goal(page)).toHaveText('試験まで 10日・今日の目標 15問（済 1）');
+
+    // 翌朝: 昨日間違えた1問の復習と、149問 ÷ 9日 = 17問
+    await page.clock.setFixedTime(new Date('2026-12-11T07:00:00+09:00'));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(menu(page)).toContainText('復習 1問＋新しい問題 17問');
+    await menu(page).getByRole('button', { name: '今日の分を解く' }).click();
+    // 昨日のメニューが途中なので確かめる
+    await page.getByRole('dialog', { name: '新しく始めますか？' }).getByRole('button', { name: '始める' }).click();
+    await expect(heading(page)).toHaveText('1 / 18');
+    // 復習の問題（昨日間違えた 0001。架空の問題の文は「架空のアルゴリズム「みかん法1」について…」）が先に出る
+    await expect(page.getByText(/^架空のアルゴリズム「みかん法1」/)).toBeVisible();
+  });
+});
+
 test('ホームを開いたまま0時を過ぎると、「今日」が変わって目標を出し直す', async ({ page }) => {
   // 時計を進められるようにして 23:50 から始める（setUp の固定の時計は使わない）
   await page.clock.install({ time: new Date('2026-12-10T23:50:00+09:00') });

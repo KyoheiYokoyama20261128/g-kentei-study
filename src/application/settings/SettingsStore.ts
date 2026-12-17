@@ -16,6 +16,8 @@ export interface Settings {
   readonly examDate: LocalDate | null;
   /** 出題条件（S2）で前回選んだもの */
   readonly lastCriteria: QuizCriteria | null;
+  /** 最後にバックアップを書き出した日時（無ければ null。ホームの知らせに使う。端末ごとのものなのでバックアップには入れない。PR 18） */
+  readonly lastBackupAt: Date | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = Object.freeze({
@@ -23,6 +25,7 @@ export const DEFAULT_SETTINGS: Settings = Object.freeze({
   fontSize: 'standard',
   examDate: null,
   lastCriteria: null,
+  lastBackupAt: null,
 });
 
 export interface SettingsStore {

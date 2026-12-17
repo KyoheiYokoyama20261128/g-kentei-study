@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backupContentText, exportedNotice, restoreConfirmMessage, restoredNotice } from './backup';
+import { backupContentText, exportedNotice, lastBackupText, restoreConfirmMessage, restoredNotice } from './backup';
 
 // 日本時間 2026-12-17 09:05
 const summary = { exportedAt: new Date('2026-12-17T00:05:00.000Z'), answerCount: 120, bookmarkCount: 5 };
@@ -23,5 +23,10 @@ describe('バックアップの表示', () => {
 
   it('読み込んだ後の知らせ', () => {
     expect(restoredNotice(summary)).toBe('バックアップを読み込みました（回答 120件・ブックマーク 5件）');
+  });
+
+  it('前回の書き出しの日時（端末ローカル）。まだなら「まだありません」', () => {
+    expect(lastBackupText(null)).toBe('前回の書き出し: まだありません');
+    expect(lastBackupText(new Date('2026-12-17T12:05:00.000Z'))).toBe('前回の書き出し: 2026/12/17 21:05');
   });
 });

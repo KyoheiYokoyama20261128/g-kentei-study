@@ -2,7 +2,7 @@ import { FINISHED_SESSIONS_KEEP } from '../../config/quiz';
 import { Answer } from '../../domain/learning/Answer';
 import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
 import { LearningRecords } from '../../domain/learning/LearningRecords';
-import type { ReviewContext, ReviewPolicy } from '../../domain/learning/ReviewPolicy';
+import { reviewContextFor, type ReviewContext, type ReviewPolicy } from '../../domain/learning/ReviewPolicy';
 import type { ChoiceKey } from '../../domain/question/ChoiceKey';
 import { ChoiceOrder } from '../../domain/question/ChoiceOrder';
 import type { Question } from '../../domain/question/Question';
@@ -129,9 +129,9 @@ export class QuizService {
     return LearningRecords.from(answers, bookmarks);
   }
 
-  /** 「復習の日が来た問題」の方式と今日（時計の端末ローカルの日付） */
+  /** 「復習の日が来た問題」の方式と今日（時計の端末ローカルの日付）。試験日があれば予定日を試験日の前日までに詰める（PR 18） */
   private reviewContext(): ReviewContext {
-    return { policy: this.review, today: LocalDate.fromDate(this.clock.now()) };
+    return reviewContextFor(this.review, LocalDate.fromDate(this.clock.now()), this.settings.get().examDate);
   }
 
   /** 演習・回答・問題が変わったら知らせる（別のタブでの変更も）。戻り値で購読をやめる */

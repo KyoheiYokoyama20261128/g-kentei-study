@@ -16,6 +16,8 @@ export interface SettingsRecord {
   /** "YYYY-MM-DD"（端末ローカルの年月日）か null。PR 11 までの版で保存したものには無い（無ければ null として読む） */
   readonly examDate: string | null;
   readonly lastCriteria: QuizCriteriaRecord | null;
+  /** 最後にバックアップを書き出した日時（UTC の ISO 8601）か null。PR 17 までの版で保存したものには無い（無ければ null として読む） */
+  readonly lastBackupAt: string | null;
   readonly updatedAt: string;
 }
 
@@ -136,8 +138,14 @@ export class LocalSettingsStore implements SettingsStore {
         broken.push('lastCriteria');
       }
     }
+    let lastBackupAt = DEFAULT_SETTINGS.lastBackupAt;
+    if (raw.lastBackupAt !== null && raw.lastBackupAt !== undefined) {
+      const parsed = typeof raw.lastBackupAt === 'string' ? new Date(raw.lastBackupAt) : null;
+      if (parsed === null || Number.isNaN(parsed.getTime())) broken.push('lastBackupAt');
+      else lastBackupAt = parsed;
+    }
     if (broken.length > 0) this.logger.warn(`設定の一部が不正です（既定値で動きます）: ${broken.join('・')}`);
-    return Object.freeze({ shuffleChoices, fontSize, examDate, lastCriteria });
+    return Object.freeze({ shuffleChoices, fontSize, examDate, lastCriteria, lastBackupAt });
   }
 
   private write(settings: Settings): void {
@@ -148,6 +156,7 @@ export class LocalSettingsStore implements SettingsStore {
       fontSize: settings.fontSize,
       examDate: settings.examDate?.toString() ?? null,
       lastCriteria: settings.lastCriteria === null ? null : criteriaToRecord(settings.lastCriteria),
+      lastBackupAt: settings.lastBackupAt?.toISOString() ?? null,
       updatedAt: this.clock.now().toISOString(),
     };
     try {
