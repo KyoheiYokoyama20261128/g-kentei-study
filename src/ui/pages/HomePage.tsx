@@ -8,6 +8,7 @@ import { quickStartCriteria, quizCriteria } from '../../domain/quiz/QuizCriteria
 import { LocalDate } from '../../domain/shared/LocalDate';
 import { BackupReminderCard } from '../components/BackupReminderCard';
 import { BottomActionBar } from '../components/BottomActionBar';
+import { CalendarCard } from '../components/CalendarCard';
 import { ContinueCard } from '../components/ContinueCard';
 import { GearIcon } from '../components/icons';
 import { LoadError } from '../components/LoadError';
@@ -33,7 +34,7 @@ const UNANSWERED = quizCriteria({ subjects: [], difficulties: [], status: 'unans
 /**
  * S1 ホーム（design.md 5.3）。一番上に「続きから」（途中の演習が無ければ「すぐに解く」）、その下に今日のメニューとバックアップの知らせ（PR 18）、
  * 今日の復習（復習の日が来た問題・間違いノート・ブックマーク）、
- * 試験までの日数と今日の目標（「今日」は端末ローカルの0時と、アプリが前面に戻ったときに切り替える）、模試、学習診断、科目ごとの進み具合と正答率。
+ * 試験までの日数と今日の目標（「今日」は端末ローカルの0時と、アプリが前面に戻ったときに切り替える）、模試、学習診断、学習カレンダー（PR 19）、科目ごとの進み具合と正答率。
  * 下部の［問題を解く］と科目のカードから出題条件（S2）へ
  */
 export function HomePage() {
@@ -47,7 +48,7 @@ export function HomePage() {
       // 途中の模試を先に確かめる（締め切りを過ぎていれば終わらせて回答を記録するので、その後で記録を読む）
       const activeExam = await mockExam.active();
       const day = LocalDate.parse(today);
-      const [active, unanswered, overview, notebook, due, goal, recommendations, backupReminder] = await Promise.all([
+      const [active, unanswered, overview, notebook, due, goal, recommendations, backupReminder, calendar] = await Promise.all([
         quiz.activeSession(),
         quiz.countMatching(UNANSWERED),
         learning.overview(),
@@ -56,6 +57,7 @@ export function HomePage() {
         examDate === null ? null : learning.todayGoal(examDate, day),
         learning.recommendations(),
         backup.reminder(day),
+        learning.calendar(day),
       ]);
       return {
         active,
@@ -64,6 +66,7 @@ export function HomePage() {
         // 途中の演習が今日始めた今日のメニューなら、続きからで続ける（もう一度始めるカードは出さない。昨日の分なら出す）
         menu: active?.isTodayMenuStartedOn(day) === true ? null : todayMenu(goal, due.length),
         backupReminder,
+        calendar,
         overview,
         review: { due: due.length, mistakes: notebook.mistakes.length, bookmarks: notebook.bookmarks.length },
         goal,
@@ -149,6 +152,7 @@ export function HomePage() {
             <StudyGoalCard goal={quizState.data.goal} />
             <MockExamCard active={quizState.data.activeExam} />
             <StatsCard />
+            <CalendarCard calendar={quizState.data.calendar} />
           </>
         )}
         {state.status === 'ready' && ready && (

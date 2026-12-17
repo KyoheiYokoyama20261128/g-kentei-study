@@ -81,6 +81,17 @@ describe('LearningService', () => {
     expect(due.map((e) => [e.question.id, e.dueOn.toString()])).toEqual([['GK02-0001', '2026-12-12']]);
   });
 
+  it('calendar: 回答の日ごとの数と続いた日数（取り込みを消した科目の回答も数える）', async () => {
+    const { service, records, questions, book } = await setup();
+    const [q1] = book.questions;
+    await records.addAnswer(answerTo(q1!, { at: '2026-12-16T10:00:00+09:00' }));
+    await records.addAnswer(answerTo(q1!, { at: '2026-12-17T10:00:00+09:00' }));
+    await questions.deleteTextbook('GK02');
+    const calendar = await service.calendar(LocalDate.of(2026, 12, 17));
+    expect(calendar.weeks).toHaveLength(13);
+    expect(calendar).toMatchObject({ todayCount: 1, currentStreak: 2, activeDays: 2, answersInRange: 2 });
+  });
+
   it('recordedPackCodes: 回答・ブックマークに残っている追加した問題の記号（問題を消した後も。教材の問題は入れない）', async () => {
     const { service, records, book } = await setup();
     expect(await service.recordedPackCodes()).toEqual([]);

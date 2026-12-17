@@ -1,3 +1,4 @@
+import { CALENDAR_WEEKS } from '../../config/calendar';
 import { DIAGNOSIS_RULES } from '../../config/diagnosisRules';
 import { Bookmark } from '../../domain/learning/Bookmark';
 import type { LearningRecord } from '../../domain/learning/LearningRecord';
@@ -5,6 +6,7 @@ import type { LearningRecordRepository } from '../../domain/learning/LearningRec
 import { LearningRecords, type LearningOverview, type Notebook } from '../../domain/learning/LearningRecords';
 import { learningStats, recommend, type LearningStats, type Recommendation } from '../../domain/learning/LearningStats';
 import { dueForReview, reviewContextFor, type ReviewEntry, type ReviewPolicy } from '../../domain/learning/ReviewPolicy';
+import { studyCalendar, type StudyCalendar } from '../../domain/learning/StudyCalendar';
 import { StudyPlan, type TodayGoal } from '../../domain/learning/StudyPlan';
 import type { QuestionId } from '../../domain/question/QuestionId';
 import { packCodesOf } from '../../domain/question/questionPack';
@@ -64,6 +66,14 @@ export class LearningService {
   async dueForReview(today: LocalDate, examDate: LocalDate | null): Promise<ReviewEntry[]> {
     const [questions, records] = await Promise.all([this.questions.findAll(), this.allRecords()]);
     return dueForReview(questions, records, reviewContextFor(this.review, today, examDate));
+  }
+
+  /**
+   * 学習カレンダー（日ごとの回答数と続いた日数。ホームのカード・S13。PR 19）。取り込みを消した科目の回答も数える（学習した日なので）。
+   * 今日は画面（useNow。0時で切り替わる）から受け取る
+   */
+  async calendar(today: LocalDate): Promise<StudyCalendar> {
+    return studyCalendar(await this.records.findAnswers(), today, CALENDAR_WEEKS);
   }
 
   /** 学習診断の集計（全体・科目と分野・難易度ごと。いまある問題だけ。design.md 2.4・5.3 S12） */
