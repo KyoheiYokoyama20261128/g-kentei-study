@@ -1,0 +1,99 @@
+import { BackupImportError, type BackupContents, type BackupFile, type BackupSerializer, type BackupSettings } from '../../application/backup/BackupSerializer';
+import { FONT_SIZES, type FontSize } from '../../application/settings/SettingsStore';
+import type { Answer } from '../../domain/learning/Answer';
+import type { Bookmark } from '../../domain/learning/Bookmark';
+import { DB_VERSION } from '../indexeddb/database';
+import { answerFromRecord, answerToRecord, type AnswerRecord } from '../serialization/AnswerMapper';
+import { bookmarkFromRecord, bookmarkToRecord, type BookmarkRecord } from '../serialization/BookmarkMapper';
+import { CorruptDataError } from '../serialization/errors';
+import { isRecord, parseDate, requireArray, requireBoolean } from '../serialization/fieldReaders';
+import { migrateRecord, RECORD_MIGRATIONS, type RecordMigrations } from '../serialization/migrations';
+
+/** バックアップファイルの app（ほかのアプリ（同じドメインの mochimono-check など）のファイルを読まないように） */
+export const BACKUP_APP = 'g-kentei-study';
+
+/** バックアップファイルの形（design.md 3.7）。schemaVersion は IndexedDB の版と同じ（レコードの形が同じなので） */
+export interface BackupRoot {
+  readonly app: typeof BACKUP_APP;
+  readonly schemaVersion: number;
+  readonly exportedAt: string;
+  readonly answers: readonly AnswerRecord[];
+  readonly bookmarks: readonly BookmarkRecord[];
+  readonly settings: { readonly shuffleChoices: boolean; readonly fontSize: string };
+}
+
+const isFontSize = (value: unknown): value is FontSize => typeof value === 'string' && (FONT_SIZES as readonly string[]).includes(value);
+
+/**
+ * バックアップの JSON（design.md 3.7）。回答・ブックマークは IndexedDB と同じレコードの形で、
+ * 古い版のファイルは IndexedDB と同じレコードの移行（migrations.ts）で読む（design.md 3.4）。1件でも不正なら全体を読まない
+ */
+export class JsonBackupSerializer implements BackupSerializer {
+  /** 版と移行はテストのときだけ差し替える（既定は IndexedDB と同じ） */
+  constructor(
+    private readonly currentVersion: number = DB_VERSION,
+    private readonly migrations: RecordMigrations = RECORD_MIGRATIONS,
+  ) {}
+
+  serialize(contents: BackupContents, exportedAt: Date): string {
+    const root: BackupRoot = {
+      app: BACKUP_APP,
+      schemaVersion: this.currentVersion,
+      exportedAt: exportedAt.toISOString(),
+      answers: contents.answers.map(answerToRecord),
+      bookmarks: contents.bookmarks.map(bookmarkToRecord),
+      settings: { shuffleChoices: contents.settings.shuffleChoices, fontSize: contents.settings.fontSize },
+    };
+    return JSON.stringify(root, null, 2);
+  }
+
+  deserialize(json: string): BackupFile {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(json);
+    } catch (e) {
+      throw new BackupImportError('corrupt', { cause: e });
+    }
+    if (!isRecord(raw)) throw new BackupImportError('corrupt', { cause: new CorruptDataError('バックアップの形式が不正です') });
+    if (raw.app !== BACKUP_APP) throw new BackupImportError('other-app');
+    const version = raw.schemaVersion;
+    if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) {
+      throw new BackupImportError('corrupt', { cause: new CorruptDataError(`schemaVersion が不正です（${String(version)}）`) });
+    }
+    if (version > this.currentVersion) throw new BackupImportError('newer');
+    try {
+      return this.read(raw, version);
+    } catch (e) {
+      throw new BackupImportError('corrupt', { cause: e });
+    }
+  }
+
+  private read(root: Record<string, unknown>, version: number): BackupFile {
+    const exportedAt = parseDate(root, 'exportedAt', 'backup');
+    const answers = requireArray(root, 'answers', 'backup').map((raw, i): Answer => {
+      try {
+        return answerFromRecord(migrateRecord('answers', raw, version, this.currentVersion, this.migrations));
+      } catch (e) {
+        throw new CorruptDataError(`answers[${i}] が不正です`, { cause: e });
+      }
+    });
+    if (new Set(answers.map((a) => a.id)).size !== answers.length) throw new CorruptDataError('回答の ID が重複しています');
+    const bookmarks = requireArray(root, 'bookmarks', 'backup').map((raw, i): Bookmark => {
+      try {
+        return bookmarkFromRecord(migrateRecord('bookmarks', raw, version, this.currentVersion, this.migrations));
+      } catch (e) {
+        throw new CorruptDataError(`bookmarks[${i}] が不正です`, { cause: e });
+      }
+    });
+    if (new Set(bookmarks.map((b) => b.questionId)).size !== bookmarks.length) throw new CorruptDataError('ブックマークの問題 ID が重複しています');
+    return { exportedAt, answers, bookmarks, settings: this.readSettings(root.settings, version) };
+  }
+
+  private readSettings(raw: unknown, version: number): BackupSettings {
+    const settings = migrateRecord('settings', raw, version, this.currentVersion, this.migrations);
+    const shuffleChoices = requireBoolean(settings, 'shuffleChoices', 'backup.settings');
+    const fontSize = settings.fontSize;
+    if (!isFontSize(fontSize)) throw new CorruptDataError('backup.settings.fontSize が不正です');
+    return { shuffleChoices, fontSize };
+  }
+}

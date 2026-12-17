@@ -76,6 +76,29 @@ export function describeLearningRecordRepositoryContract(
       expect(listener).toHaveBeenCalledTimes(1);
     });
 
+    it('replaceAll は回答とブックマークをすべて置き換え、購読者に知らせる', async () => {
+      const repo = await create();
+      await repo.addAnswer(answerTo(q1, { at: '2026-12-17T03:00:00.000Z', id: 'old' }));
+      await repo.saveBookmark(Bookmark.create(q1.id, true, new Date('2026-12-17T03:00:00.000Z')));
+      const listener = vi.fn();
+      repo.subscribe(listener);
+      const restored = [answerTo(q2, { at: '2026-12-16T03:00:00.000Z', id: 'new-2' }), answerTo(q2, { at: '2026-12-15T03:00:00.000Z', id: 'new-1' })];
+      const bookmark = Bookmark.create(q2.id, false, new Date('2026-12-16T03:00:00.000Z'));
+      await repo.replaceAll({ answers: restored, bookmarks: [bookmark] });
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect((await repo.findAnswers()).map((a) => a.id)).toEqual(['new-1', 'new-2']);
+      expect((await repo.findBookmarks()).map((b) => b.toSnapshot())).toEqual([bookmark.toSnapshot()]);
+    });
+
+    it('replaceAll に空を渡すと、回答もブックマークも無くなる', async () => {
+      const repo = await create();
+      await repo.addAnswer(answerTo(q1, { at: '2026-12-17T03:00:00.000Z' }));
+      await repo.saveBookmark(Bookmark.create(q1.id, true, new Date('2026-12-17T03:00:00.000Z')));
+      await repo.replaceAll({ answers: [], bookmarks: [] });
+      expect(await repo.findAnswers()).toEqual([]);
+      expect(await repo.findBookmarks()).toEqual([]);
+    });
+
     it('返した配列を書き換えても、保存した中身は変わらない', async () => {
       const repo = await create();
       await repo.addAnswer(answerTo(q1, { at: '2026-12-17T03:00:00.000Z' }));

@@ -110,6 +110,7 @@ g-kentei-study/
 │   ├── quiz.spec.ts
 │   ├── setup.spec.ts             # 出題条件・ホームの科目の一覧・設定（シャッフル・文字の大きさ）
 │   ├── notebook.spec.ts          # 間違いノート（2回続けて正解で外れる）・ブックマーク・科目で絞る
+│   ├── backup.spec.ts            # バックアップ（教材が入っていない・読み込みで戻る・別の端末・読めないファイル）
 │   └── offline.spec.ts           # 本番ビルドでオフラインでも解ける（仕上げの PR）
 ├── public/
 │   └── icons/                    # PWA のアイコン（自作。icon.svg・icon-maskable.svg から 192・512・maskable・apple-touch-icon 180・favicon の PNG を作る）
@@ -190,7 +191,7 @@ g-kentei-study/
     │   ├── quiz/QuizService.ts
     │   ├── learning/LearningService.ts # ホームの集計・問題の詳細・（第2段階）ブックマーク・間違いノート
     │   ├── learning/SkippedRecordsService.ts # 読み込めなかった（壊れた）レコードの報告をまとめる（3.3）
-    │   ├── (第2段階) BackupService.ts / BackupSerializer.ts
+    │   ├── backup/BackupService.ts / BackupSerializer.ts # 書き出し・検証してからの全置き換え（形式は BackupSerializer の実装に任せる）
     │   └── (第3段階) MockExamService.ts
     │
     ├── infrastructure/
@@ -210,7 +211,8 @@ g-kentei-study/
     │   ├── repository/           # InMemory*Repository（テスト・開発用）・並び順と保存の前の確かめ（questionOrder.ts・sessionOrder.ts）
     │   ├── serialization/        # Mapper（QuestionMapper・AnswerMapper・QuizSessionMapper・BookmarkMapper）・migrations・fieldReaders・errors
     │   ├── settings/LocalSettingsStore.ts   # localStorage の1キー
-    │   ├── (第2段階) backup/BackupFileGateway.ts / JsonBackupSerializer.ts
+    │   ├── backup/BackupFileGateway.ts    # 共有シート・ダウンロード・ファイルの選択（mochimono-check からそのまま）
+    │   ├── backup/JsonBackupSerializer.ts # バックアップの JSON（IndexedDB と同じレコードの形・同じ移行。3.7）
     │   ├── storageKeys.ts        # 保存の名前（すべて `g-kentei-study:` で始まる。3.6）
     │   ├── persistentStorage.ts  # 保存領域の永続化を頼む
     │   ├── SystemClock.ts / UuidGenerator.ts / MathRandom.ts
@@ -250,7 +252,7 @@ g-kentei-study/
         │   ├── LoadError.tsx / DataVersionScreen.tsx # 読み込めない（新しい版のデータ・保存できない）・ほかのタブが新しい版で開いた
         │   ├── Modal.tsx / ConfirmDialog.tsx / BottomActionBar.tsx / PageHeader.tsx
         │   ├── ErrorBoundary.tsx / ErrorDetails.tsx / StatusMessage.tsx / icons.tsx
-        ├── format/                   # 表示専用の整形（割合・時間・問題点の文言・難易度の名前など。演習・結果・詳細・出題条件の文言は quiz.ts、ホームは home.ts、間違いノート・ブックマークは notebook.ts）
+        ├── format/                   # 表示専用の整形（割合・時間・問題点の文言・難易度の名前など。演習・結果・詳細・出題条件の文言は quiz.ts、ホームは home.ts、間違いノート・ブックマークは notebook.ts、バックアップは backup.ts）
         ├── hooks/                    # useActiveQuiz（途中の演習と今の問題）・useLoad（読み込みと変更の通知での読み直し）・useTextbooks・useElapsed（elapsedTimer.ts）・useFontSizeSetting（文字の大きさを html に）・（第2段階）useNow など。importBooks.ts（取り込みの画面の状態）・quizSetup.ts（出題条件の初期値）
         ├── staleVersion.ts           # 新しい版の公開後に一度だけ読み込み直す
         ├── ServiceContext.tsx
@@ -614,8 +616,14 @@ export interface SettingsStore { get(): Settings; update(changes: Partial<Settin
 ```
 - `get()` は変わるまで同じオブジェクトを返す（UI は `useSyncExternalStore` でそのまま使える）。別のタブでの変更は `storage` イベントで知らせる。
 
-#### （第2段階）`BackupService` / `BackupSerializer`
+#### `BackupService` / `BackupSerializer`（第2段階。PR 11）
 mochimono-check の `BackupService` と同じ形（書き出しと、検証してからの全置き換え。1件でも不正なら何も変えない）。対象は学習記録（回答・ブックマーク）と設定だけ（3.7）。
+- `new BackupService(records, settings, clock, serializer, serial)`。`serial` はほかのサービスと共有する（実行中の回答・ブックマークの保存が、置き換えた後に書かれないように）。
+- `exportAll(): Promise<{ fileName, json, summary }>` … 回答・ブックマーク・設定（シャッフル・文字の大きさ）を JSON にする。ファイル名は `backupFileName(now)`（端末のローカルの日時）。
+- `inspect(json): BackupSummary` … 読み込む前の確認（書き出した日時・回答の数・付いているブックマークの数）。何も変えない。
+- `importReplacingAll(json): Promise<BackupSummary>` … 検証してから `LearningRecordRepository.replaceAll` で回答とブックマークを置き換え、設定（シャッフル・文字の大きさ）を戻す。
+- 読めなければ `BackupImportError`（`UserFacingError`。`problem` は `'corrupt' | 'newer' | 'other-app'`）。画面にはそのまま出す決まった文（3.7）。
+- JSON の形式・移行・検証は `BackupSerializer`（インターフェース。実装は infrastructure の `JsonBackupSerializer`）の裏に置く（application から infrastructure を import しないため。mochimono-check の `ChecklistSerializer` と同じ）。
 
 #### （第3段階）`MockExamService`
 `start(preset)`・`active()`（時間切れなら締め切りで終わらせる）・`select`・`moveTo`・`toggleFlag`・`finish`（回答を学習記録に入れる）・`history()`。
@@ -659,7 +667,7 @@ export interface LearningRecordRepository {
   findBookmarks(): Promise<Bookmark[]>;
   /** 同じ問題のブックマークは置き換える（外すときも消さない） */
   saveBookmark(bookmark: Bookmark): Promise<void>;
-  /** バックアップの読み込み。回答とブックマークを1つのトランザクションで置き換える（途中で失敗したら元のまま。PR 11 で足す） */
+  /** バックアップの読み込み。回答とブックマークを1つのトランザクションで置き換える（途中で失敗したら元のまま） */
   replaceAll(data: { answers: readonly Answer[]; bookmarks: readonly Bookmark[] }): Promise<void>;
   subscribe(listener: () => void): () => void;
 }
@@ -814,6 +822,7 @@ mochimono-check と同じ `<user>.github.io` で公開するので、ブラウ�
 ### 3.7 （第2段階）バックアップの形式
 
 - 中身は学習記録と設定だけ。**問題の文・選択肢・解説・分類の名前は入れない**（問題は ID で参照する）。
+- `app` はいつも `"g-kentei-study"`（同じドメインの mochimono-check などのファイルを読まないように）。`schemaVersion` は IndexedDB の版（`DB_VERSION`）と同じ（回答・ブックマークは IndexedDB と同じレコードの形）。
 - ファイル名: `g-kentei-study-backup-YYYYMMDD-HHmm.json`
 
 ```json
@@ -823,10 +832,16 @@ mochimono-check と同じ `<user>.github.io` で公開するので、ブラウ�
   "exportedAt": "2026-12-16T12:00:00.000Z",
   "answers": [ { "id": "…", "questionId": "GK02-0003", "chosenKey": "b", "isCorrect": false, "answeredAt": "…", "elapsedMs": 41250, "mode": "practice", "sessionId": "…" } ],
   "bookmarks": [ { "questionId": "GK02-0003", "bookmarked": true, "updatedAt": "…" } ],
-  "settings": { "shuffleChoices": true, "fontSize": "standard", "examDate": "2027-03-01" }
+  "settings": { "shuffleChoices": true, "fontSize": "standard" }
 }
 ```
-- 読み込みは全置き換え（確認ダイアログで「今の学習記録は消えます」）。1件でも不正なら何も変えない。古い版のファイルは 3.4 のレコードの移行で読む。途中のセッションは入れない（問題の順と位置だけなので、失っても困らない）。
+- 設定はシャッフルと文字の大きさ（試験日は PR 12 で足す）。前回の出題条件（`lastCriteria`）は入れない。
+- 読み込みは全置き換え（確認ダイアログで「今の学習の記録（回答・ブックマーク）と設定は消え…」）。1件でも不正なら何も変えない。古い版のファイルは 3.4 のレコードの移行（`RECORD_MIGRATIONS` の `answers`・`bookmarks`・`settings`）で読む。途中のセッションは入れない（問題の順と位置だけなので、失っても困らない）。読み込んでも、この端末の演習（セッション）はそのまま残す。
+- 読めないときの文言（理由ごとの決まった文。教材の文もファイルの中身も出さない）:
+  - `other-app`（`app` が違う）: 「このアプリのバックアップファイルではありません」
+  - `newer`（`schemaVersion` がアプリより新しい）: 「新しいバージョンのアプリで書き出したファイルです。アプリを再読み込みして新しくしてから、もう一度読み込んでください」
+  - `corrupt`（JSON でない・項目が足りない・回答の ID やブックマークの問題 ID の重複・値が違う）: 「バックアップファイルを読み込めませんでした。ファイルが壊れているか、形式が違います」（どこが違うかは `cause` に入れ、画面には出さない）
+- 回答・ブックマークの問題がこの端末に無くても（教材を取り込む前の新しい端末など）読み込む。問題は ID で結びつくので、後から取り込めば記録が問題につながる。
 - 書き出し・読み込みのブラウザ部分は mochimono-check の `BackupFileGateway`（共有シート／ダウンロード、ファイル選択）をそのまま使う。
 - テストで「書き出した JSON に問題のレコードの項目（`stem`・`choices`・`overallExplanation` など）が無い」ことを確かめる。
 
@@ -1292,13 +1307,18 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 │ 教材データ                              │
 │   GK01 150問 12/16 取り込み   [削除]      │
 │   …   [ 教材を取り込む ]                 │
-│ バックアップ（第2段階）[書き出す][読み込む] │
+│ バックアップ                            │
+│   学習の記録と設定を1つのファイルに…      │
+│   [ 書き出す ]  [ 読み込む ]              │
 │ この端末の保存  消されにくい設定: 有効     │
 │   ホーム画面に追加して使ってください       │
 │ 版  abc1234                              │
 ```
 - 選択肢のシャッフルはスイッチ（`role="switch"`）。変えると次に始める演習から（途中の演習の並びは始めたときに決めたまま。8.2 Q4）。
 - 文字の大きさは1つを選ぶチップ（標準・大・特大）。選ぶとすぐに変わる（`html` の `data-font-size`。起動したときは最初の描画の前に反映する）。
+- バックアップ（PR 11）: 説明「学習の記録（回答・ブックマーク）と設定を1つのファイルに保存します。教材の問題は入りません。機種変更のときは、新しい端末で教材を取り込み、このファイルを読み込んでください。」と［書き出す］［読み込む］（横に並べて同じ幅）。
+  - ［書き出す］は共有シート（iPhone では「“ファイル”に保存」）、使えなければダウンロード。書き出したら「「g-kentei-study-backup-20261217-2105.json」を書き出しました（回答 120件・ブックマーク 5件）」。共有シートを閉じたときは何も出さない。
+  - ［読み込む］はファイルを選ぶ（種類で絞らない。iOS で JSON が選べなくなるため）。選んだらまず中身を確かめ（`inspect`）、読めなければ確認を出さずに理由（3.7）を赤い文字で出す。読めたら確認ダイアログ「バックアップを読み込みますか？」（書き出した日時と中身の数。［読み込む］は赤）。読み込んだら「バックアップを読み込みました（回答 120件・ブックマーク 5件）」。
 
 #### S10 模試（第3段階）
 ```
@@ -1388,7 +1408,7 @@ mochimono-check は変更しない。必要なファイルを写して使う。�
 | `src/composition.ts` | 組み立ての形（`createServices(options)` で実装を差し替えられる）は残し、中身をこのアプリのサービスにする |
 | `src/vite-env.d.ts` | 環境変数を `VITE_FAKE_PDF` だけにする |
 | `src/application/errors.ts` | `UserFacingError` だけ残す（`OfflineError`・`RemoteServiceError` は外す） |
-| `src/application/BackupService.ts`（＋テスト）・`ChecklistSerializer.ts` → `BackupSerializer.ts` | （第2段階）中身を学習記録に。ファイル名の接頭辞 |
+| `src/application/BackupService.ts`（＋テスト）・`ChecklistSerializer.ts` → `application/backup/BackupService.ts`・`BackupSerializer.ts` | （第2段階）中身を学習記録と設定に。ファイル名の接頭辞。読めない理由（ほかのアプリ・新しい版・壊れている）を分け、読み込む前に中身を確かめる `inspect` を足す |
 | `src/application/info/PdfReader.ts` → `application/import/PdfReader.ts` | `readPageTexts`・`renderPages` を `readPages`（断片と座標）に置き換える |
 | `src/application/info/importErrors.ts` → `application/import/importErrors.ts` | `FileReadError`（PDF だけ）を残し、AI の読み取りのエラーを外す |
 | `src/infrastructure/pdf/PdfJsReader.ts` | 4.2。画像化（`renderPages`・canvas）を外し、座標を左上原点に変換して断片を返す。進み具合と中止 |
@@ -1463,6 +1483,7 @@ mochimono-check は変更しない。必要なファイルを写して使う。�
   - 出題条件（PR 9）: 科目のカード → その科目を選んだ S2 → 難易度・問題数を変えるたびに「該当 n問」が変わる → 始める → 答える → ×でホームに戻る → 科目の進み具合と正答率。前回の条件を覚える（再読み込みしても）・途中の演習があれば確認ダイアログ・教材が無いときの案内。
   - 設定（PR 9）: 選択肢のシャッフルを切る → 教材の記号のまま出る。文字の大きさ → `html` の `data-font-size` と本文の大きさが変わり、再読み込みしても残る。
   - 間違いノート（PR 10）: 間違える → ホームの「今日の復習」→ S8 に「連続正解 0 / 2」→［1問を解く］（途中の演習の確認）→ 正解 → まだ残る（1 / 2）→ もう一度正解 → 外れて空 → S2 の対象「間違いノート」も 0問。時刻は固定なので、回答の前後が分かるよう1回答えるごとに時計を進める。
+  - バックアップ（PR 11）: 答えて ☆ を付け、文字の大きさを変える → 書き出す（ダウンロード）→ ファイルに教材の文・問題の項目が無い → 記録と設定を変える → 読み込む（確認ダイアログに日時と数）→ 書き出したときに戻る（再読み込みしても）。まっさらな端末（別のブラウザの保存領域）で読み込み、教材を取り込むと記録が結びつく。ほかのアプリ・壊れた・新しい版のファイルは確認を出さずに理由を出し、何も変えない。
   - ブックマーク（PR 10）: S3 の ☆ → 次の問題では付いていない → 再読み込みしても残る → S8 のブックマークのタブ（最後の回答）→ タブの切り替えで URL が変わる → S2 の対象「ブックマーク」で「該当 1問」→ S5 で ☆ を外す → 戻ると空。2冊で科目のチップで絞る → URL に入り、S5 から戻っても同じ →［n問を解く］はその科目だけ。
   - オフライン（PR 16）: 本番ビルドで取り込んだ後、通信を切って再読み込みし、演習できる。
 - 失敗したら `test-results/`（スクリーンショット）を CI に残す。中身は架空の問題だけ。

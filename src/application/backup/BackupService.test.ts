@@ -1,0 +1,144 @@
+import { describe, expect, it, vi } from 'vitest';
+import { Bookmark } from '../../domain/learning/Bookmark';
+import { JsonBackupSerializer } from '../../infrastructure/backup/JsonBackupSerializer';
+import { InMemoryLearningRecordRepository } from '../../infrastructure/repository/InMemoryLearningRecordRepository';
+import { InMemoryQuestionRepository } from '../../infrastructure/repository/InMemoryQuestionRepository';
+import { answerTo } from '../../testing/answers';
+import { FixedClock } from '../../testing/fakes';
+import { fictionalQuestionModel } from '../../testing/fictionalTextbook';
+import { InMemorySettingsStore } from '../../testing/InMemorySettingsStore';
+import { LearningService } from '../learning/LearningService';
+import { SerialExecutor } from '../SerialExecutor';
+import { BackupImportError } from './BackupSerializer';
+import { BackupService, backupFileName } from './BackupService';
+
+const q1 = fictionalQuestionModel('GK01', 1);
+const q2 = fictionalQuestionModel('GK02', 2);
+
+async function setup(records = new InMemoryLearningRecordRepository(), serial = new SerialExecutor()) {
+  // 日本時間 2026-12-17 21:05
+  const clock = new FixedClock(new Date('2026-12-17T12:05:00.000Z'));
+  const settings = new InMemorySettingsStore({ shuffleChoices: false, fontSize: 'large' });
+  const backup = new BackupService(records, settings, clock, new JsonBackupSerializer(), serial);
+  await records.addAnswer(answerTo(q1, { at: '2026-12-16T03:00:00.000Z', id: 'a-1', correct: false }));
+  await records.addAnswer(answerTo(q1, { at: '2026-12-17T03:00:00.000Z', id: 'a-2' }));
+  await records.saveBookmark(Bookmark.create(q1.id, true, new Date('2026-12-16T04:00:00.000Z')));
+  await records.saveBookmark(Bookmark.create(q2.id, false, new Date('2026-12-16T05:00:00.000Z')));
+  return { records, settings, clock, backup };
+}
+
+async function snapshots(records: InMemoryLearningRecordRepository) {
+  return {
+    answers: (await records.findAnswers()).map((a) => a.toSnapshot()),
+    bookmarks: (await records.findBookmarks()).map((b) => b.toSnapshot()),
+  };
+}
+
+describe('BackupService', () => {
+  it('ファイル名は g-kentei-study-backup-YYYYMMDD-HHmm.json（端末のローカルの日時）', async () => {
+    const { backup } = await setup();
+    expect((await backup.exportAll()).fileName).toBe('g-kentei-study-backup-20261217-2105.json');
+    // UTC では前の日でも日本時間の日付にする
+    expect(backupFileName(new Date('2026-01-01T15:04:00.000Z'))).toBe('g-kentei-study-backup-20260102-0004.json');
+  });
+
+  it('書き出しは学習記録と設定（シャッフル・文字の大きさ）。数は付いているブックマークだけを数える', async () => {
+    const { backup } = await setup();
+    const { json, summary } = await backup.exportAll();
+    const root = JSON.parse(json);
+    expect(root.answers.map((a: { id: string }) => a.id)).toEqual(['a-1', 'a-2']);
+    expect(root.bookmarks).toHaveLength(2);
+    expect(root.settings).toEqual({ shuffleChoices: false, fontSize: 'large' });
+    expect(summary).toEqual({ exportedAt: new Date('2026-12-17T12:05:00.000Z'), answerCount: 2, bookmarkCount: 1 });
+  });
+
+  it('書き出し → 記録が変わる → 読み込みで、書き出したときに戻る（全置き換え）', async () => {
+    const { backup, records, settings } = await setup();
+    const before = await snapshots(records);
+    const { json } = await backup.exportAll();
+
+    await records.addAnswer(answerTo(q2, { at: '2026-12-18T03:00:00.000Z', id: 'a-3' }));
+    await records.saveBookmark(Bookmark.create(q1.id, false, new Date('2026-12-18T04:00:00.000Z')));
+    settings.update({ shuffleChoices: true, fontSize: 'standard', lastCriteria: null });
+
+    expect(await backup.importReplacingAll(json)).toEqual({ exportedAt: new Date('2026-12-17T12:05:00.000Z'), answerCount: 2, bookmarkCount: 1 });
+    expect(await snapshots(records)).toEqual(before);
+    expect(settings.get()).toMatchObject({ shuffleChoices: false, fontSize: 'large' });
+  });
+
+  it('読み込む前に中身の数を確かめられる（何も変えない）', async () => {
+    const { backup, records } = await setup();
+    const { json } = await backup.exportAll();
+    await records.replaceAll({ answers: [], bookmarks: [] });
+    expect(backup.inspect(json)).toEqual({ exportedAt: new Date('2026-12-17T12:05:00.000Z'), answerCount: 2, bookmarkCount: 1 });
+    expect(await records.findAnswers()).toEqual([]);
+  });
+
+  it.each([
+    ['JSON でない', '{', 'corrupt'],
+    ['ほかのアプリのファイル', JSON.stringify({ schemaVersion: 7, checklists: [] }), 'other-app'],
+    ['新しい版のファイル', JSON.stringify({ app: 'g-kentei-study', schemaVersion: 99 }), 'newer'],
+  ])('%s なら何も変えずに BackupImportError（理由つき）', async (_label, json, problem) => {
+    const { backup, records, settings } = await setup();
+    const before = await snapshots(records);
+    const settingsBefore = settings.get();
+    const replaceAll = vi.spyOn(records, 'replaceAll');
+    const error = await backup.importReplacingAll(json).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(BackupImportError);
+    expect((error as BackupImportError).problem).toBe(problem);
+    expect(() => backup.inspect(json)).toThrow(BackupImportError);
+    expect(replaceAll).not.toHaveBeenCalled();
+    expect(await snapshots(records)).toEqual(before);
+    expect(settings.get()).toBe(settingsBefore);
+  });
+
+  it('1件でも不正な回答があれば何も変えない', async () => {
+    const { backup, records } = await setup();
+    const before = await snapshots(records);
+    const root = JSON.parse((await backup.exportAll()).json);
+    root.answers[1].elapsedMs = -1;
+    await expect(backup.importReplacingAll(JSON.stringify(root))).rejects.toBeInstanceOf(BackupImportError);
+    expect(await snapshots(records)).toEqual(before);
+  });
+
+  it('画面に出す文言には教材の文も中身も入らない（理由ごとの決まった文）', async () => {
+    const { backup } = await setup();
+    const error = (await backup.importReplacingAll('{"app": "g-kentei-study", "schemaVersion": 1}').catch((e: unknown) => e)) as BackupImportError;
+    expect(error.message).toBe('バックアップファイルを読み込めませんでした。ファイルが壊れているか、形式が違います');
+  });
+
+  describe('ほかの変更操作との順序（SerialExecutor を共有）', () => {
+    /** ブックマークの保存を gate が開くまで止められるリポジトリ（保存の途中で読み込みが始まった場面を作る） */
+    class GatedRepository extends InMemoryLearningRecordRepository {
+      gate: Promise<void> | null = null;
+      override async saveBookmark(bookmark: Bookmark) {
+        if (this.gate) await this.gate;
+        return super.saveBookmark(bookmark);
+      }
+    }
+
+    async function restoreWhileSaving(shared: boolean) {
+      const records = new GatedRepository();
+      const serial = new SerialExecutor();
+      const { backup, clock } = await setup(records, shared ? serial : new SerialExecutor());
+      const learning = new LearningService(new InMemoryQuestionRepository(), records, clock, serial);
+      const { json } = await backup.exportAll();
+      let open!: () => void;
+      records.gate = new Promise<void>((resolve) => (open = resolve));
+      const saving = learning.setBookmark(q2.id, true);
+      const restoring = backup.importReplacingAll(json);
+      await Promise.resolve();
+      open();
+      await Promise.all([saving, restoring]);
+      return (await records.findBookmarks()).find((b) => b.questionId === q2.id)!.bookmarked;
+    }
+
+    it('実行中の保存が終わってから置き換えるので、読み込んだ内容が残る', async () => {
+      expect(await restoreWhileSaving(true)).toBe(false);
+    });
+
+    it('（参考）共有しないと、保存が置き換えの後に書かれて読み込んだ内容を上書きしてしまう', async () => {
+      expect(await restoreWhileSaving(false)).toBe(true);
+    });
+  });
+});

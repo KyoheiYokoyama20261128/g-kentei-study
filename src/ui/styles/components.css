@@ -756,6 +756,16 @@
   font-size: 0.9rem;
 }
 
+/* バックアップの［書き出す］［読み込む］（横に並べて、同じ幅） */
+.settings-actions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.settings-actions > .button {
+  flex: 1;
+}
+
 .textbook-row {
   display: flex;
   align-items: center;

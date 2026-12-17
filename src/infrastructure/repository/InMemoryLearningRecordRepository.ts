@@ -31,6 +31,14 @@ export class InMemoryLearningRecordRepository implements LearningRecordRepositor
     for (const listener of [...this.listeners]) listener();
   }
 
+  async replaceAll(data: { readonly answers: readonly Answer[]; readonly bookmarks: readonly Bookmark[] }): Promise<void> {
+    this.answers.clear();
+    this.bookmarks.clear();
+    for (const answer of data.answers) this.answers.set(answer.id, answer);
+    for (const bookmark of data.bookmarks) this.bookmarks.set(bookmark.questionId, bookmark);
+    for (const listener of [...this.listeners]) listener();
+  }
+
   /** メモリのレコードは壊れないので、いつも 0 */
   async takeSkippedCount(): Promise<number> {
     return 0;

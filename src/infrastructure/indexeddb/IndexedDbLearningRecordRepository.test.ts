@@ -108,6 +108,36 @@ describe('IndexedDbLearningRecordRepository', () => {
     expect((await tabB.findAnswers()).map((a) => a.id)).toEqual(['from-a']);
   });
 
+  it('replaceAll は開き直しても置き換えた内容で、ほかのタブにも知らせる', async () => {
+    const factory = new IDBFactory();
+    const bus = new FakeBroadcastBus();
+    const tabA = new IndexedDbLearningRecordRepository(openAppDatabase(factory), { channel: new BroadcastChangeChannel(bus.create) });
+    const tabB = new IndexedDbLearningRecordRepository(openAppDatabase(factory), { channel: new BroadcastChangeChannel(bus.create) });
+    await tabA.addAnswer(answerTo(question, { at: '2026-12-17T03:00:00.000Z', id: 'old' }));
+    const onB = vi.fn();
+    tabB.subscribe(onB);
+    const bookmark = Bookmark.create(question.id, true, new Date('2026-12-16T03:00:00.000Z'));
+    await tabA.replaceAll({ answers: [answerTo(question, { at: '2026-12-16T03:00:00.000Z', id: 'restored' })], bookmarks: [bookmark] });
+    expect(onB).toHaveBeenCalledTimes(1);
+    expect((await tabB.findAnswers()).map((a) => a.id)).toEqual(['restored']);
+    const reopened = new IndexedDbLearningRecordRepository(openAppDatabase(factory));
+    expect((await reopened.findAnswers()).map((a) => a.id)).toEqual(['restored']);
+    expect((await reopened.findBookmarks()).map((b) => b.toSnapshot())).toEqual([bookmark.toSnapshot()]);
+  });
+
+  it('replaceAll の途中で失敗したら、消した分も戻って元のまま', async () => {
+    const db = openAppDatabase(new IDBFactory());
+    const repo = new IndexedDbLearningRecordRepository(db);
+    await repo.addAnswer(answerTo(question, { at: '2026-12-17T03:00:00.000Z', id: 'kept' }));
+    await repo.saveBookmark(Bookmark.create(question.id, true, new Date('2026-12-17T03:00:00.000Z')));
+    // キー（問題 ID）の無いブックマークは保存できない（put が失敗してトランザクションが中止される）
+    const broken = { questionId: undefined, bookmarked: true, updatedAt: new Date('2026-12-17T03:00:00.000Z') } as unknown as Bookmark;
+    await expect(repo.replaceAll({ answers: [], bookmarks: [broken] })).rejects.toThrow();
+    const reopened = new IndexedDbLearningRecordRepository(db);
+    expect((await reopened.findAnswers()).map((a) => a.id)).toEqual(['kept']);
+    expect(await reopened.findBookmarks()).toHaveLength(1);
+  });
+
   it('アプリより新しい版のデータなら NewerDataVersionError。ほかのタブが新しい版で開いた後はメモリの回答も返さない', async () => {
     const factory = new IDBFactory();
     const repo = new IndexedDbLearningRecordRepository(openAppDatabase(factory));
