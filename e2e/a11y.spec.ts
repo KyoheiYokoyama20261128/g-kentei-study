@@ -232,6 +232,16 @@ test('追加問題（取り込み・出題条件・演習・設定）', async ({
   await expectAccessible(page, '追加問題の削除の確認');
 });
 
+test('問題の検索（PR 24）', async ({ page }) => {
+  await importFictionalBooks(page, [fakePdf('first.pdf', 'fake:GK01')]);
+  await page.goto('./#/search');
+  await expect(page.getByRole('searchbox', { name: '探す語' })).toBeFocused();
+  await expectAccessible(page, '問題の検索（語なし）');
+  await page.getByRole('searchbox', { name: '探す語' }).fill('みかん法12');
+  await expect(page.getByRole('list', { name: '検索の結果' }).getByRole('listitem')).toHaveCount(11);
+  await expectAccessible(page, '問題の検索（結果）');
+});
+
 test('見つからない画面', async ({ page }) => {
   await page.goto('./#/no-such-page');
   await expect(heading(page)).toBeVisible();

@@ -35,6 +35,7 @@ describe('criteriaText / sessionTitle', () => {
     expect(criteriaText(testCriteria({ subjects: ['GK03'], status: 'bookmarked' }))).toBe('DL基礎・ブックマーク');
     expect(criteriaText(testCriteria({ status: 'due' }))).toBe('全科目・復習の日');
     expect(criteriaText(testCriteria({ status: 'today', limit: 15 }))).toBe('今日のメニュー');
+    expect(criteriaText(testCriteria({ status: 'search', limit: 3 }))).toBe('検索した問題');
   });
 
   it('学習診断から始めた演習は分野（科目の短い名前・大分類）。2つ以上なら分野の数', () => {

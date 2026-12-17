@@ -19,6 +19,9 @@ function statusFilter(status: QuizStatus, review: ReviewContext): (record: Learn
       return (record) => record.isBookmarked();
     case 'due':
       return (record) => isDueForReview(review.policy, record, review.today);
+    case 'search':
+      // 検索の演習は当たった問題を渡して始める（条件だけでは選べない。PR 24）
+      return () => false;
     case 'today':
       return (record) => isDueForReview(review.policy, record, review.today) || !record.isAnswered();
     case 'slow':

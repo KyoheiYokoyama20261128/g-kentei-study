@@ -10,7 +10,7 @@ import { BackupReminderCard } from '../components/BackupReminderCard';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { CalendarCard } from '../components/CalendarCard';
 import { ContinueCard } from '../components/ContinueCard';
-import { GearIcon } from '../components/icons';
+import { GearIcon, SearchIcon } from '../components/icons';
 import { LoadError } from '../components/LoadError';
 import { MockExamCard } from '../components/MockExamCard';
 import { PageHeader } from '../components/PageHeader';
@@ -110,9 +110,14 @@ export function HomePage() {
       <PageHeader
         title="G検定 学習"
         action={
-          <Link to="/settings" state={FORWARD} className="header-button header-button--icon" aria-label="設定">
-            <GearIcon />
-          </Link>
+          <>
+            <Link to="/search" state={FORWARD} className="header-button header-button--icon" aria-label="問題を探す">
+              <SearchIcon />
+            </Link>
+            <Link to="/settings" state={FORWARD} className="header-button header-button--icon" aria-label="設定">
+              <GearIcon />
+            </Link>
+          </>
         }
       />
       <main className="page__content">

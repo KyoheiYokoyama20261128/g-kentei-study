@@ -1,6 +1,7 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
 import { FINISHED_SESSIONS_KEEP } from '../../config/quiz';
+import { SEARCH_QUIZ_LIMIT } from '../../config/search';
 import { Bookmark } from '../../domain/learning/Bookmark';
 import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
 import { IntervalReviewPolicy } from '../../domain/learning/ReviewPolicy';
@@ -350,5 +351,35 @@ describe('始める → 答える → 次へ → 閉じて再開（IndexedDB）'
     const answers = await reopened.records.findAnswers();
     expect(answers.map((a) => a.sessionId)).toEqual([started.id, started.id, started.id]);
     expect(answers.map((a) => a.questionId)).toEqual(finished.questionIds);
+  });
+});
+
+describe('QuizService の検索（PR 24）', () => {
+  it('search は端末の中の問題を探し、語が短ければ空', async () => {
+    const { service } = await setup();
+    expect((await service.search('みかん法2')).map((hit) => hit.question.id)).toEqual(['GK01-0002', 'GK02-0002']);
+    expect(await service.search('み')).toEqual([]);
+  });
+
+  it('startSearch は当たった問題を ID の順に始める（途中の演習は終わりにする）。条件は「検索」だけで語は持たない', async () => {
+    const { service, sessions } = await setup();
+    const previous = await service.start(testCriteria({ subjects: ['GK01'] }));
+    const session = await service.startSearch('みかん法2');
+    expect(session.questionIds).toEqual(['GK01-0002', 'GK02-0002']);
+    expect(session.criteria).toMatchObject({ status: 'search', order: 'sequential', limit: 2, subjects: [] });
+    expect(JSON.stringify(session.toSnapshot())).not.toContain('みかん');
+    expect((await sessions.findById(previous.id))?.isFinished()).toBe(true);
+    await expect(service.startSearch('当たらない語')).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  it('当たった問題が多ければ先頭から SEARCH_QUIZ_LIMIT 問まで', async () => {
+    const repos = inMemory();
+    const book = fictionalBook('GK03', Array.from({ length: SEARCH_QUIZ_LIMIT + 5 }, (_, i) => i + 1));
+    await repos.questions.saveTextbook(book.textbook, book.questions);
+    const { service } = serviceOf(repos);
+    expect(await service.search('みかん法')).toHaveLength(SEARCH_QUIZ_LIMIT + 5);
+    const session = await service.startSearch('みかん法');
+    expect(session.questionIds).toHaveLength(SEARCH_QUIZ_LIMIT);
+    expect(session.questionIds[0]).toBe('GK03-0001');
   });
 });

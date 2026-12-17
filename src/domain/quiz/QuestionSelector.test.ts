@@ -77,6 +77,10 @@ describe('selectQuestions', () => {
     expect(numbersOf(selectQuestions(questions, records, criteria({ status: 'repeated' }), new SeededRandom(), REVIEW))).toBe('GK01-0008 GK02-0004');
   });
 
+  it('検索（PR 24）は条件だけでは選べない（当たった問題を渡して始める）', () => {
+    expect(countMatching(questions, LearningRecords.from([]), criteria({ status: 'search' }), REVIEW)).toBe(0);
+  });
+
   it('未回答だけ＋順番どおりなら、続きの未回答から出る', () => {
     const records = LearningRecords.from([
       answerTo(questions.find((q) => q.id === 'GK01-0001')!, { at: '2026-12-01T00:00:00Z', correct: false }),

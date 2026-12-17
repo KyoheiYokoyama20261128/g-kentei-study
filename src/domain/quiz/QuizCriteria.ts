@@ -5,9 +5,11 @@ import { ValidationError } from '../shared/errors';
 
 /**
  * 対象: すべて・未回答だけ・間違いノート・ブックマーク・復習の日が来た問題（'due'。第3段階。PR 15）・
- * 今日のメニュー（'today'。復習の日が来た問題を先に、続けて未回答。ホームから始めるときだけ。S2 では選べない。PR 18）
+ * 今日のメニュー（'today'。復習の日が来た問題を先に、続けて未回答。ホームから始めるときだけ。S2 では選べない。PR 18）・
+ * 時間がかかった問題（'slow'。PR 21）・同じ誤りを繰り返した問題（'repeated'。PR 22）・
+ * 検索で当たった問題（'search'。PR 24。演習の見出しのためだけの値で、問題は検索で選んで渡す。探した語は持たない。S2 では選べない）
  */
-export const QUIZ_STATUSES = ['all', 'unanswered', 'mistakes', 'bookmarked', 'due', 'today', 'slow', 'repeated'] as const;
+export const QUIZ_STATUSES = ['all', 'unanswered', 'mistakes', 'bookmarked', 'due', 'today', 'slow', 'repeated', 'search'] as const;
 export type QuizStatus = (typeof QUIZ_STATUSES)[number];
 
 /** 出どころ: すべて・教材の問題だけ・追加した問題だけ（design.md 4.8。PR 17） */
@@ -120,6 +122,11 @@ export function slowQuestionsCriteria(): QuizCriteria {
 /** 同じ誤りを繰り返した問題をすべて解く条件（全科目・順番どおり。学習診断の［n問を解く］。PR 22） */
 export function repeatedMistakesCriteria(): QuizCriteria {
   return quizCriteria({ subjects: [], difficulties: [], status: 'repeated', order: 'sequential', limit: null });
+}
+
+/** 検索で当たった問題の演習の条件（S14。順番どおり。limit は出した数。PR 24） */
+export function searchCriteria(limit: number): QuizCriteria {
+  return quizCriteria({ subjects: [], difficulties: [], status: 'search', order: 'sequential', limit });
 }
 
 /** 今日のメニューの条件（全科目。復習の日が来た問題を先に、続けて未回答を順番どおりに、合わせて review + fresh 問） */

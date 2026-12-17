@@ -28,6 +28,7 @@ const STATUS_NAMES: Readonly<Record<QuizStatus, string | null>> = {
   today: '今日のメニュー',
   slow: '時間がかかった',
   repeated: '同じ誤り',
+  search: '検索した問題',
 };
 
 /** 出どころの短い名前（すべては書かない。design.md 4.8） */
@@ -40,6 +41,8 @@ const SOURCE_NAMES: Readonly<Record<QuizSource, string | null>> = { all: null, t
 export function criteriaText(criteria: QuizCriteria): string {
   // 今日のメニューは全科目の復習と未回答（PR 18）。ほかの条件は付かない
   if (criteria.status === 'today') return '今日のメニュー';
+  // 検索で当たった問題（PR 24）。探した語は持たない
+  if (criteria.status === 'search') return '検索した問題';
   const parts: string[] = [];
   const [category] = criteria.categories;
   if (category !== undefined && criteria.categories.length === 1) parts.push(`${SUBJECT_SHORT_NAMES[category.subject]}・${category.major}`);
