@@ -47,6 +47,11 @@ export function paceComparisonText(averageMs: number, paceMs: number): string {
   return late > 0 ? `本番のペース（約${pace}秒）より ${late}秒遅いです。` : `本番のペース（約${pace}秒）以内です。`;
 }
 
+/** 同じ誤りを繰り返した問題の決まり（回数は REPEATED_MISTAKE_COUNT。PR 22） */
+export function repeatedRuleText(times: number): string {
+  return `間違いノートにある問題のうち、同じ誤りの肢を${times}回以上選んだ問題です。思い込みで間違えているかもしれません。間違いノートを卒業すると外れます。`;
+}
+
 /** 時間がかかった問題の決まり（しきい値は SLOW_ANSWER_MS） */
 export function slowRuleText(slowAfterMs: number): string {
   const limit = `${Math.round(slowAfterMs / 1000)}秒`;

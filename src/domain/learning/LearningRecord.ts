@@ -1,3 +1,4 @@
+import { CHOICE_KEYS, type ChoiceKey } from '../question/ChoiceKey';
 import type { QuestionId } from '../question/QuestionId';
 import { ValidationError } from '../shared/errors';
 import { compareAnswers, type Answer } from './Answer';
@@ -12,6 +13,15 @@ export const MISTAKE_GRADUATION_STREAK = 2;
  * 本番は1問あたり約41秒（100分・145問）で、その約1.5倍。少し遅れただけの問題は入れず、迷った問題だけを残す
  */
 export const SLOW_ANSWER_MS = 60_000;
+
+/** 同じ誤りとみなす、同じ誤りの肢を選んだ回数（2回目から。design.md 2.4・8.2 Q19。PR 22） */
+export const REPEATED_MISTAKE_COUNT = 2;
+
+/** 同じ誤りの肢と、それを選んだ回数 */
+export interface RepeatedMistake {
+  readonly key: ChoiceKey;
+  readonly count: number;
+}
 
 /**
  * 1問の回答の並び（時刻の順）とブックマーク・「自信なし」の印から導く状態（design.md 2.4）。保存はしない（毎回作る）。
@@ -107,6 +117,29 @@ export class LearningRecord {
    */
   isInMistakeNotebook(): boolean {
     return this.hasMistake() && this.consecutiveCorrect() < MISTAKE_GRADUATION_STREAK;
+  }
+
+  /** その肢を選んで間違えた回数（教材の記号。すべての回答で数える。PR 22） */
+  wrongCountOf(key: ChoiceKey): number {
+    return this.answers.filter((a) => !a.isCorrect && a.chosenKey === key).length;
+  }
+
+  /**
+   * 同じ誤りの肢を REPEATED_MISTAKE_COUNT 回以上選んでいれば、その肢と回数（回数の多い順、同じなら記号の順。PR 22）。
+   * 間違いノートにあるかどうかは見ない（見るのは hasRepeatedMistake）
+   */
+  repeatedMistakes(): RepeatedMistake[] {
+    return CHOICE_KEYS.map((key) => ({ key, count: this.wrongCountOf(key) }))
+      .filter((m) => m.count >= REPEATED_MISTAKE_COUNT)
+      .sort((a, b) => b.count - a.count);
+  }
+
+  /**
+   * 同じ誤りを繰り返した問題か（PR 22）: 間違いノートにあり、同じ誤りの肢を2回以上選んだ。
+   * 間違いノートを卒業すると外れる（また間違えて戻れば、前の回数も合わせて数える。8.2 Q19）
+   */
+  hasRepeatedMistake(): boolean {
+    return this.isInMistakeNotebook() && this.repeatedMistakes().length > 0;
   }
 
   /**

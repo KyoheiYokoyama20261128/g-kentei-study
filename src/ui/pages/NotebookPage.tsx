@@ -26,7 +26,7 @@ import {
   streakText,
   type NotebookTab,
 } from '../format/notebook';
-import { difficultyName } from '../format/quiz';
+import { difficultyName, REPEATED_MISTAKE_LABEL } from '../format/quiz';
 import { useExamDate } from '../hooks/useExamDate';
 import { useLoad } from '../hooks/useLoad';
 import { useNow } from '../hooks/useNow';
@@ -163,6 +163,7 @@ export function NotebookPage() {
                       <span className="result-row__text">
                         <span className="result-row__id">{question.id}</span>
                         <span className="result-row__meta">{`${question.majorCategory}・${difficultyName(question.difficulty)}`}</span>
+                        {tab === 'mistakes' && record.hasRepeatedMistake() && <span className="result-row__badge">{REPEATED_MISTAKE_LABEL}</span>}
                       </span>
                       <span className="result-row__status">{status.text}</span>
                     </Link>

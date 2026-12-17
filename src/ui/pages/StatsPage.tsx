@@ -1,16 +1,16 @@
 import { Link } from 'react-router';
 import { EXAM_PACE_MS } from '../../config/mockExam';
 import { SUBJECT_NAMES, SUBJECT_SHORT_NAMES } from '../../config/subjects';
-import { SLOW_ANSWER_MS } from '../../domain/learning/LearningRecord';
+import { REPEATED_MISTAKE_COUNT, SLOW_ANSWER_MS } from '../../domain/learning/LearningRecord';
 import { averageElapsedMs, type LearningStats, type Recommendation, type StatsCounts } from '../../domain/learning/LearningStats';
-import { slowQuestionsCriteria } from '../../domain/quiz/QuizCriteria';
+import { repeatedMistakesCriteria, slowQuestionsCriteria, type QuizCriteria } from '../../domain/quiz/QuizCriteria';
 import { LoadError } from '../components/LoadError';
 import { PageHeader } from '../components/PageHeader';
 import { ProgressBar } from '../components/ProgressBar';
 import { StartQuizConfirm } from '../components/StartQuizConfirm';
 import { errorMessage } from '../format/errorMessage';
 import { difficultyName } from '../format/quiz';
-import { accuracyText, averageText, paceComparisonText, reasonParts, slowRuleText, statsDetailText } from '../format/stats';
+import { accuracyText, averageText, paceComparisonText, reasonParts, repeatedRuleText, slowRuleText, statsDetailText } from '../format/stats';
 import { useLoad } from '../hooks/useLoad';
 import { useStartQuiz } from '../hooks/useStartQuiz';
 import { FORWARD } from '../navigation';
@@ -118,6 +118,20 @@ export function StatsPage() {
 
         <PaceSection counts={stats.total} pending={startQuiz.pending} onStart={() => void startQuiz.begin(slowQuestionsCriteria())} />
 
+        <section className="section" aria-labelledby="stats-repeated-title">
+          <h2 id="stats-repeated-title" className="section__title">
+            同じ誤りの繰り返し
+          </h2>
+          <CountCard
+            countText={`同じ誤りを繰り返した問題 ${stats.total.repeatedMistakeCount}問`}
+            ruleText={repeatedRuleText(REPEATED_MISTAKE_COUNT)}
+            count={stats.total.repeatedMistakeCount}
+            pending={startQuiz.pending}
+            criteria={repeatedMistakesCriteria()}
+            onStart={(criteria) => void startQuiz.begin(criteria)}
+          />
+        </section>
+
         <section className="section" aria-labelledby="stats-subjects-title">
           <h2 id="stats-subjects-title" className="section__title">
             科目ごと
@@ -183,19 +197,38 @@ function PaceSection({ counts, pending, onStart }: { counts: StatsCounts; pendin
           <p className="pace__average">{averageText(counts)}</p>
           <p className="pace__compare">{paceComparisonText(average, EXAM_PACE_MS)}</p>
           <div className="pace__slow">
-            <p className="pace__slow-text">
-              <span className="pace__slow-count">{`時間がかかった問題 ${counts.slowCount}問`}</span>
-              <span className="pace__slow-rule">{slowRuleText(SLOW_ANSWER_MS)}</span>
-            </p>
-            {counts.slowCount > 0 && (
-              <button type="button" className="button button--secondary pace__start" disabled={pending} onClick={onStart}>
-                {`${counts.slowCount}問を解く`}
-              </button>
-            )}
+            <CountBody countText={`時間がかかった問題 ${counts.slowCount}問`} ruleText={slowRuleText(SLOW_ANSWER_MS)} count={counts.slowCount} pending={pending} onStart={onStart} />
           </div>
         </div>
       )}
     </section>
+  );
+}
+
+/** 問題の数・決まりの説明・［n問を解く］（1問以上あるときだけ。時間がかかった問題・同じ誤りの繰り返し） */
+function CountBody({ countText, ruleText, count, pending, onStart }: { countText: string; ruleText: string; count: number; pending: boolean; onStart: () => void }) {
+  return (
+    <>
+      <p className="pace__slow-text">
+        <span className="pace__slow-count">{countText}</span>
+        <span className="pace__slow-rule">{ruleText}</span>
+      </p>
+      {count > 0 && (
+        <button type="button" className="button button--secondary" disabled={pending} onClick={onStart}>
+          {`${count}問を解く`}
+        </button>
+      )}
+    </>
+  );
+}
+
+/** カードに入れた CountBody（同じ誤りの繰り返し。PR 22） */
+function CountCard(props: { countText: string; ruleText: string; count: number; pending: boolean; criteria: QuizCriteria; onStart: (criteria: QuizCriteria) => void }) {
+  const { criteria, onStart, ...rest } = props;
+  return (
+    <div className="card">
+      <CountBody {...rest} onStart={() => onStart(criteria)} />
+    </div>
   );
 }
 

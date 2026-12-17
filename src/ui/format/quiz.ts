@@ -27,6 +27,7 @@ const STATUS_NAMES: Readonly<Record<QuizStatus, string | null>> = {
   due: '復習の日',
   today: '今日のメニュー',
   slow: '時間がかかった',
+  repeated: '同じ誤り',
 };
 
 /** 出どころの短い名前（すべては書かない。design.md 4.8） */
@@ -137,6 +138,19 @@ export function elapsedText(ms: number): string {
   const seconds = Math.round(ms / 1000);
   if (seconds < 60) return `${seconds}秒`;
   return `${Math.floor(seconds / 60)}分${String(seconds % 60).padStart(2, '0')}秒`;
+}
+
+/** 同じ誤りを繰り返した問題の印（S8 の間違いノートの行。PR 22） */
+export const REPEATED_MISTAKE_LABEL = '同じ誤り';
+
+/** 演習（S3）で前にも同じ誤りの肢を選んでいたとき（表示の記号で。「前にもこの肢（イ）を選んで間違えています（2回目）。」） */
+export function repeatedChoiceNote(label: string, count: number): string {
+  return `前にもこの肢（${label}）を選んで間違えています（${count}回目）。思い込みがないか、解説を確かめてください。`;
+}
+
+/** 問題の詳細（S5）の同じ誤り（教材の記号で。「イを3回選んで間違えています」） */
+export function repeatedMistakeText(mistake: { key: ChoiceKey; count: number }): string {
+  return `${labelOfChoiceKey(mistake.key)}を${mistake.count}回選んで間違えています`;
 }
 
 /** 回答に付ける「自信なし」の印の名前（演習の切り替えボタン・履歴。PR 20） */

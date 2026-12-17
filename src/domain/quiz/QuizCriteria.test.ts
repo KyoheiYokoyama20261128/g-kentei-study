@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from '../shared/errors';
-import { isSameCategory, quickStartCriteria, quizCriteria, slowQuestionsCriteria, todayMenuCriteria, type QuizCriteriaParams } from './QuizCriteria';
+import { isSameCategory, quickStartCriteria, quizCriteria, repeatedMistakesCriteria, slowQuestionsCriteria, todayMenuCriteria, type QuizCriteriaParams } from './QuizCriteria';
 
 const base: QuizCriteriaParams = { subjects: [], difficulties: [], status: 'all', order: 'sequential', limit: null };
 
@@ -99,6 +99,12 @@ describe('quickStartCriteria', () => {
 describe('slowQuestionsCriteria', () => {
   it('全科目の時間がかかった問題を、すべて順番どおりに', () => {
     expect(slowQuestionsCriteria()).toEqual({ subjects: [], difficulties: [], status: 'slow', order: 'sequential', limit: null, categories: [], source: 'all' });
+  });
+});
+
+describe('repeatedMistakesCriteria', () => {
+  it('全科目の同じ誤りを繰り返した問題を、すべて順番どおりに', () => {
+    expect(repeatedMistakesCriteria()).toEqual({ subjects: [], difficulties: [], status: 'repeated', order: 'sequential', limit: null, categories: [], source: 'all' });
   });
 });
 

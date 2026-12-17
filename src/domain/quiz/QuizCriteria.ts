@@ -7,7 +7,7 @@ import { ValidationError } from '../shared/errors';
  * 対象: すべて・未回答だけ・間違いノート・ブックマーク・復習の日が来た問題（'due'。第3段階。PR 15）・
  * 今日のメニュー（'today'。復習の日が来た問題を先に、続けて未回答。ホームから始めるときだけ。S2 では選べない。PR 18）
  */
-export const QUIZ_STATUSES = ['all', 'unanswered', 'mistakes', 'bookmarked', 'due', 'today', 'slow'] as const;
+export const QUIZ_STATUSES = ['all', 'unanswered', 'mistakes', 'bookmarked', 'due', 'today', 'slow', 'repeated'] as const;
 export type QuizStatus = (typeof QUIZ_STATUSES)[number];
 
 /** 出どころ: すべて・教材の問題だけ・追加した問題だけ（design.md 4.8。PR 17） */
@@ -115,6 +115,11 @@ export function quickStartCriteria(
 /** 時間がかかった問題をすべて解く条件（全科目・順番どおり。学習診断の［n問を解く］。PR 21） */
 export function slowQuestionsCriteria(): QuizCriteria {
   return quizCriteria({ subjects: [], difficulties: [], status: 'slow', order: 'sequential', limit: null });
+}
+
+/** 同じ誤りを繰り返した問題をすべて解く条件（全科目・順番どおり。学習診断の［n問を解く］。PR 22） */
+export function repeatedMistakesCriteria(): QuizCriteria {
+  return quizCriteria({ subjects: [], difficulties: [], status: 'repeated', order: 'sequential', limit: null });
 }
 
 /** 今日のメニューの条件（全科目。復習の日が来た問題を先に、続けて未回答を順番どおりに、合わせて review + fresh 問） */
