@@ -112,7 +112,7 @@ g-kentei-study/
 │   └── icons/                    # PWA のアイコン（自作。icon.svg・icon-maskable.svg から 192・512・maskable・apple-touch-icon 180・favicon の PNG を作る）
 ├── index.html
 ├── package.json
-├── tsconfig.json / tsconfig.app.json / tsconfig.node.json / tsconfig.e2e.json
+├── tsconfig.json / tsconfig.app.json / tsconfig.node.json / tsconfig.e2e.json / tsconfig.test-node.json（Node で動かすテスト）
 ├── vite.config.ts                # base・PWA・pdf.js の補助ファイルの配置・版の ID・Vitest の設定
 ├── eslint.config.js              # レイヤーの依存・domain の禁止事項・保存領域の全消去の禁止
 ├── playwright.config.ts
@@ -180,7 +180,7 @@ g-kentei-study/
     │   ├── SettingsStore.ts      # 設定のインターフェース（実装は infrastructure/settings）
     │   ├── import/
     │   │   ├── PdfReader.ts      # PDF → ページの文字の断片（実装は PdfJsReader）
-    │   │   ├── importErrors.ts   # FileReadError など
+    │   │   ├── importErrors.ts   # FileReadError・PdfLibraryLoadError
     │   │   └── TextbookImportService.ts
     │   ├── QuizService.ts
     │   ├── LearningService.ts    # ホームの集計・問題の詳細・（第2段階）ブックマーク・間違いノート
@@ -190,6 +190,8 @@ g-kentei-study/
     ├── infrastructure/
     │   ├── pdf/
     │   │   ├── PdfJsReader.ts    # pdfjs-dist（取り込みの画面でだけ動的 import）
+    │   │   ├── pdfCoordinates.ts # pdf.js の座標 → 左上原点・y 下向き・pt の断片（4.2）
+    │   │   ├── PdfJsReader.node.test.ts    # テストの中で作った小さな PDF を本物の pdf.js で読む
     │   │   └── PdfJsReader.fixture.test.ts # 実物（tests/fixtures/）があるときだけ
     │   ├── indexeddb/
     │   │   ├── idb.ts            # IndexedDB の薄いラッパー（Promise 化・接続の開き直し）
@@ -211,6 +213,7 @@ g-kentei-study/
     │   └── fictionalSamples.ts   # 架空の問題を数問
     ├── testing/                  # テストの補助
     │   ├── fictionalTextbook.ts  # 架空の教材を実物と同じ配置の断片にする（4.7）
+    │   ├── minimalPdf.ts         # テストの中で小さな PDF を作る（フォントは埋め込まない。4.7）
     │   ├── SeededRandom.ts       # 決まった乱数
     │   └── fakes.ts              # 固定の Clock・IdGenerator など
     │
@@ -806,13 +809,17 @@ mochimono-check と同じ `<user>.github.io` で公開するので、ブラウ�
 ```ts
 // application/import/PdfReader.ts
 export interface PdfReader {
-  /** 全ページの大きさと文字の断片。開けない（壊れた・パスワード付き）なら FileReadError */
+  /** 全ページの大きさと文字の断片。開けない（壊れた・パスワード付き）なら FileReadError、pdf.js を読み込めなければ（オフライン）
+   *  PdfLibraryLoadError、中止したら signal.reason */
   readPages(pdf: ArrayBuffer, onProgress?: (page: number, pages: number) => void, signal?: AbortSignal): Promise<PageText[]>;
 }
 ```
 
 - mochimono-check の `PdfJsReader` を直して使う（pdf.js の動的 import・worker の指定・補助ファイルの場所 `pdfAssetOptions`・文書を必ず破棄する `withDocument` はそのまま。ページの画像化は使わないので外す）。
-- `page.getTextContent()` の各断片の `transform` を、`page.getViewport({ scale: 1 })` の `transform` と掛け合わせて、**左上が原点・y が下向き・単位 pt** の座標にしてから渡す（ページの回転があっても解析側は気にしなくてよい）。`width`・`height` も同じ単位。
+- `page.getTextContent()` の各断片の `transform` を、`page.getViewport({ scale: 1 })` の `transform` と掛け合わせて、**左上が原点・y が下向き・単位 pt** の座標にしてから渡す（ページの回転があっても解析側は気にしなくてよい）。`width`・`height` も同じ単位。高さは掛け合わせた行列の文字の上向きの長さ（取れなければ pdf.js の `height`）。変換は pdf.js に依存しない関数（`infrastructure/pdf/pdfCoordinates.ts` の `toFragment`）にしてテストする。
+- 中止（`AbortSignal`）は、ページを読む前ごとに確かめ、中止されたら読み込み中の文書もすぐ破棄する。中止のときは `FileReadError` でなく `signal.reason` を投げる（画面は何も出さずに戻る）。
+- pdf.js の読み込み（動的 import）に失敗したら `PdfLibraryLoadError`（「PDF を読む部品を読み込めませんでした。取り込みにはインターネット接続が必要です（教材は送信しません）」）。オフライン用のキャッシュに入れないため（4.1）。
+- 補助ファイルは、文字を取り出すのに要る cmaps・標準フォントだけを `pdfjs/` に置く（画像の復号の wasm・色の iccs は置かない）。
 - 空白だけの断片は捨てる。ページの幅・高さ（A4 横なら約 842 × 595 pt）も一緒に渡す。
 - 1ページ読むごとに `page.cleanup()`、最後に文書を破棄する。
 
@@ -897,7 +904,9 @@ export interface PdfReader {
 - `src/testing/fictionalTextbook.ts`: 架空の問題（例「架空のアルゴリズム『みかん法』…」）を、実物と同じ配置の `PageText[]` にする補助。A4 横のページ、左右の枠、1ページに2問、上部の見出し（`GK02` 入り）・下部の著作権表示らしき行、分類の行の折り返し、複数行の選択肢・解説、番号より少し上にある分類の行を再現する。壊し方（選択肢を1つ消す・【正】を2つにする・番号を飛ばす・問題文を「2026年…」で始める など）を引数で選べる。
 - `TextbookParser.test.ts` / `TextbookValidator.test.ts`: 上の補助で、全問合格・各問題点の種類・年の誤認・数え直し・改行の規則・見出しと著作権表示の除外・左右の分け方を確かめる。
 - `PdfJsReader.fixture.test.ts`: `tests/fixtures/*.pdf`（実物。コミットしない）があるときだけ、6冊それぞれが「150問すべて合格・冊の問題点なし」になることを確かめる。期待値ファイルは作らない（検証そのものが期待値になる。実物の情報を含むファイルを増やさない）。**失敗の表示は番号と種類だけ**にし、教材の文を出さない（CI では常にスキップ）。
-- 本物の PDF の座標の変換（4.2）は、テストで小さな PDF を作れない（日本語のフォントを入れると大きくなる）ため、fixture テストと実機で確かめる。
+- `src/testing/minimalPdf.ts`: テストの中で小さな PDF をメモリに作る補助（ファイルにしない）。フォントを埋め込まず、文字の幅（`/W`）と文字の対応（`/ToUnicode`）だけを持つ（日本語のフォントを入れると大きくなるため）。日本語の既定の対応表（`UniJIS-UCS2-H`）を使う形も作れ、pdf.js が cmaps を読むかを確かめられる。ページの回転（`/Rotate 90`）も作れる。
+- `PdfJsReader.node.test.ts`: 本物の pdf.js（Node 用の legacy 版）で上の PDF を読み、座標の変換（回転したページも）・cmaps・進み具合・中止・壊れたデータ・pdf.js を読み込めないときを確かめる。**架空の教材を PDF にして、読み取り → 解析 → 検証で150問すべて合格する**ことも確かめる（実物でない分、配置の揺れは実物と違いうる。実物は fixture テストと実機で確かめる）。
+- Node の API を使うテスト（`*.node.test.ts`・`*.fixture.test.ts`）は `tsconfig.test-node.json` で型を確かめる（アプリの型に Node の型を混ぜない）。
 
 ### 4.8 問題の追加（教科書から Claude が問題を作る。8.2 Q16）
 
@@ -1232,7 +1241,7 @@ mochimono-check は変更しない。必要なファイルを写して使う。�
 
 | ファイル | 直すところ |
 |---|---|
-| `vite.config.ts` | `BASE = '/g-kentei-study/'`、テーマの色。pdf.js の補助ファイルを `pdfjs/` に置くプラグイン（`pdfjsAssets`）・版の ID（`__APP_BUILD_ID__`）はそのまま。PWA の manifest（名前「G検定 学習」・短い名前「G検定」・説明）、`workbox.cacheId: 'g-kentei-study'`、`globPatterns` から mp3 を外す、`importScripts: ['push-sw.js']` を外す。`checkSupabaseEnv` を外す。Vitest の `include` に `scripts/**/*.test.ts` を足す（`TZ=Asia/Tokyo` はそのまま） |
+| `vite.config.ts` | `BASE = '/g-kentei-study/'`、テーマの色。pdf.js の補助ファイルを `pdfjs/` に置くプラグイン（`pdfjsAssets`。置くのは cmaps・標準フォントだけ。4.2）・版の ID（`__APP_BUILD_ID__`）はそのまま。PWA の manifest（名前「G検定 学習」・短い名前「G検定」・説明）、`workbox.cacheId: 'g-kentei-study'`、`globPatterns` から mp3 を外す、`importScripts: ['push-sw.js']` を外す。`checkSupabaseEnv` を外す。Vitest の `include` に `scripts/**/*.test.ts` を足す（`TZ=Asia/Tokyo` はそのまま） |
 | `package.json` | 名前・依存（`@supabase/supabase-js` を外す。開発用に `fake-indexeddb` を足す）。`check:materials` のスクリプトを足す |
 | `tsconfig.json`・`tsconfig.app.json`・`tsconfig.node.json`・`tsconfig.e2e.json` | `include` から `contract` を外し、`scripts` を足す |
 | `eslint.config.js` | 無視するパスから `worker/` を外す。domain の禁止に `Math.random`・`indexedDB` を足す。全体に `localStorage.clear`・`sessionStorage.clear` の禁止（`no-restricted-properties`）を足す |
