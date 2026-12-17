@@ -10,6 +10,8 @@
  * 引数で選べる
  */
 import { CHOICE_KEYS, CHOICE_LABELS, type ChoiceKey } from '../domain/question/ChoiceKey';
+import { difficultyFromLabel } from '../domain/question/Difficulty';
+import { Question } from '../domain/question/Question';
 import type { SubjectCode } from '../domain/question/SubjectCode';
 import type { PageText, TextFragment } from '../domain/textbook/PageText';
 
@@ -369,4 +371,23 @@ export function fictionalTextbookPages(options: FictionalTextbookOptions = {}): 
     pages.push({ pageNumber, width: PAGE_WIDTH, height: PAGE_HEIGHT, fragments });
   }
   return pages;
+}
+
+/** 架空の1問を、解析を通さずにそのまま問題（Question）にしたもの（保存・出題のテスト用） */
+export function fictionalQuestionModel(subject: SubjectCode, number: number): Question {
+  const q = fictionalQuestion(number);
+  return Question.create({
+    subject,
+    number,
+    majorCategory: q.major,
+    minorCategory: q.minor,
+    difficulty: difficultyFromLabel(q.difficultyLabel)!,
+    stem: q.stem,
+    choices: CHOICE_KEYS.map((key, i) => ({ key, text: q.choices[i]!, explanation: q.explanations[i]! })),
+    correctKey: q.correctKey,
+    overallExplanation: q.overallExplanation,
+    syllabusNote: q.syllabusNote,
+    reference: null,
+    source: 'textbook',
+  });
 }

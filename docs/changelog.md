@@ -10,3 +10,4 @@
 - 2026-12-17 PR 1（雛形と教材ガード）に合わせ、教材チェックを強めた（7.2）: まだコミットしていない新しいファイルも調べる、教材名は全部の文字のファイルで調べ半角カナ・空白も照らす、中身が PDF のファイルも見つける
 - 2026-12-17 PR 3（ドメイン: 問題と解析）に合わせて解析と検証の細かい規則を書き足した（4.3: 重複した番号の扱い・著作権表示を探す範囲・見出しの科目コードは多数決・英数字の行のつなぎ方。4.4: 問題ごとの `duplicate-number`・`invalid-question`、`answer-block-count` のときは右側を調べない。2.2・2.3: `T1-` の形と `explanationsInReadingOrder` を足す時期、`failedNumbers()`）
 - 2026-12-17 PR 4（PDF の読み取り）に合わせて書き足した（4.2: 座標の変換を `pdfCoordinates.ts` に分ける・中止と `PdfLibraryLoadError`・補助ファイルは cmaps と標準フォントだけ。4.7: テストの中で小さな PDF を作り本物の pdf.js で確かめる `minimalPdf.ts`・`PdfJsReader.node.test.ts`、Node のテストの tsconfig。1章の構成・6.2）
+- 2026-12-17 PR 5（問題の保存）に合わせて書き足した（3.1: `takeSkippedReport`・変更の通知で送るもの・約束のテスト・メモリに持った問題と新しい版。2.8: `save` が断る場合と `textbookFromReport`・`problemCount` の数え方。3.4: 版を上げる手順の置き場所と移行の失敗）

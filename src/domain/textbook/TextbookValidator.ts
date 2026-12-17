@@ -30,6 +30,8 @@ export interface TextbookReport {
   isComplete(): boolean;
   /** 不合格だった問題の番号（番号の順・重複なし） */
   failedNumbers(): number[];
+  /** 保存できる問題が1問以上ある（0問なら保存できない。design.md 4.5） */
+  canSave(): boolean;
 }
 
 function hasAllKeysInOrder(items: readonly { key: ChoiceKey; text: string }[]): boolean {
@@ -135,5 +137,6 @@ export function validateTextbook(parsed: ParsedTextbook, subject: SubjectCode): 
     notes,
     isComplete: () => questions.length === QUESTIONS_PER_BOOK && problems.length === 0 && bookIssues.length === 0,
     failedNumbers: () => [...new Set(problems.map((p) => p.number))].sort((a, b) => a - b),
+    canSave: () => questions.length > 0,
   };
 }
