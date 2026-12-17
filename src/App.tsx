@@ -1,8 +1,11 @@
 import { useSyncExternalStore } from 'react';
-import { Outlet, RouterProvider, ScrollRestoration, createHashRouter } from 'react-router';
+import { Outlet, ScrollRestoration, createHashRouter } from 'react-router';
+// react-router/dom の RouterProvider は react-dom の flushSync を使える（間違いノートのタブを押した瞬間に切り替える。NotebookPage）
+import { RouterProvider } from 'react-router/dom';
 import type { Services } from './composition';
 import { DataVersionScreen } from './ui/components/DataVersionScreen';
 import { HomePage } from './ui/pages/HomePage';
+import { NotebookPage } from './ui/pages/NotebookPage';
 import { NotFoundPage } from './ui/pages/NotFoundPage';
 import { QuestionDetailPage } from './ui/pages/QuestionDetailPage';
 import { QuizPage } from './ui/pages/QuizPage';
@@ -43,11 +46,12 @@ const router = createHashRouter([
     hydrateFallbackElement: <div className="page" aria-busy="true" />,
     children: [
       { index: true, element: <HomePage /> },
-      // 毎日使う画面（出題条件・演習・結果・問題の詳細）は最初に読み込む（design.md 5.1）
+      // 毎日使う画面（出題条件・演習・結果・問題の詳細・間違いノート）は最初に読み込む（design.md 5.1）
       { path: '/quiz/new', element: <QuizSetupPage /> },
       { path: '/quiz', element: <QuizPage /> },
       { path: '/quiz/result/:id', element: <QuizResultPage /> },
       { path: '/questions/:id', element: <QuestionDetailPage /> },
+      { path: '/notebook', element: <NotebookPage /> },
       { path: '/import', lazy: async () => ({ Component: (await importPage()).ImportPage }) },
       { path: '/settings', lazy: async () => ({ Component: (await settingsPage()).SettingsPage }) },
       { path: '*', element: <NotFoundPage /> },

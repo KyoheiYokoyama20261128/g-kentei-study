@@ -10,6 +10,7 @@ import { GearIcon } from '../components/icons';
 import { LoadError } from '../components/LoadError';
 import { PageHeader } from '../components/PageHeader';
 import { QuickStartCard } from '../components/QuickStartCard';
+import { ReviewCard } from '../components/ReviewCard';
 import { SubjectCard } from '../components/SubjectCard';
 import { skippedRecordsLines } from '../format/home';
 import { importedNotice } from '../format/textbookSummary';
@@ -21,7 +22,8 @@ import { useServices } from '../ServiceContext';
 const UNANSWERED = quizCriteria({ subjects: [], difficulties: [], status: 'unanswered', order: 'sequential', limit: null });
 
 /**
- * S1 ホーム（design.md 5.3）。一番上に「続きから」（途中の演習が無ければ「すぐに解く」）、その下に科目ごとの進み具合と正答率。
+ * S1 ホーム（design.md 5.3）。一番上に「続きから」（途中の演習が無ければ「すぐに解く」）、その下に今日の復習（間違いノート・ブックマーク）と、
+ * 科目ごとの進み具合と正答率。
  * 下部の［問題を解く］と科目のカードから出題条件（S2）へ
  */
 export function HomePage() {
@@ -29,8 +31,18 @@ export function HomePage() {
   const { quiz, learning, skippedRecords } = useServices();
   const quizState = useLoad(
     async () => {
-      const [active, unanswered, overview] = await Promise.all([quiz.activeSession(), quiz.countMatching(UNANSWERED), learning.overview()]);
-      return { active, quickStart: quickStartCriteria(unanswered, QUICK_START_LIMIT), overview };
+      const [active, unanswered, overview, notebook] = await Promise.all([
+        quiz.activeSession(),
+        quiz.countMatching(UNANSWERED),
+        learning.overview(),
+        learning.notebook(),
+      ]);
+      return {
+        active,
+        quickStart: quickStartCriteria(unanswered, QUICK_START_LIMIT),
+        overview,
+        review: { mistakes: notebook.mistakes.length, bookmarks: notebook.bookmarks.length },
+      };
     },
     (listener) => {
       const unsubscribes = [quiz.subscribe(listener), learning.subscribe(listener)];
@@ -103,6 +115,7 @@ export function HomePage() {
           quizState.data.active !== null ? <ContinueCard session={quizState.data.active} /> : <QuickStartCard criteria={quizState.data.quickStart} />
         )}
         {hasBooks && quizState.status === 'error' && <LoadError error={quizState.error} />}
+        {ready && quizState.status === 'ready' && <ReviewCard counts={quizState.data.review} />}
         {state.status === 'ready' && ready && (
           <section className="section" aria-labelledby="home-subjects-title">
             <h2 id="home-subjects-title" className="section__title">

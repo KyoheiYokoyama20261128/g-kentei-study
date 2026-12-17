@@ -6,6 +6,7 @@ import { QuestionId } from '../../domain/question/QuestionId';
 import type { LearningRecord } from '../../domain/learning/LearningRecord';
 import { ExplanationList } from '../components/ExplanationList';
 import { LoadError } from '../components/LoadError';
+import { BookmarkButton } from '../components/BookmarkButton';
 import { PageHeader } from '../components/PageHeader';
 import { StatusMessage } from '../components/StatusMessage';
 import { answerHistoryText, questionMetaText } from '../format/quiz';
@@ -43,7 +44,11 @@ function QuestionDetailScreen({ id }: { id: string }) {
 
   return (
     <div className="page">
-      <PageHeader title={QuestionId.isValid(id) ? id : '問題'} back={{ parent: '/', label: '戻る' }} />
+      <PageHeader
+        title={QuestionId.isValid(id) ? id : '問題'}
+        back={{ parent: '/', label: '戻る' }}
+        action={QuestionId.isValid(id) && <BookmarkButton key={id} questionId={id} />}
+      />
       <main className="page__content quiz">
         {state.status === 'loading' && <div aria-busy="true" />}
         {state.status === 'error' && <LoadError error={state.error} />}

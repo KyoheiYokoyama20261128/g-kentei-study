@@ -20,6 +20,7 @@ const TEXT_ON_BACKGROUND: ReadonlyArray<readonly [text: string, background: stri
   ['on-accent', 'accent'],
   ['on-accent', 'accent-strong'],
   ['on-header', 'header'],
+  ['bookmark', 'header'],
   ['accent', 'surface'],
   ['accent', 'bg'],
   ['accent-strong', 'surface'],

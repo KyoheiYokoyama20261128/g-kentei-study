@@ -22,6 +22,8 @@ import { useServices } from '../ServiceContext';
 const STATUS_OPTIONS: readonly ChipOption<QuizStatus>[] = [
   { value: 'all', label: 'すべて' },
   { value: 'unanswered', label: '未回答だけ' },
+  { value: 'mistakes', label: '間違いノート' },
+  { value: 'bookmarked', label: 'ブックマーク' },
 ];
 
 const ORDER_OPTIONS: readonly ChipOption<QuizOrder>[] = [

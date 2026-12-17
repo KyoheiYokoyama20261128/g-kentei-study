@@ -1,11 +1,13 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
+import { Bookmark } from '../../domain/learning/Bookmark';
 import { NewerDataVersionError } from '../../domain/shared/errors';
 import { answerTo } from '../../testing/answers';
 import { FakeBroadcastBus } from '../../testing/FakeBroadcastBus';
 import { fictionalQuestionModel } from '../../testing/fictionalTextbook';
 import { describeLearningRecordRepositoryContract } from '../../testing/learningRecordRepositoryContract';
 import { answerToRecord } from '../serialization/AnswerMapper';
+import { bookmarkToRecord } from '../serialization/BookmarkMapper';
 import { BroadcastChangeChannel } from './changeChannel';
 import { DB_NAME, DB_VERSION, openAppDatabase, STORES } from './database';
 import { requestResult } from './idb';
@@ -38,6 +40,35 @@ describe('IndexedDbLearningRecordRepository', () => {
     expect(records).toEqual([answerToRecord(answer)]);
     const reopened = new IndexedDbLearningRecordRepository(openAppDatabase(factory));
     expect((await reopened.findAnswers()).map((a) => a.toSnapshot())).toEqual([answer.toSnapshot()]);
+  });
+
+  it('ブックマークは開き直しても読める。レコードは設計どおりの形', async () => {
+    const factory = new IDBFactory();
+    const db = openAppDatabase(factory);
+    const bookmark = Bookmark.create(question.id, true, new Date('2026-12-17T03:00:00.000Z'));
+    await new IndexedDbLearningRecordRepository(db).saveBookmark(bookmark);
+    const records = await db.run([STORES.bookmarks], 'readonly', (tx) => requestResult(tx.objectStore(STORES.bookmarks).getAll()));
+    expect(records).toEqual([bookmarkToRecord(bookmark)]);
+    const reopened = new IndexedDbLearningRecordRepository(openAppDatabase(factory));
+    expect((await reopened.findBookmarks()).map((b) => b.toSnapshot())).toEqual([bookmark.toSnapshot()]);
+  });
+
+  it('壊れたブックマークのレコードも読み飛ばして数え、ID だけをログに出す', async () => {
+    const db = openAppDatabase(new IDBFactory());
+    const logger = { warn: vi.fn() };
+    const good = Bookmark.create(question.id, true, new Date('2026-12-17T03:00:00.000Z'));
+    await db.run([STORES.bookmarks], 'readwrite', async (tx) => {
+      const store = tx.objectStore(STORES.bookmarks);
+      store.put(bookmarkToRecord(good));
+      store.put({ questionId: 'GK03-0009', bookmarked: 'yes', updatedAt: '2026-12-17T03:00:00.000Z' });
+      store.put({ questionId: '架空の壊れた中身', bookmarked: true });
+    });
+    const repo = new IndexedDbLearningRecordRepository(db, { logger });
+    expect((await repo.findBookmarks()).map((b) => b.questionId)).toEqual([question.id]);
+    expect(await repo.takeSkippedCount()).toBe(2);
+    const logged = JSON.stringify(logger.warn.mock.calls);
+    expect(logged).toContain('GK03-0009');
+    expect(logged).not.toContain('架空');
   });
 
   it('壊れたレコードは読み飛ばし、ID だけをログに出して、数を1回だけ報告する', async () => {

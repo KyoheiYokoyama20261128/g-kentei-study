@@ -1,10 +1,12 @@
 import { compareAnswers, type Answer } from '../../domain/learning/Answer';
+import type { Bookmark } from '../../domain/learning/Bookmark';
 import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
 import type { QuestionId } from '../../domain/question/QuestionId';
 
 /** メモリに持つ LearningRecordRepository（テスト・開発用。design.md 3.1） */
 export class InMemoryLearningRecordRepository implements LearningRecordRepository {
   private readonly answers = new Map<string, Answer>();
+  private readonly bookmarks = new Map<string, Bookmark>();
   private readonly listeners = new Set<() => void>();
 
   async addAnswer(answer: Answer): Promise<void> {
@@ -18,6 +20,15 @@ export class InMemoryLearningRecordRepository implements LearningRecordRepositor
 
   async findAnswersOf(id: QuestionId): Promise<Answer[]> {
     return (await this.findAnswers()).filter((a) => a.questionId === id);
+  }
+
+  async findBookmarks(): Promise<Bookmark[]> {
+    return [...this.bookmarks.values()].sort((a, b) => (a.questionId < b.questionId ? -1 : a.questionId > b.questionId ? 1 : 0));
+  }
+
+  async saveBookmark(bookmark: Bookmark): Promise<void> {
+    this.bookmarks.set(bookmark.questionId, bookmark);
+    for (const listener of [...this.listeners]) listener();
   }
 
   /** メモリのレコードは壊れないので、いつも 0 */

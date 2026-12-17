@@ -9,6 +9,7 @@ import { ChoiceButton, type ChoiceMark } from '../components/ChoiceButton';
 import { ExplanationList } from '../components/ExplanationList';
 import { CloseIcon } from '../components/icons';
 import { LoadError } from '../components/LoadError';
+import { BookmarkButton } from '../components/BookmarkButton';
 import { PageHeader } from '../components/PageHeader';
 import { ProgressBar } from '../components/ProgressBar';
 import { StatusMessage } from '../components/StatusMessage';
@@ -87,6 +88,7 @@ export function QuizPage() {
           <CloseIcon />
         </button>
       }
+      action={view?.question != null && <BookmarkButton key={view.question.id} questionId={view.question.id} />}
     />
   );
 

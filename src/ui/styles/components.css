@@ -90,6 +90,15 @@
   background: rgb(255 255 255 / 0.16);
 }
 
+.header-button:disabled {
+  opacity: 0.6;
+}
+
+/* ブックマークを付けた ☆（色だけでなく、塗りつぶした形と aria-pressed でも示す） */
+.bookmark-button--on {
+  color: var(--color-bookmark);
+}
+
 /* ---- ボタン ---- */
 .button {
   display: inline-flex;
@@ -1304,4 +1313,95 @@ a.result-row:active {
   .switch::after {
     transition: none;
   }
+}
+
+/* ---- 画面の中のタブ（間違いノート・ブックマーク。design.md 5.3 S8） ---- */
+.segmented {
+  display: flex;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-1);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.segmented__option {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--tap-min);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-small);
+  color: var(--color-text);
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
+  flex-direction: column;
+}
+
+.segmented__detail {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.segmented__option:active {
+  background: var(--color-surface-pressed);
+}
+
+/* 選んだタブは色だけでなく太い下線でも示す */
+.segmented__option:has(.chip__input:checked) {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  box-shadow: inset 0 -3px 0 var(--color-on-accent);
+}
+
+.segmented__option:has(.chip__input:focus-visible) {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* ---- 間違いノート・ブックマーク（design.md 5.3 S8） ---- */
+.notebook-note {
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
+/* ホームの「今日の復習」（design.md 5.3 S1）。行ごとに S8 へのリンク */
+.review-card {
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+}
+
+.review-card li + li {
+  border-top: 1px solid var(--color-border);
+}
+
+.review-card__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--row-min);
+  padding: var(--space-2) var(--space-4);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.review-card__row:active {
+  background: var(--color-surface-pressed);
+}
+
+.review-card__name {
+  flex: 1;
+  font-weight: 700;
+}
+
+.review-card__count {
+  font-weight: 700;
 }

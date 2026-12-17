@@ -4,7 +4,7 @@ import { labelOfChoiceKey, type ChoiceKey } from '../../domain/question/ChoiceKe
 import type { ChoiceOrder } from '../../domain/question/ChoiceOrder';
 import type { Difficulty } from '../../domain/question/Difficulty';
 import type { ExplanationBlock, Question } from '../../domain/question/Question';
-import type { QuizCriteria } from '../../domain/quiz/QuizCriteria';
+import type { QuizCriteria, QuizStatus } from '../../domain/quiz/QuizCriteria';
 import type { QuizSession, SessionProgress } from '../../domain/quiz/QuizSession';
 
 /**
@@ -18,6 +18,14 @@ export function difficultyName(difficulty: Difficulty): string {
   return DIFFICULTY_NAMES[difficulty];
 }
 
+/** 出題の対象の短い名前（すべては書かない） */
+const STATUS_NAMES: Readonly<Record<QuizStatus, string | null>> = {
+  all: null,
+  unanswered: '未回答',
+  mistakes: '間違いノート',
+  bookmarked: 'ブックマーク',
+};
+
 /** 出題条件を短く（「全科目・未回答・シャッフル」。問題数は進み具合で出すので入れない） */
 export function criteriaText(criteria: QuizCriteria): string {
   const parts: string[] = [];
@@ -25,7 +33,8 @@ export function criteriaText(criteria: QuizCriteria): string {
   else if (criteria.subjects.length <= 2) parts.push(criteria.subjects.map((s) => SUBJECT_SHORT_NAMES[s]).join('・'));
   else parts.push(`${criteria.subjects.length}科目`);
   if (criteria.difficulties.length > 0) parts.push(criteria.difficulties.map(difficultyName).join('・'));
-  if (criteria.status === 'unanswered') parts.push('未回答');
+  const status = STATUS_NAMES[criteria.status];
+  if (status !== null) parts.push(status);
   if (criteria.order === 'shuffled') parts.push('シャッフル');
   return parts.join('・');
 }

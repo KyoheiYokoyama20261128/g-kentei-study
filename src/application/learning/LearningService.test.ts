@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { InMemoryLearningRecordRepository } from '../../infrastructure/repository/InMemoryLearningRecordRepository';
 import { InMemoryQuestionRepository } from '../../infrastructure/repository/InMemoryQuestionRepository';
+import { QuestionId } from '../../domain/question/QuestionId';
 import { answerTo } from '../../testing/answers';
+import { FixedClock } from '../../testing/fakes';
 import { fictionalBook } from '../../testing/questionRepositoryContract';
+import { SerialExecutor } from '../SerialExecutor';
 import { LearningService } from './LearningService';
 
 async function setup() {
@@ -10,7 +13,8 @@ async function setup() {
   const records = new InMemoryLearningRecordRepository();
   const book = fictionalBook('GK02', [1, 2, 3]);
   await questions.saveTextbook(book.textbook, book.questions);
-  return { service: new LearningService(questions, records), questions, records, book };
+  const clock = new FixedClock(new Date('2026-12-17T03:00:00.000Z'));
+  return { service: new LearningService(questions, records, clock, new SerialExecutor()), questions, records, book, clock };
 }
 
 describe('LearningService', () => {
@@ -45,5 +49,32 @@ describe('LearningService', () => {
     unsubscribe();
     await records.addAnswer(answerTo(book.questions[0]!, { at: '2026-12-17T01:00:00.000Z' }));
     expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it('setBookmark: ☆ を付ける・外す（いまの時刻で。外しても残す）。recordOf に出る', async () => {
+    const { service, records, book, clock } = await setup();
+    const id = book.questions[1]!.id;
+    await service.setBookmark(id, true);
+    expect((await service.recordOf(id)).isBookmarked()).toBe(true);
+    clock.advanceMinutes(5);
+    await service.setBookmark(id, false);
+    expect((await service.recordOf(id)).isBookmarked()).toBe(false);
+    expect((await records.findBookmarks()).map((b) => b.toSnapshot())).toEqual([
+      { questionId: id, bookmarked: false, updatedAt: new Date('2026-12-17T03:05:00.000Z') },
+    ]);
+  });
+
+  it('notebook: 間違いノートとブックマーク（いまある問題だけ、番号の順）', async () => {
+    const { service, records, book } = await setup();
+    const [q1, q2, q3] = book.questions;
+    await records.addAnswer(answerTo(q3!, { at: '2026-12-16T00:00:00.000Z', correct: false }));
+    await records.addAnswer(answerTo(q1!, { at: '2026-12-16T00:00:00.000Z', correct: false }));
+    await records.addAnswer(answerTo(q1!, { at: '2026-12-16T01:00:00.000Z', correct: true }));
+    await records.addAnswer(answerTo(q1!, { at: '2026-12-16T02:00:00.000Z', correct: true })); // 卒業
+    await service.setBookmark(q2!.id, true);
+    await service.setBookmark(QuestionId.parse('GK05-0001'), true); // 取り込んでいない問題
+    const notebook = await service.notebook();
+    expect(notebook.mistakes.map((e) => e.question.id)).toEqual([q3!.id]);
+    expect(notebook.bookmarks.map((e) => e.question.id)).toEqual([q2!.id]);
   });
 });

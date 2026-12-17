@@ -1,9 +1,11 @@
 import type { QuestionId } from '../question/QuestionId';
 import type { Answer } from './Answer';
+import type { Bookmark } from './Bookmark';
 
 /**
- * 学習記録（回答）の保存（design.md 3.1）。記録は回答を足していくだけ（書き換え・削除はしない）。
- * ブックマーク（第2段階）とバックアップの読み込みの置き換え（replaceAll）は、それぞれの PR で足す。
+ * 学習記録（回答とブックマーク）の保存（design.md 3.1）。回答は足していくだけ（書き換え・削除はしない）。
+ * ブックマークは問題ごとに1つで、外しても消さずに bookmarked: false で残す。
+ * バックアップの読み込みの置き換え（replaceAll）は、バックアップの PR で足す。
  * 保存データがアプリより新しい形式なら NewerDataVersionError、保存領域が使えなければ StorageUnavailableError
  */
 export interface LearningRecordRepository {
@@ -12,8 +14,12 @@ export interface LearningRecordRepository {
   findAnswers(): Promise<Answer[]>;
   /** その問題の回答（時刻の順） */
   findAnswersOf(id: QuestionId): Promise<Answer[]>;
-  /** 読み込めなかった（壊れた）回答のレコードの数を1回だけ報告する（以後は 0。ホームに「読み込めない記録がありました」を出す。design.md 3.3） */
+  /** すべてのブックマーク（外したものも。問題 ID の順） */
+  findBookmarks(): Promise<Bookmark[]>;
+  /** ブックマークを保存する（同じ問題のものは置き換え） */
+  saveBookmark(bookmark: Bookmark): Promise<void>;
+  /** 読み込めなかった（壊れた）回答・ブックマークのレコードの数を1回だけ報告する（以後は 0。ホームに「読み込めない記録がありました」を出す。design.md 3.3） */
   takeSkippedCount(): Promise<number>;
-  /** 回答を足すたびに（別のタブでの変更も）知らせる。戻り値で購読をやめる */
+  /** 回答・ブックマークを保存するたびに（別のタブでの変更も）知らせる。戻り値で購読をやめる */
   subscribe(listener: () => void): () => void;
 }
