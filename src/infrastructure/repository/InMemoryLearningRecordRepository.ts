@@ -14,6 +14,12 @@ export class InMemoryLearningRecordRepository implements LearningRecordRepositor
     for (const listener of [...this.listeners]) listener();
   }
 
+  async addAnswers(answers: readonly Answer[]): Promise<void> {
+    if (answers.length === 0) return;
+    for (const answer of answers) this.answers.set(answer.id, answer);
+    for (const listener of [...this.listeners]) listener();
+  }
+
   async findAnswers(): Promise<Answer[]> {
     return [...this.answers.values()].sort(compareAnswers);
   }

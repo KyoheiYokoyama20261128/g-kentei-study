@@ -9,6 +9,8 @@ import type { Bookmark } from './Bookmark';
  */
 export interface LearningRecordRepository {
   addAnswer(answer: Answer): Promise<void>;
+  /** まとめて足す（模試の終わり。1つのトランザクションで、知らせるのも1回。同じ ID の回答は置き換え） */
+  addAnswers(answers: readonly Answer[]): Promise<void>;
   /** すべての回答（時刻の順）。数千件の想定なので全件で扱う */
   findAnswers(): Promise<Answer[]>;
   /** その問題の回答（時刻の順） */

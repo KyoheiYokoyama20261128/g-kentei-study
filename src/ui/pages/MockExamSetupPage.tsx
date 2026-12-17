@@ -1,0 +1,160 @@
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router';
+import { DEFAULT_MOCK_EXAM_PRESET, MOCK_EXAM_PRESETS } from '../../config/mockExam';
+import type { MockExam } from '../../domain/exam/MockExam';
+import { BottomActionBar } from '../components/BottomActionBar';
+import { SegmentedControl } from '../components/Chips';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { LoadError } from '../components/LoadError';
+import { PageHeader } from '../components/PageHeader';
+import { errorMessage } from '../format/errorMessage';
+import { activeExamText, examHistoryText, poolNotes, presetLabel, restartConfirmMessage } from '../format/mockExam';
+import { useLoad } from '../hooks/useLoad';
+import { FORWARD } from '../navigation';
+import { useServices } from '../ServiceContext';
+
+/**
+ * S9 模試の準備（design.md 5.3）。長さ（29問20分・58問40分・145問100分）を選んで始める。途中の模試があれば「続きから」、
+ * 終わった模試は「これまでの結果」（新しい順。押すと S11）
+ */
+export function MockExamSetupPage() {
+  const { mockExam } = useServices();
+  const navigate = useNavigate();
+  const state = useLoad(
+    async () => {
+      // 先に途中の模試を確かめる（締め切りを過ぎていれば終わらせるので、その後で結果の一覧を読む）
+      const active = await mockExam.active();
+      const [pool, history] = await Promise.all([mockExam.pool(), mockExam.history()]);
+      return { active, pool, history };
+    },
+    (listener) => mockExam.subscribe(listener),
+    [mockExam],
+  );
+  const [presetIndex, setPresetIndex] = useState(() => MOCK_EXAM_PRESETS.indexOf(DEFAULT_MOCK_EXAM_PRESET));
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [confirming, setConfirming] = useState(false);
+  const preset = MOCK_EXAM_PRESETS[presetIndex] ?? DEFAULT_MOCK_EXAM_PRESET;
+
+  const start = async () => {
+    setPending(true);
+    setError(null);
+    try {
+      await mockExam.start(preset);
+      // 準備の画面を置き換える（模試の×・戻るでホームへ）
+      void navigate('/exam/run', { replace: true, state: FORWARD });
+    } catch (e) {
+      setError(e);
+      setPending(false);
+      setConfirming(false);
+    }
+  };
+  const askStart = (active: MockExam | null) => {
+    if (active !== null) setConfirming(true);
+    else void start();
+  };
+
+  const data = state.status === 'ready' ? state.data : null;
+  const canStart = data !== null && data.pool.length > 0;
+  return (
+    <div className={`page${canStart ? ' page--with-bar' : ''}`}>
+      <PageHeader title="模試" back={{ parent: '/', label: 'ホーム' }} />
+      <main className="page__content">
+        {state.status === 'loading' && <div aria-busy="true" />}
+        {state.status === 'error' && <LoadError error={state.error} />}
+        {data !== null && data.active !== null && (
+          <Link to="/exam/run" state={FORWARD} className="card continue-card">
+            <span className="continue-card__title">途中の模試</span>
+            <span className="continue-card__criteria">{presetLabel(data.active.preset)}</span>
+            <span className="continue-card__position">{activeExamText(data.active)}</span>
+            <span className="button button--primary continue-card__button" aria-hidden="true">
+              続きから
+            </span>
+          </Link>
+        )}
+        {data !== null && data.pool.length === 0 && (
+          <section className="empty-state" aria-labelledby="exam-empty-title">
+            <h2 id="exam-empty-title" className="empty-state__title">
+              模試に出せる問題がありません
+            </h2>
+            <p>教材の PDF を取り込むと、取り込んだ科目から本番と同じ形式で出します。</p>
+            <Link to="/import" state={FORWARD} className="button button--primary">
+              教材を取り込む
+            </Link>
+          </section>
+        )}
+        {canStart && (
+          <section className="section" aria-labelledby="exam-preset-title">
+            <h2 id="exam-preset-title" className="section__title">
+              長さ
+            </h2>
+            <SegmentedControl
+              legend="長さ"
+              name="exam-preset"
+              options={MOCK_EXAM_PRESETS.map((p, i) => ({ value: String(i), label: `${p.questionCount}問`, detail: `${p.timeLimitMs / 60_000}分` }))}
+              value={String(presetIndex)}
+              onChange={(value) => setPresetIndex(Number(value))}
+            />
+            <ul className="exam-notes">
+              <li>本番（145問・100分）と同じく、1問あたり約41秒です。</li>
+              <li>6科目から均等に、教材の PDF の問題だけで出します。</li>
+              <li>時間は止まりません（アプリを閉じても進みます）。</li>
+              <li>選ぶだけで、正解と解説は終わってからまとめて出します。</li>
+              {poolNotes(data.pool, preset).map((note) => (
+                <li key={note} className="exam-notes__warning">
+                  {note}
+                </li>
+              ))}
+            </ul>
+            {error !== null && (
+              <p className="form-error form-error--block" role="alert">
+                {errorMessage(error)}
+              </p>
+            )}
+          </section>
+        )}
+        {data !== null && data.history.length > 0 && (
+          <section className="section" aria-labelledby="exam-history-title">
+            <h2 id="exam-history-title" className="section__title">
+              これまでの結果
+            </h2>
+            <ul className="card-list">
+              {data.history.map((exam) => {
+                const row = examHistoryText(exam);
+                return (
+                  <li key={exam.id}>
+                    <Link to={`/exam/result/${exam.id}`} state={FORWARD} className="card exam-history">
+                      <span className="exam-history__text">
+                        <span className="exam-history__when">{row.when}</span>
+                        <span className="exam-history__preset">{row.preset}</span>
+                      </span>
+                      <span className="exam-history__score">{row.score}</span>
+                      <span className="subject-card__chevron" aria-hidden="true">
+                        ›
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+      </main>
+      {canStart && (
+        <BottomActionBar>
+          <button type="button" className="button button--primary" disabled={pending} onClick={() => askStart(data.active)}>
+            {presetLabel(preset)}で始める
+          </button>
+        </BottomActionBar>
+      )}
+      <ConfirmDialog
+        open={confirming}
+        title="新しく始めますか？"
+        message={data?.active == null ? undefined : restartConfirmMessage(data.active)}
+        confirmLabel="始める"
+        onConfirm={start}
+        onCancel={() => setConfirming(false)}
+      />
+    </div>
+  );
+}

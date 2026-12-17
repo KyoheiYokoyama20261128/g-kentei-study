@@ -32,7 +32,7 @@ export type SessionResultRecord =
   | { readonly kind: 'answered'; readonly answerId: string; readonly chosenKey: string; readonly isCorrect: boolean }
   | { readonly kind: 'skipped' };
 
-/** 演習の種類（模試は第3段階で 'mock' を足す） */
+/** 演習の種類（模試は 'mock'。MockExamMapper） */
 export const PRACTICE_KIND = 'practice';
 
 /** IndexedDB の sessions のレコード（版1。design.md 3.3）。問題 ID・記号・時刻・数値だけで、教材の文を持たない */

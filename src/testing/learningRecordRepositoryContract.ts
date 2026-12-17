@@ -46,6 +46,20 @@ export function describeLearningRecordRepositoryContract(
       expect(await repo.findAnswers()).toHaveLength(1);
     });
 
+    it('まとめて足すと、知らせるのは1回。同じ ID は置き換え、空なら何もしない', async () => {
+      const repo = await create();
+      const listener = vi.fn();
+      repo.subscribe(listener);
+      const first = answerTo(q1, { at: '2026-12-17T03:00:00.000Z', id: 'mock-1:1', mode: 'mock', sessionId: 'mock-1' });
+      const second = answerTo(q1, { at: '2026-12-17T03:00:00.000Z', id: 'mock-1:2', mode: 'mock', sessionId: 'mock-1', correct: false });
+      await repo.addAnswers([first, second]);
+      expect(listener).toHaveBeenCalledTimes(1);
+      await repo.addAnswers([first, second]);
+      expect((await repo.findAnswers()).map((a) => a.id)).toEqual(['mock-1:1', 'mock-1:2']);
+      await repo.addAnswers([]);
+      expect(listener).toHaveBeenCalledTimes(2);
+    });
+
     it('足すたびに購読者に知らせ、購読をやめたら知らせない', async () => {
       const repo = await create();
       const listener = vi.fn();

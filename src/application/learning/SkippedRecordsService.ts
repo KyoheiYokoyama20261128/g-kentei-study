@@ -1,3 +1,4 @@
+import type { MockExamRepository } from '../../domain/exam/MockExamRepository';
 import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
 import type { QuestionRepository, SkippedQuestionsReport } from '../../domain/question/QuestionRepository';
 import type { QuizSessionRepository } from '../../domain/quiz/QuizSessionRepository';
@@ -6,7 +7,7 @@ import type { QuizSessionRepository } from '../../domain/quiz/QuizSessionReposit
 export interface SkippedRecordsReport {
   /** 問題（その科目を取り込み直すよう案内する）。無ければ null */
   readonly questions: SkippedQuestionsReport | null;
-  /** 回答・演習のレコードの数（読み飛ばして続ける） */
+  /** 回答・演習・模試のレコードの数（読み飛ばして続ける） */
   readonly records: number;
 }
 
@@ -19,15 +20,17 @@ export class SkippedRecordsService {
     private readonly questions: QuestionRepository,
     private readonly records: LearningRecordRepository,
     private readonly sessions: QuizSessionRepository,
+    private readonly exams: MockExamRepository,
   ) {}
 
   async takeReport(): Promise<SkippedRecordsReport | null> {
-    const [questions, answers, sessions] = await Promise.all([
+    const [questions, answers, sessions, exams] = await Promise.all([
       this.questions.takeSkippedReport(),
       this.records.takeSkippedCount(),
       this.sessions.takeSkippedCount(),
+      this.exams.takeSkippedCount(),
     ]);
-    const records = answers + sessions;
+    const records = answers + sessions + exams;
     return questions === null && records === 0 ? null : { questions, records };
   }
 }

@@ -52,7 +52,7 @@
   - React・IndexedDB・localStorage・pdf.js・`window` などに依存しない純粋な TypeScript
   - `new Date()`・`Date.now()`・`Math.random()` を直接呼ばない。現在時刻は `now: Date`、ID は `IdGenerator`、乱数は `Random` を引数で受け取る（ESLint で禁止済み）
   - イミュータブル: 操作メソッドは新しいインスタンスを返す
-  - リポジトリのインターフェース（`QuestionRepository`・`LearningRecordRepository`・`QuizSessionRepository`）もここに置く
+  - リポジトリのインターフェース（`QuestionRepository`・`LearningRecordRepository`・`QuizSessionRepository`・`MockExamRepository`）もここに置く
 - `src/application/` アプリケーション層。`TextbookImportService`・`QuizService`・`LearningService` などが「取得 → ドメイン操作 → 保存」の段取りだけを行う。業務ルールは書かない。変更操作は共有の `SerialExecutor` で1つずつ実行する
   - ブラウザ・ライブラリに依存する部分はインターフェース（`PdfReader`・`SettingsStore`）で受け取る
 - `src/infrastructure/` 実装（`IndexedDb*Repository`・`InMemory*Repository`・`PdfJsReader`・`LocalSettingsStore`・DTO・migrations・`SystemClock` など）
