@@ -154,6 +154,7 @@ g-kentei-study/
     │   │   ├── textbookFormat.ts # 形式の定数（左右の境目 46%・番号の x < 90・境目は番号の 14pt 上・150問…）
     │   │   ├── lineLayout.ts     # 断片を行にまとめる・行をつなげて文にする
     │   │   ├── importIssues.ts   # 問題点・参考の種類（番号と種類だけ。文言は ui/format）
+    │   │   ├── importPlan.ts     # 検証の結果 → 保存する冊の情報、同じ科目の冊
     │   │   ├── TextbookParser.ts # ページ → 問題の下書き
     │   │   └── TextbookValidator.ts # 下書き → 合格した問題と問題点の一覧
     │   ├── learning/
@@ -200,7 +201,7 @@ g-kentei-study/
     │   │   ├── IndexedDbLearningRecordRepository.ts
     │   │   ├── IndexedDbQuizSessionRepository.ts
     │   │   └── changeChannel.ts  # 別タブへの変更通知（BroadcastChannel）
-    │   ├── repository/           # InMemory*Repository（テスト・開発用）
+    │   ├── repository/           # InMemory*Repository（テスト・開発用）・並び順と保存の前の確かめ（questionOrder.ts）
     │   ├── serialization/        # DTO・Mapper・migrations・fieldReaders・errors
     │   ├── settings/LocalSettingsStore.ts   # localStorage の1キー
     │   ├── (第2段階) backup/BackupFileGateway.ts / JsonBackupSerializer.ts
@@ -215,7 +216,9 @@ g-kentei-study/
     │   ├── fictionalTextbook.ts  # 架空の教材を実物と同じ配置の断片にする（4.7）
     │   ├── minimalPdf.ts         # テストの中で小さな PDF を作る（フォントは埋め込まない。4.7）
     │   ├── SeededRandom.ts       # 決まった乱数
-    │   └── fakes.ts              # 固定の Clock・IdGenerator など
+    │   ├── fakes.ts              # 固定の Clock・IdGenerator など
+    │   ├── FakeBroadcastBus.ts   # BroadcastChannel の偽物（ほかのタブへの通知のテスト）
+    │   └── questionRepositoryContract.ts # QuestionRepository の約束のテスト（IndexedDb・InMemory の両方で動かす）
     │
     └── ui/
         ├── pages/
@@ -544,6 +547,8 @@ export class TextbookImportService {
 }
 // ImportDraft = { fileName, parsed: ParsedTextbook, report: TextbookReport | null（科目が決まるまで null） }
 ```
+- `save` は、科目が決まっていない冊・保存できる問題が無い冊（`report.canSave()` が false）・同じ科目の冊が2つ（`duplicateSubjects`）があれば、何も保存せずに `ValidationError`（画面はその前に止める。4.5）。
+- 冊の情報は `textbookFromReport`（`domain/textbook/importPlan.ts`）で作る。`problemCount` は「150問のうち今回保存しなかった問題の数」（不合格・欠番・重複）、`importedAt` は保存した時刻（`Clock`）。
 
 #### `QuizService`
 ```ts
@@ -606,6 +611,8 @@ export interface QuestionRepository {
   saveTextbook(textbook: Textbook, questions: readonly Question[]): Promise<void>;
   /** その科目の問題と冊の情報を消す（学習記録は別のストアなので残る） */
   deleteTextbook(subject: SubjectCode): Promise<void>;
+  /** 読み込めなかった（壊れた）レコードがあれば1回だけ報告する（{ count, subjects }。3.3） */
+  takeSkippedReport(): Promise<SkippedQuestionsReport | null>;
   subscribe(listener: () => void): () => void;
 }
 ```
@@ -638,6 +645,7 @@ export interface QuizSessionRepository {
 ```
 
 ```ts
+// src/domain/shared/errors.ts
 /** 保存データがこのアプリより新しい形式（新しい版で保存した後、古い版が開いた）。読み書きをすべてこれで断る */
 export class NewerDataVersionError extends Error {}
 /** この端末・ブラウザで保存領域（IndexedDB）が使えない */
@@ -647,7 +655,9 @@ export class StorageUnavailableError extends Error {}
 実装:
 - `IndexedDb*Repository`（本番）: 1つの DB の別々のストア（3.2）。
 - `InMemory*Repository`（テスト・開発）: `Map` で持つ。
-- 別のタブ・ウィンドウの変更は `BroadcastChannel('g-kentei-study:changes')` で知らせ合い、`subscribe` に流す（パソコンで2つ開いたとき用。iPhone のホーム画面版は1つ）。
+- 別のタブ・ウィンドウの変更は `BroadcastChannel('g-kentei-study:changes')` で知らせ合い、`subscribe` に流す（パソコンで2つ開いたとき用。iPhone のホーム画面版は1つ）。送るのは変わった記録の種類（`questions`・`learning`・`sessions`）だけで、問題 ID・教材の文は送らない（`infrastructure/indexeddb/changeChannel.ts`）。
+- IndexedDB の実装は、どれも同じ形の約束のテスト（`src/testing/questionRepositoryContract.ts` など）を InMemory と一緒に通す。
+- `IndexedDbQuestionRepository` は問題をメモリに持ち、保存・削除・ほかのタブの通知で読み直す。ほかのタブが新しい版で開いた後は、メモリに持った問題も返さない（`NewerDataVersionError`）。
 
 ### 3.2 IndexedDB の構成
 
@@ -735,6 +745,7 @@ export class StorageUnavailableError extends Error {}
 - **アプリより新しい版の DB**（新しい版で保存した後、キャッシュに残った古い版が開いた）: `indexedDB.open` が `VersionError` になる。壊れたデータとは扱わず、`NewerDataVersionError` にして「新しいバージョンのデータです。再読み込みしてください」と［再読み込み］を出す（mochimono-check の 5.2 と同じ）。
 - **ほかのタブが新しい版で開いた**: 古い接続に `versionchange` が届くので、接続を閉じて同じ表示を出す（開いたままだと新しい版の更新が止まるため）。
 - **iPhone で裏から戻ったときに接続が切れる**ことがある（`InvalidStateError` など）。`idb.ts` は1回だけ開き直してからやり直す。
+- 版を上げる手順は `database.ts` の `SCHEMA_UPGRADES`（キーは作る版。ストア・インデックス）と `migrations.ts` の `RECORD_MIGRATIONS`（キーは移行元の版。レコード）。移行に失敗したら版を上げるトランザクションごと中止し、開けない（`StorageUnavailableError`）。前の版のデータはそのまま残る。
 - 問題（`questions`）は取り込み直せば作り直せるが、移行は学習記録と同じように書く（取り込み直しを求めないため）。
 
 ### 3.5 localStorage（小さいもの）

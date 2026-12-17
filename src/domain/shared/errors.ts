@@ -18,3 +18,16 @@ export class ValidationError extends DomainError {
     super(message);
   }
 }
+
+/**
+ * 保存データがこのアプリより新しい形式（新しい版で保存した後、キャッシュに残った古い版が開いた・ほかのタブが新しい版で開いた）。
+ * 壊れたデータとは扱わず、読み書きをすべてこれで断る。画面は「新しいバージョンのデータです。再読み込みしてください」（design.md 3.4）
+ */
+export class NewerDataVersionError extends Error {
+  override name = 'NewerDataVersionError';
+}
+
+/** この端末・ブラウザで保存領域（IndexedDB）が使えない（design.md 3.1） */
+export class StorageUnavailableError extends Error {
+  override name = 'StorageUnavailableError';
+}
