@@ -1,0 +1,93 @@
+/*
+ * 色・寸法・文字の大きさの定義（mochimono-check の tokens.css の作りを使い、色はこのアプリ用。design.md 5.4）。
+ * ダークモードは prefers-color-scheme で切り替える。
+ * 文字の色は背景に対して 4.5:1 以上（ライト・ダークの両方。tokens.test.ts で確かめる）
+ */
+:root {
+  color-scheme: light dark;
+
+  --color-bg: #f5f7fa;
+  --color-surface: #ffffff;
+  --color-surface-pressed: #e8edf5;
+  --color-text: #1a1f29;
+  --color-text-muted: #4d5869;
+  --color-border: #d3dae6;
+  --color-accent: #2d5aa0;
+  --color-accent-strong: #234a86;
+  --color-accent-soft: #e3ebf7;
+  --color-on-accent: #ffffff;
+  --color-header: #2d5aa0;
+  --color-on-header: #ffffff;
+  --color-danger: #c4382f;
+  --color-on-danger: #ffffff;
+  --color-danger-soft: #fdecea;
+  --color-warning: #9a5b00;
+  --color-warning-soft: #fff3dc;
+  --color-backdrop: rgb(0 0 0 / 0.45);
+  --shadow-bar: 0 -1px 0 var(--color-border), 0 -6px 16px rgb(0 0 0 / 0.06);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.06);
+
+  /*
+   * 文字の大きさ（設定で3段階。標準 17px は iOS の本文と同じ。design.md 5.4）。
+   * html の font-size にするので、rem で書いた大きさは設定に合わせて変わる
+   */
+  --font-size-body: 17px;
+  --line-height-body: 1.75;
+  --line-height-choice: 1.6;
+  /* 1行が長くなりすぎないよう、横長の画面での本文の幅の上限 */
+  --content-max: 40em;
+
+  --tap-min: 48px;
+  --row-min: 56px;
+  --radius: 14px;
+  --radius-small: 10px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --bar-height: 80px;
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
+  --font: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP',
+    'Segoe UI', sans-serif;
+}
+
+/* 文字の大きさの設定（html の data-font-size。値は設定の fontSize と同じ。design.md 2.8） */
+:root[data-font-size='large'] {
+  --font-size-body: 19px;
+}
+
+:root[data-font-size='xlarge'] {
+  --font-size-body: 21px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #11151b;
+    --color-surface: #1b212b;
+    --color-surface-pressed: #262e3b;
+    --color-text: #e8edf4;
+    --color-text-muted: #a8b3c3;
+    --color-border: #333d4c;
+    --color-accent: #7fa7e8;
+    --color-accent-strong: #a0bff0;
+    --color-accent-soft: #1f2e48;
+    --color-on-accent: #0b1424;
+    --color-header: #1f3a66;
+    --color-on-header: #f1f5fb;
+    --color-danger: #f07167;
+    /* 明るい赤の上は白では 4.5:1 に届かないので、濃い色の文字にする */
+    --color-on-danger: #1a0c0b;
+    --color-danger-soft: #3a1f1d;
+    --color-warning: #f2b552;
+    --color-warning-soft: #3a2c12;
+    --color-backdrop: rgb(0 0 0 / 0.6);
+    --shadow-bar: 0 -1px 0 var(--color-border);
+    --shadow-card: none;
+  }
+}
