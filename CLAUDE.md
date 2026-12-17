@@ -36,7 +36,7 @@
 - Lint: ESLint
 - 状態管理ライブラリは使わない（Context + フック + リポジトリの購読）
 
-## コマンド（雛形作成後に有効）
+## コマンド
 - `npm run dev` 開発サーバー（`VITE_FAKE_PDF=1` で PDF の読み取りを架空の教材に差し替える）
 - `npm test` テスト
 - `npm run lint` Lint
