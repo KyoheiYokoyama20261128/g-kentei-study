@@ -27,7 +27,7 @@ import { useServices } from '../ServiceContext';
 const UNANSWERED = quizCriteria({ subjects: [], difficulties: [], status: 'unanswered', order: 'sequential', limit: null });
 
 /**
- * S1 ホーム（design.md 5.3）。一番上に「続きから」（途中の演習が無ければ「すぐに解く」）、その下に今日の復習（間違いノート・ブックマーク）、
+ * S1 ホーム（design.md 5.3）。一番上に「続きから」（途中の演習が無ければ「すぐに解く」）、その下に今日の復習（復習の日が来た問題・間違いノート・ブックマーク）、
  * 試験までの日数と今日の目標（「今日」は端末ローカルの0時と、アプリが前面に戻ったときに切り替える）、模試、学習診断、科目ごとの進み具合と正答率。
  * 下部の［問題を解く］と科目のカードから出題条件（S2）へ
  */
@@ -44,11 +44,12 @@ export function HomePage() {
     async () => {
       // 途中の模試を先に確かめる（締め切りを過ぎていれば終わらせて回答を記録するので、その後で記録を読む）
       const activeExam = await mockExam.active();
-      const [active, unanswered, overview, notebook, goal] = await Promise.all([
+      const [active, unanswered, overview, notebook, due, goal] = await Promise.all([
         quiz.activeSession(),
         quiz.countMatching(UNANSWERED),
         learning.overview(),
         learning.notebook(),
+        learning.dueForReview(LocalDate.parse(today)),
         examDate === null ? null : learning.todayGoal(examDate, LocalDate.parse(today)),
       ]);
       return {
@@ -56,7 +57,7 @@ export function HomePage() {
         activeExam,
         quickStart: quickStartCriteria(unanswered, QUICK_START_LIMIT),
         overview,
-        review: { mistakes: notebook.mistakes.length, bookmarks: notebook.bookmarks.length },
+        review: { due: due.length, mistakes: notebook.mistakes.length, bookmarks: notebook.bookmarks.length },
         goal,
       };
     },

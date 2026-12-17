@@ -41,7 +41,7 @@ describe('quizCriteria', () => {
   it.each([
     ['科目', { subjects: ['GK07'] }],
     ['難易度', { difficulties: ['hard'] }],
-    ['対象', { status: 'due' }],
+    ['対象', { status: 'later' }],
     ['順番', { order: 'random' }],
     ['問題数 0', { limit: 0 }],
     ['問題数 小数', { limit: 2.5 }],

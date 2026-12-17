@@ -24,6 +24,7 @@ const STATUS_OPTIONS: readonly ChipOption<QuizStatus>[] = [
   { value: 'unanswered', label: '未回答だけ' },
   { value: 'mistakes', label: '間違いノート' },
   { value: 'bookmarked', label: 'ブックマーク' },
+  { value: 'due', label: '復習の日が来た問題' },
 ];
 
 const ORDER_OPTIONS: readonly ChipOption<QuizOrder>[] = [

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Bookmark } from '../../domain/learning/Bookmark';
+import { IntervalReviewPolicy } from '../../domain/learning/ReviewPolicy';
 import { quizCriteria } from '../../domain/quiz/QuizCriteria';
 import { LocalDate } from '../../domain/shared/LocalDate';
 import { JsonBackupSerializer } from '../../infrastructure/backup/JsonBackupSerializer';
@@ -139,7 +140,7 @@ describe('BackupService', () => {
       const records = new GatedRepository();
       const serial = new SerialExecutor();
       const { backup, clock } = await setup(records, shared ? serial : new SerialExecutor());
-      const learning = new LearningService(new InMemoryQuestionRepository(), records, clock, serial);
+      const learning = new LearningService(new InMemoryQuestionRepository(), records, clock, serial, new IntervalReviewPolicy([1]));
       const { json } = await backup.exportAll();
       let open!: () => void;
       records.gate = new Promise<void>((resolve) => (open = resolve));

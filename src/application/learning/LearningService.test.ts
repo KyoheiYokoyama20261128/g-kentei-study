@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { InMemoryLearningRecordRepository } from '../../infrastructure/repository/InMemoryLearningRecordRepository';
 import { InMemoryQuestionRepository } from '../../infrastructure/repository/InMemoryQuestionRepository';
+import { IntervalReviewPolicy } from '../../domain/learning/ReviewPolicy';
 import { QuestionId } from '../../domain/question/QuestionId';
 import { LocalDate } from '../../domain/shared/LocalDate';
 import { answerTo } from '../../testing/answers';
@@ -15,7 +16,7 @@ async function setup() {
   const book = fictionalBook('GK02', [1, 2, 3]);
   await questions.saveTextbook(book.textbook, book.questions);
   const clock = new FixedClock(new Date('2026-12-17T03:00:00.000Z'));
-  return { service: new LearningService(questions, records, clock, new SerialExecutor()), questions, records, book, clock };
+  return { service: new LearningService(questions, records, clock, new SerialExecutor(), new IntervalReviewPolicy([1, 3, 7, 14, 30])), questions, records, book, clock };
 }
 
 describe('LearningService', () => {
@@ -51,6 +52,22 @@ describe('LearningService', () => {
     expect(list).toHaveLength(1);
     expect(list[0]!.reason).toEqual({ kind: 'unanswered', count: 2 });
     expect(list[0]!.criteria).toMatchObject({ categories: [{ subject: 'GK02', major: '架空の大分類A' }], status: 'unanswered', limit: 10 });
+  });
+
+  it('dueForReview: 渡した今日に復習の日が来た問題（いまある問題だけ。科目 → 番号の順）と予定日', async () => {
+    const { service, records, questions, book } = await setup();
+    const [q1, q2, q3] = book.questions;
+    await records.addAnswer(answerTo(q3!, { at: '2026-12-15T10:00:00+09:00', correct: false })); // 予定日 12/16
+    await records.addAnswer(answerTo(q1!, { at: '2026-12-16T10:00:00+09:00', correct: false })); // 予定日 12/17
+    await records.addAnswer(answerTo(q2!, { at: '2026-12-17T10:00:00+09:00', correct: false })); // 予定日 12/18
+    const due = await service.dueForReview(LocalDate.of(2026, 12, 17));
+    expect(due.map((e) => [e.question.id, e.dueOn.toString()])).toEqual([
+      ['GK02-0001', '2026-12-17'],
+      ['GK02-0003', '2026-12-16'],
+    ]);
+    expect(await service.dueForReview(LocalDate.of(2026, 12, 18))).toHaveLength(3);
+    await questions.deleteTextbook('GK02');
+    expect(await service.dueForReview(LocalDate.of(2026, 12, 18))).toEqual([]);
   });
 
   it('recordOf: 1問の履歴（記録が無ければ空）', async () => {

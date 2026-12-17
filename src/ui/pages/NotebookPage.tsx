@@ -1,41 +1,72 @@
 import { Link, useLocation, useSearchParams } from 'react-router';
+import { REVIEW_INTERVALS_DAYS } from '../../config/reviewIntervals';
 import { SUBJECT_SHORT_NAMES } from '../../config/subjects';
+import type { LearningRecord } from '../../domain/learning/LearningRecord';
 import type { NotebookEntry } from '../../domain/learning/LearningRecords';
 import { SUBJECT_CODES, type SubjectCode } from '../../domain/question/SubjectCode';
-import { quizCriteria } from '../../domain/quiz/QuizCriteria';
+import { quizCriteria, type QuizStatus } from '../../domain/quiz/QuizCriteria';
+import { LocalDate } from '../../domain/shared/LocalDate';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { ChoiceChips, SegmentedControl } from '../components/Chips';
 import { LoadError } from '../components/LoadError';
 import { PageHeader } from '../components/PageHeader';
 import { StartQuizConfirm } from '../components/StartQuizConfirm';
 import { errorMessage } from '../format/errorMessage';
-import { countBySubject, lastResult, NOTEBOOK_TAB_NAMES, notebookTabOf, streakText, type NotebookTab } from '../format/notebook';
+import {
+  countBySubject,
+  dueText,
+  lastResult,
+  NOTEBOOK_TAB_LABEL_PARTS,
+  NOTEBOOK_TAB_NAMES,
+  NOTEBOOK_TABS,
+  notebookTabOf,
+  reviewRuleText,
+  streakText,
+  type NotebookTab,
+} from '../format/notebook';
 import { difficultyName } from '../format/quiz';
 import { useLoad } from '../hooks/useLoad';
+import { useNow } from '../hooks/useNow';
 import { useStartQuiz } from '../hooks/useStartQuiz';
 import { FORWARD, type NavState } from '../navigation';
 import { useServices } from '../ServiceContext';
 
-const TABS: readonly NotebookTab[] = ['mistakes', 'bookmarks'];
+const REVIEW_RULE = reviewRuleText(REVIEW_INTERVALS_DAYS);
 
 const EMPTY_TEXTS: Readonly<Record<NotebookTab, { title: string; text: string }>> = {
+  due: { title: '今日復習する問題はありません', text: REVIEW_RULE },
   mistakes: { title: '間違いノートは空です', text: '間違えた問題がここに入ります。2回続けて正解すると外れます。' },
   bookmarks: { title: 'ブックマークはありません', text: '演習や問題の詳細で ☆ を押すと、ここに入ります。' },
 };
 
+/** 一覧の上に出すタブごとの説明（外れる決まり） */
+const NOTES: Readonly<Record<NotebookTab, string | null>> = { due: REVIEW_RULE, mistakes: '2回続けて正解すると外れます。', bookmarks: null };
+
+/** タブの問題を解くときの出題条件の対象 */
+const TAB_STATUSES: Readonly<Record<NotebookTab, QuizStatus>> = { due: 'due', mistakes: 'mistakes', bookmarks: 'bookmarked' };
+
+/** 一覧の行（復習の日のタブだけ予定日がある） */
+type Row = NotebookEntry & { readonly dueOn?: LocalDate };
+
 /**
- * S8 間違いノート・ブックマーク（design.md 5.3）。2つのタブ（?tab=mistakes|bookmarks）と科目（?subject=GK02）で絞り、
+ * S8 復習（design.md 5.3）。3つのタブ（?tab=due|mistakes|bookmarks）と科目（?subject=GK02）で絞り、
  * 一覧の問題から問題の詳細（S5）へ、［n問を解く］で演習（S3）へ。
- * タブと科目は URL に入れる（問題の詳細から戻ったときに同じ表示に戻る）
+ * タブと科目は URL に入れる（問題の詳細から戻ったときに同じ表示に戻る）。
+ * 復習の日は端末ローカルの「今日」で決める（0時とアプリが前面に戻ったときに切り替える）
  */
 export function NotebookPage() {
   const { learning } = useServices();
   const [params, setParams] = useSearchParams();
   const location = useLocation();
+  // 日付が変わったときだけ読み直す（前面に戻るたびに now は新しくなる）
+  const today = LocalDate.fromDate(useNow()).toString();
   const state = useLoad(
-    () => learning.notebook(),
+    async () => {
+      const [notebook, due] = await Promise.all([learning.notebook(), learning.dueForReview(LocalDate.parse(today))]);
+      return { ...notebook, due, today: LocalDate.parse(today) };
+    },
     (listener) => learning.subscribe(listener),
-    [learning],
+    [learning, today],
   );
   const tab = notebookTabOf(params.get('tab'));
   const startQuiz = useStartQuiz();
@@ -61,7 +92,11 @@ export function NotebookPage() {
     );
   }
 
-  const lists: Readonly<Record<NotebookTab, readonly NotebookEntry[]>> = { mistakes: state.data.mistakes, bookmarks: state.data.bookmarks };
+  const lists: Readonly<Record<NotebookTab, readonly Row[]>> = {
+    due: state.data.due,
+    mistakes: state.data.mistakes,
+    bookmarks: state.data.bookmarks,
+  };
   const entries = lists[tab];
   const counts = countBySubject(entries, SUBJECT_CODES);
   // URL の科目がこのタブに無ければ（外れた・別のタブで選んだ）全科目にする
@@ -71,7 +106,7 @@ export function NotebookPage() {
   const criteria = quizCriteria({
     subjects: subject === null ? [] : [subject],
     difficulties: [],
-    status: tab === 'mistakes' ? 'mistakes' : 'bookmarked',
+    status: TAB_STATUSES[tab],
     order: 'sequential',
     limit: null,
   });
@@ -83,7 +118,7 @@ export function NotebookPage() {
         <SegmentedControl
           legend="表示する一覧"
           name="notebook-tab"
-          options={TABS.map((t) => ({ value: t, label: NOTEBOOK_TAB_NAMES[t], detail: `${lists[t].length}問` }))}
+          options={NOTEBOOK_TABS.map((t) => ({ value: t, label: NOTEBOOK_TAB_LABEL_PARTS[t], detail: `${lists[t].length}問` }))}
           value={tab}
           onChange={(next) => show({ tab: next, subject: null })}
         />
@@ -96,7 +131,7 @@ export function NotebookPage() {
           </section>
         ) : (
           <>
-            {tab === 'mistakes' && <p className="notebook-note">2回続けて正解すると外れます。</p>}
+            {NOTES[tab] !== null && <p className="notebook-note">{NOTES[tab]}</p>}
             {counts.length > 1 && (
               <ChoiceChips
                 legend="科目"
@@ -115,9 +150,8 @@ export function NotebookPage() {
               </p>
             )}
             <ul className="result-list" aria-label={`${NOTEBOOK_TAB_NAMES[tab]}の問題`}>
-              {shown.map(({ question, record }) => {
-                // 間違いノートは連続正解の数、ブックマークは最後の回答（○✗ は結果の画面と同じ色にする）
-                const status = tab === 'mistakes' ? { kind: 'none', text: streakText(record) } : lastResult(record);
+              {shown.map(({ question, record, dueOn }) => {
+                const status = rowStatus(tab, record, dueOn, state.data.today);
                 return (
                   <li key={question.id}>
                     <Link to={`/questions/${question.id}`} state={FORWARD} className={`result-row result-row--${status.kind}`}>
@@ -144,4 +178,11 @@ export function NotebookPage() {
       <StartQuizConfirm {...startQuiz.confirm} />
     </div>
   );
+}
+
+/** 行の右側: 復習の日は予定日、間違いノートは連続正解の数、ブックマークは最後の回答（○✗ は結果の画面と同じ色にする） */
+function rowStatus(tab: NotebookTab, record: LearningRecord, dueOn: LocalDate | undefined, today: LocalDate): { kind: string; text: string } {
+  if (tab === 'due' && dueOn !== undefined) return { kind: 'none', text: dueText(dueOn, today) };
+  if (tab === 'mistakes') return { kind: 'none', text: streakText(record) };
+  return lastResult(record);
 }

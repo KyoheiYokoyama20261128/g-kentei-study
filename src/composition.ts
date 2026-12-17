@@ -7,8 +7,10 @@ import { SkippedRecordsService } from './application/learning/SkippedRecordsServ
 import { QuizService } from './application/quiz/QuizService';
 import { SerialExecutor } from './application/SerialExecutor';
 import type { SettingsStore } from './application/settings/SettingsStore';
+import { REVIEW_INTERVALS_DAYS } from './config/reviewIntervals';
 import type { MockExamRepository } from './domain/exam/MockExamRepository';
 import type { LearningRecordRepository } from './domain/learning/LearningRecordRepository';
+import { IntervalReviewPolicy } from './domain/learning/ReviewPolicy';
 import type { QuestionRepository } from './domain/question/QuestionRepository';
 import type { QuizSessionRepository } from './domain/quiz/QuizSessionRepository';
 import type { Clock } from './domain/shared/Clock';
@@ -102,11 +104,13 @@ export function createServices(options: CreateServicesOptions = {}): Services {
   const reader = options.pdfReader ?? new PdfJsReader(PDFJS_ASSETS_BASE);
   const ids = options.ids ?? new UuidGenerator();
   const random = options.random ?? new MathRandom();
+  // 間隔をあけた復習の予定の決め方（演習の「復習の日が来た問題」とホームの今日の復習で同じものを使う。design.md 2.4）
+  const review = new IntervalReviewPolicy(REVIEW_INTERVALS_DAYS);
   return {
     textbookImport: new TextbookImportService(reader, questions, clock, serial),
-    quiz: new QuizService(questions, learningRecords, sessions, settings, clock, ids, random, serial),
+    quiz: new QuizService(questions, learningRecords, sessions, settings, clock, ids, random, serial, review),
     mockExam: new MockExamService(questions, learningRecords, mockExams, settings, clock, ids, random, serial),
-    learning: new LearningService(questions, learningRecords, clock, serial),
+    learning: new LearningService(questions, learningRecords, clock, serial, review),
     skippedRecords: new SkippedRecordsService(questions, learningRecords, sessions, mockExams),
     settings,
     backup: new BackupService(learningRecords, settings, clock, new JsonBackupSerializer(), serial),

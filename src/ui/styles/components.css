@@ -1339,20 +1339,28 @@ a.result-row:active {
   background: var(--color-surface);
 }
 
+/* 3つのタブ（S8）でも iPhone の幅で「間違いノート」が折り返さないよう、幅をそろえて左右の余白を詰める */
 .segmented__option {
   position: relative;
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: var(--tap-min);
-  padding: var(--space-1) var(--space-2);
+  padding: var(--space-1);
   border-radius: var(--radius-small);
   color: var(--color-text);
+  font-size: 0.95rem;
   font-weight: 700;
   line-height: 1.35;
   text-align: center;
   flex-direction: column;
+}
+
+.segmented__label {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 
 .segmented__detail {
@@ -1376,7 +1384,7 @@ a.result-row:active {
   outline-offset: 2px;
 }
 
-/* ---- 間違いノート・ブックマーク（design.md 5.3 S8） ---- */
+/* ---- 復習（復習の日・間違いノート・ブックマーク。design.md 5.3 S8） ---- */
 .notebook-note {
   color: var(--color-text-muted);
   font-size: 0.9rem;

@@ -1,16 +1,45 @@
 import { MISTAKE_GRADUATION_STREAK, type LearningRecord } from '../../domain/learning/LearningRecord';
 import type { NotebookEntry } from '../../domain/learning/LearningRecords';
 import type { SubjectCode } from '../../domain/question/SubjectCode';
+import type { LocalDate } from '../../domain/shared/LocalDate';
 
-/** 間違いノート・ブックマーク（design.md 5.3 S8）とホームの「今日の復習」の表示用の文言 */
+/** 復習（design.md 5.3 S8。復習の日・間違いノート・ブックマーク）とホームの「今日の復習」の表示用の文言 */
 
-export type NotebookTab = 'mistakes' | 'bookmarks';
+export type NotebookTab = 'due' | 'mistakes' | 'bookmarks';
 
-export const NOTEBOOK_TAB_NAMES: Readonly<Record<NotebookTab, string>> = { mistakes: '間違いノート', bookmarks: 'ブックマーク' };
+/** タブの並び（ホームの「今日の復習」の行も同じ順） */
+export const NOTEBOOK_TABS: readonly NotebookTab[] = ['due', 'mistakes', 'bookmarks'];
+
+export const NOTEBOOK_TAB_NAMES: Readonly<Record<NotebookTab, string>> = { due: '復習の日', mistakes: '間違いノート', bookmarks: 'ブックマーク' };
+
+/** S8 のタブの名前の区切り（文字が大きいときは区切りでだけ折り返す。3つ並ぶので幅が狭い） */
+export const NOTEBOOK_TAB_LABEL_PARTS: Readonly<Record<NotebookTab, readonly string[]>> = {
+  due: ['復習の日'],
+  mistakes: ['間違い', 'ノート'],
+  bookmarks: ['ブック', 'マーク'],
+};
+
+/** ホームの「今日の復習」の行の名前（復習の日は略さずに） */
+export const REVIEW_ROW_NAMES: Readonly<Record<NotebookTab, string>> = { ...NOTEBOOK_TAB_NAMES, due: '復習の日が来た問題' };
 
 /** URL の ?tab= からタブを決める（知らない値・無いときは間違いノート） */
 export function notebookTabOf(param: string | null): NotebookTab {
-  return param === 'bookmarks' ? 'bookmarks' : 'mistakes';
+  return param === 'bookmarks' || param === 'due' ? param : 'mistakes';
+}
+
+/** 復習の日のタブの行の予定日（「予定日 今日」「予定日 3日前」） */
+export function dueText(dueOn: LocalDate, today: LocalDate): string {
+  const late = dueOn.daysBetween(today);
+  return late <= 0 ? '予定日 今日' : `予定日 ${late}日前`;
+}
+
+/** 復習の日の決まり（「間違えた問題は翌日に…3・7・14・30日後へ延び…」）。間隔は src/config/reviewIntervals.ts */
+export function reviewRuleText(intervals: readonly number[]): string {
+  const [first, ...rest] = intervals;
+  const firstText = first === 1 ? '翌日' : `${first}日後`;
+  return rest.length === 0
+    ? `間違えた問題は${firstText}に復習の日が来ます。予定日以降に正解すると外れます。`
+    : `間違えた問題は${firstText}に復習の日が来ます。予定日以降に正解するたびに ${rest.join('・')}日後へ延び、最後まで正解すると外れます。`;
 }
 
 /** 間違いノートの行の「連続正解 1 / 2」（2回続けて正解すると外れる） */
