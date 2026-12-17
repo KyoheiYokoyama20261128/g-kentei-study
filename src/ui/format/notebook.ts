@@ -42,6 +42,9 @@ export function reviewRuleText(intervals: readonly number[]): string {
     : `間違えた問題は${firstText}に復習の日が来ます。予定日以降に正解するたびに ${rest.join('・')}日後へ延び、最後まで正解すると外れます。`;
 }
 
+/** 試験日に合わせた復習の日の決まり（復習の日のタブの説明に続けて出す。design.md 2.4。PR 18） */
+export const EXAM_DATE_REVIEW_RULE = '試験日を設定していれば、試験日以降になる予定日は試験日の前日に早めます。';
+
 /** 間違いノートの行の「連続正解 1 / 2」（2回続けて正解すると外れる） */
 export function streakText(record: Pick<LearningRecord, 'consecutiveCorrect'>): string {
   return `連続正解 ${Math.min(record.consecutiveCorrect(), MISTAKE_GRADUATION_STREAK)} / ${MISTAKE_GRADUATION_STREAK}`;

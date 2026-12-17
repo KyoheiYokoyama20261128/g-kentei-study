@@ -5,7 +5,7 @@ import { ValidationError } from '../shared/errors';
 import { LocalDate } from '../shared/LocalDate';
 import { LearningRecord } from './LearningRecord';
 import { LearningRecords } from './LearningRecords';
-import { dueForReview, IntervalReviewPolicy, isDueForReview } from './ReviewPolicy';
+import { dueForReview, ExamDateReviewPolicy, IntervalReviewPolicy, isDueForReview, reviewContextFor } from './ReviewPolicy';
 
 // テストは TZ=Asia/Tokyo で動く。日時は日本時間で書く
 const question = fictionalQuestionModel('GK02', 3);
@@ -101,5 +101,47 @@ describe('dueForReview', () => {
       ['GK01-0004', '2026-12-01'],
     ]);
     expect(entries[0]!.record.attemptCount()).toBe(1);
+  });
+});
+
+describe('ExamDateReviewPolicy', () => {
+  const exam = LocalDate.of(2026, 12, 20);
+  const capped = new ExamDateReviewPolicy(policy, exam);
+  const cappedDue = (record: LearningRecord) => capped.dueOn(record)?.toString() ?? null;
+
+  it('予定日が試験日の前日までなら、もとの方式のまま', () => {
+    expect(cappedDue(recordOf(['2026-12-10T10:00:00', false]))).toBe('2026-12-11');
+    expect(cappedDue(recordOf(['2026-12-10T10:00:00', false], ['2026-12-11T10:00:00', true]))).toBe('2026-12-14');
+    expect(cappedDue(recordOf(['2026-12-01T10:00:00', true]))).toBeNull();
+  });
+
+  it('予定日が試験日以降になるなら、試験日の前日に詰める', () => {
+    // 12/15 に正解 → もとは 12/22（7日後）。試験日 12/20 の前日 12/19 に詰める
+    expect(due(recordOf(['2026-12-10T10:00:00', false], ['2026-12-11T10:00:00', true], ['2026-12-15T10:00:00', true]))).toBe('2026-12-22');
+    expect(cappedDue(recordOf(['2026-12-10T10:00:00', false], ['2026-12-11T10:00:00', true], ['2026-12-15T10:00:00', true]))).toBe('2026-12-19');
+    // 前日に間違えた → もとは翌日（試験日）。前日に答えたので詰めない
+    expect(cappedDue(recordOf(['2026-12-19T10:00:00', false]))).toBe('2026-12-20');
+  });
+
+  it('試験日の前日に解いた問題は、同じ日にまた出さない（もとの予定日のまま）', () => {
+    const record = recordOf(['2026-12-10T10:00:00', false], ['2026-12-11T10:00:00', true], ['2026-12-15T10:00:00', true], ['2026-12-19T08:00:00', true]);
+    expect(cappedDue(record)).toBe('2026-12-22');
+    expect(isDueForReview(capped, record, LocalDate.of(2026, 12, 19))).toBe(false);
+  });
+});
+
+describe('reviewContextFor', () => {
+  const record = recordOf(['2026-12-10T10:00:00', false], ['2026-12-11T10:00:00', true], ['2026-12-15T10:00:00', true]);
+
+  it('試験日より前なら試験日に合わせる', () => {
+    const context = reviewContextFor(policy, LocalDate.of(2026, 12, 16), LocalDate.of(2026, 12, 20));
+    expect(context.today.toString()).toBe('2026-12-16');
+    expect(context.policy.dueOn(record)?.toString()).toBe('2026-12-19');
+  });
+
+  it('試験日が無い・当日・過ぎた後は、もとの方式のまま', () => {
+    expect(reviewContextFor(policy, LocalDate.of(2026, 12, 16), null).policy).toBe(policy);
+    expect(reviewContextFor(policy, LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 20)).policy).toBe(policy);
+    expect(reviewContextFor(policy, LocalDate.of(2026, 12, 25), LocalDate.of(2026, 12, 20)).policy).toBe(policy);
   });
 });

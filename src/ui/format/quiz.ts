@@ -25,6 +25,7 @@ const STATUS_NAMES: Readonly<Record<QuizStatus, string | null>> = {
   mistakes: '間違いノート',
   bookmarked: 'ブックマーク',
   due: '復習の日',
+  today: '今日のメニュー',
 };
 
 /** 出どころの短い名前（すべては書かない。design.md 4.8） */
@@ -35,6 +36,8 @@ const SOURCE_NAMES: Readonly<Record<QuizSource, string | null>> = { all: null, t
  * 学習診断から始めた演習は分野（「機械学習・大分類の名前」。2つ以上なら「2分野」）
  */
 export function criteriaText(criteria: QuizCriteria): string {
+  // 今日のメニューは全科目の復習と未回答（PR 18）。ほかの条件は付かない
+  if (criteria.status === 'today') return '今日のメニュー';
   const parts: string[] = [];
   const [category] = criteria.categories;
   if (category !== undefined && criteria.categories.length === 1) parts.push(`${SUBJECT_SHORT_NAMES[category.subject]}・${category.major}`);

@@ -11,7 +11,7 @@ import { ChoiceChips, type ChipOption } from '../components/Chips';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LoadError } from '../components/LoadError';
 import { PageHeader } from '../components/PageHeader';
-import { exportedNotice, restoreConfirmMessage, restoredNotice } from '../format/backup';
+import { exportedNotice, lastBackupText, restoreConfirmMessage, restoredNotice } from '../format/backup';
 import { errorMessage } from '../format/errorMessage';
 import { dateInputValue, parseDateInput } from '../format/studyPlan';
 import { importedAtText, textbookCountText } from '../format/textbookSummary';
@@ -278,7 +278,11 @@ type Notice = { kind: 'ok' | 'error'; text: string } | null;
  * 教材の問題は入れない。読み込みは中身を確かめてから確認ダイアログを出し、全部を置き換える（mochimono-check の設定の画面と同じ流れ）
  */
 function BackupSection() {
-  const { backup, backupFiles } = useServices();
+  const { backup, backupFiles, settings } = useServices();
+  const lastBackupAt = useSyncExternalStore(
+    (listener) => settings.subscribe(listener),
+    () => settings.get().lastBackupAt,
+  );
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
   /** 選んだファイル（中身を確かめた後。確認ダイアログに出す） */
@@ -289,7 +293,10 @@ function BackupSection() {
     setNotice(null);
     try {
       const { fileName, json, summary } = await backup.exportAll();
-      const text = exportedNotice(await backupFiles.save(fileName, json), fileName, summary);
+      const result = await backupFiles.save(fileName, json);
+      // 渡せた（共有シート・ダウンロード）ときだけ書き出した日時を残す（ホームの知らせ。PR 18）
+      if (result !== 'cancelled') backup.recordExported(summary.exportedAt);
+      const text = exportedNotice(result, fileName, summary);
       if (text !== null) setNotice({ kind: 'ok', text });
     } catch (e) {
       setNotice({ kind: 'error', text: errorMessage(e) });
@@ -328,6 +335,7 @@ function BackupSection() {
       <p className="settings-row settings-row--muted">
         学習の記録（回答・ブックマーク）と設定を1つのファイルに保存します。教材の問題は入りません。機種変更のときは、新しい端末で教材を取り込み、このファイルを読み込んでください。iPhone では共有メニューから「“ファイル”に保存」を選べます。
       </p>
+      <p className="settings-row settings-row--muted">{lastBackupText(lastBackupAt)}</p>
       {notice !== null && (
         <p className={notice.kind === 'ok' ? 'notice' : 'form-error form-error--block'} role={notice.kind === 'ok' ? 'status' : 'alert'}>
           {notice.text}

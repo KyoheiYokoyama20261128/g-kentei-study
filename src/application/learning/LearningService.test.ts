@@ -61,14 +61,24 @@ describe('LearningService', () => {
     await records.addAnswer(answerTo(q3!, { at: '2026-12-15T10:00:00+09:00', correct: false })); // 予定日 12/16
     await records.addAnswer(answerTo(q1!, { at: '2026-12-16T10:00:00+09:00', correct: false })); // 予定日 12/17
     await records.addAnswer(answerTo(q2!, { at: '2026-12-17T10:00:00+09:00', correct: false })); // 予定日 12/18
-    const due = await service.dueForReview(LocalDate.of(2026, 12, 17));
+    const due = await service.dueForReview(LocalDate.of(2026, 12, 17), null);
     expect(due.map((e) => [e.question.id, e.dueOn.toString()])).toEqual([
       ['GK02-0001', '2026-12-17'],
       ['GK02-0003', '2026-12-16'],
     ]);
-    expect(await service.dueForReview(LocalDate.of(2026, 12, 18))).toHaveLength(3);
+    expect(await service.dueForReview(LocalDate.of(2026, 12, 18), null)).toHaveLength(3);
     await questions.deleteTextbook('GK02');
-    expect(await service.dueForReview(LocalDate.of(2026, 12, 18))).toEqual([]);
+    expect(await service.dueForReview(LocalDate.of(2026, 12, 18), null)).toEqual([]);
+  });
+
+  it('dueForReview: 試験日があれば、予定日を試験日の前日までに詰める', async () => {
+    const { service, records, book } = await setup();
+    const [q1] = book.questions;
+    await records.addAnswer(answerTo(q1!, { at: '2026-12-10T10:00:00+09:00', correct: false }));
+    await records.addAnswer(answerTo(q1!, { at: '2026-12-11T10:00:00+09:00', correct: true })); // もとの予定日 12/14
+    expect(await service.dueForReview(LocalDate.of(2026, 12, 12), null)).toEqual([]);
+    const due = await service.dueForReview(LocalDate.of(2026, 12, 12), LocalDate.of(2026, 12, 13));
+    expect(due.map((e) => [e.question.id, e.dueOn.toString()])).toEqual([['GK02-0001', '2026-12-12']]);
   });
 
   it('recordedPackCodes: 回答・ブックマークに残っている追加した問題の記号（問題を消した後も。教材の問題は入れない）', async () => {

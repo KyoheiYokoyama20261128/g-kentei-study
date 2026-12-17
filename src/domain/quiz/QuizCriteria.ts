@@ -1,9 +1,13 @@
+import type { TodayMenu } from '../learning/StudyPlan';
 import { DIFFICULTIES, isDifficulty, type Difficulty } from '../question/Difficulty';
 import { SUBJECT_CODES, isSubjectCode, type SubjectCode } from '../question/SubjectCode';
 import { ValidationError } from '../shared/errors';
 
-/** 対象: すべて・未回答だけ・間違いノート・ブックマーク・復習の日が来た問題（'due'。第3段階。PR 15） */
-export const QUIZ_STATUSES = ['all', 'unanswered', 'mistakes', 'bookmarked', 'due'] as const;
+/**
+ * 対象: すべて・未回答だけ・間違いノート・ブックマーク・復習の日が来た問題（'due'。第3段階。PR 15）・
+ * 今日のメニュー（'today'。復習の日が来た問題を先に、続けて未回答。ホームから始めるときだけ。S2 では選べない。PR 18）
+ */
+export const QUIZ_STATUSES = ['all', 'unanswered', 'mistakes', 'bookmarked', 'due', 'today'] as const;
 export type QuizStatus = (typeof QUIZ_STATUSES)[number];
 
 /** 出どころ: すべて・教材の問題だけ・追加した問題だけ（design.md 4.8。PR 17） */
@@ -91,13 +95,24 @@ function uniqueCategories(categories: readonly QuizCategory[]): QuizCategory[] {
 }
 
 /**
- * ホームの「すぐに解く」の条件（design.md 5.3 S1）: 全科目の未回答から順番どおりに limit 問（続きの未回答から出る）。
- * 未回答が無ければ、全科目からシャッフルで limit 問
+ * ホームの「すぐに解く」の条件（design.md 2.5・5.3 S1）。上から順に、合うものを limit 問:
+ * 1. 未回答があれば、全科目の未回答から順番どおり（続きの未回答から出る）
+ * 2. 未回答が無く、復習の日が来た問題があれば、それを順番どおり（PR 18）
+ * 3. どちらも無く、学習診断の提案があれば、いちばん上の提案の条件（苦手な分野・間違いノート。PR 18）
+ * 4. どれも無ければ、全科目からシャッフル
  */
-export function quickStartCriteria(unansweredCount: number, limit: number): QuizCriteria {
-  return quizCriteria(
-    unansweredCount > 0
-      ? { subjects: [], difficulties: [], status: 'unanswered', order: 'sequential', limit }
-      : { subjects: [], difficulties: [], status: 'all', order: 'shuffled', limit },
-  );
+export function quickStartCriteria(
+  counts: { readonly unanswered: number; readonly due: number },
+  recommended: QuizCriteria | null,
+  limit: number,
+): QuizCriteria {
+  if (counts.unanswered > 0) return quizCriteria({ subjects: [], difficulties: [], status: 'unanswered', order: 'sequential', limit });
+  if (counts.due > 0) return quizCriteria({ subjects: [], difficulties: [], status: 'due', order: 'sequential', limit });
+  if (recommended !== null) return recommended;
+  return quizCriteria({ subjects: [], difficulties: [], status: 'all', order: 'shuffled', limit });
+}
+
+/** 今日のメニューの条件（全科目。復習の日が来た問題を先に、続けて未回答を順番どおりに、合わせて review + fresh 問） */
+export function todayMenuCriteria(menu: TodayMenu): QuizCriteria {
+  return quizCriteria({ subjects: [], difficulties: [], status: 'today', order: 'sequential', limit: menu.review + menu.fresh });
 }

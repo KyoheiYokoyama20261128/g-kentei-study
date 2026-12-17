@@ -147,3 +147,28 @@ test('読めないファイル・ほかのアプリのファイルは、確認�
   await expect(reviewLink(page, '間違いノート')).toContainText('1問');
   await expect(reviewLink(page, 'ブックマーク')).toContainText('1問');
 });
+
+test('答えてから7日バックアップしていないとホームで知らせ、書き出すと消える（PR 18）', async ({ page }) => {
+  await importFictionalBooks(page, [fakePdf('first.pdf', 'fake:GK01')]);
+  await answerTwo(page);
+  const reminder = page.getByRole('link', { name: 'まだバックアップを書き出していません。設定から書き出せます' });
+  await expect(reminder).toHaveCount(0);
+
+  // 7日後に前面に戻ると知らせる
+  await page.clock.setFixedTime(new Date('2026-12-17T20:00:00+09:00'));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await reminder.click();
+  await expect(page).toHaveURL(/#\/settings$/);
+  await expect(backupSection(page).getByText('前回の書き出し: まだありません')).toBeVisible();
+
+  const downloading = page.waitForEvent('download');
+  await backupSection(page).getByRole('button', { name: '書き出す' }).click();
+  await downloading;
+  await expect(backupSection(page).getByText('前回の書き出し: 2026/12/17 20:00')).toBeVisible();
+  // 再読み込みしても残り、書き出した後に答えていなければホームで知らせない
+  await page.reload();
+  await expect(backupSection(page).getByText('前回の書き出し: 2026/12/17 20:00')).toBeVisible();
+  await page.goto('./#/');
+  await expect(page.getByRole('region', { name: '今日の復習' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /バックアップ/ })).toHaveCount(0);
+});

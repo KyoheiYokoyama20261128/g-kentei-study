@@ -55,6 +55,30 @@ describe('BackupService', () => {
     expect(summary).toEqual({ exportedAt: new Date('2026-12-17T12:05:00.000Z'), answerCount: 2, bookmarkCount: 1 });
   });
 
+  it('書き出した日時を残す（バックアップには入れず、読み込んでも端末の値のまま）', async () => {
+    const { backup, settings } = await setup();
+    const { json, summary } = await backup.exportAll();
+    expect(JSON.parse(json).settings).not.toHaveProperty('lastBackupAt');
+    backup.recordExported(summary.exportedAt);
+    expect(settings.get().lastBackupAt).toEqual(new Date('2026-12-17T12:05:00.000Z'));
+    await backup.importReplacingAll(json);
+    expect(settings.get().lastBackupAt).toEqual(new Date('2026-12-17T12:05:00.000Z'));
+  });
+
+  it('reminder: 一度も書き出していなければ最初に答えた日から7日で知らせ、書き出したら知らせない', async () => {
+    const { backup } = await setup();
+    // 最初の回答は日本時間 12/16
+    expect(await backup.reminder(LocalDate.of(2026, 12, 22))).toBeNull();
+    expect(await backup.reminder(LocalDate.of(2026, 12, 23))).toEqual({ kind: 'never', days: 7 });
+    backup.recordExported(new Date('2026-12-17T12:05:00.000Z'));
+    expect(await backup.reminder(LocalDate.of(2026, 12, 30))).toBeNull();
+  });
+
+  it('reminder: 回答が無ければ知らせない', async () => {
+    const backup = new BackupService(new InMemoryLearningRecordRepository(), new InMemorySettingsStore(), new FixedClock(new Date()), new JsonBackupSerializer(), new SerialExecutor());
+    expect(await backup.reminder(LocalDate.of(2027, 1, 30))).toBeNull();
+  });
+
   it('前回の出題条件は書き出さない（分野の大分類の名前も入らない）', async () => {
     const { backup, settings } = await setup();
     const withCategory = quizCriteria({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accuracyText, skippedRecordsLines, subjectProgressText } from './home';
+import { accuracyText, backupReminderText, skippedRecordsLines, subjectProgressText, todayMenuText } from './home';
 
 describe('ホームの表示', () => {
   it('科目の進み具合は「答えた問題 / 取り込んだ問題」', () => {
@@ -22,5 +22,16 @@ describe('ホームの表示', () => {
       '読み込めない問題が1問ありました。教材を取り込み直してください',
     ]);
     expect(skippedRecordsLines({ questions: null, records: 1 })).toEqual(['読み込めない学習の記録が1件ありました。その記録は使わずに続けます']);
+  });
+
+  it('今日のメニューは復習と新しい問題の数（0問の側は書かない）', () => {
+    expect(todayMenuText({ review: 3, fresh: 12 })).toBe('復習 3問＋新しい問題 12問');
+    expect(todayMenuText({ review: 0, fresh: 12 })).toBe('新しい問題 12問');
+    expect(todayMenuText({ review: 4, fresh: 0 })).toBe('復習 4問');
+  });
+
+  it('バックアップの知らせ', () => {
+    expect(backupReminderText({ kind: 'never', days: 9 })).toBe('まだバックアップを書き出していません。設定から書き出せます');
+    expect(backupReminderText({ kind: 'stale', days: 9 })).toBe('前回のバックアップから9日たちました。設定から書き出せます');
   });
 });

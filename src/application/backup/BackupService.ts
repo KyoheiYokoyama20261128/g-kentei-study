@@ -1,5 +1,8 @@
+import { BACKUP_REMINDER_AFTER_DAYS } from '../../config/backup';
+import { backupReminder, type BackupReminder } from '../../domain/learning/BackupReminder';
 import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
 import type { Clock } from '../../domain/shared/Clock';
+import type { LocalDate } from '../../domain/shared/LocalDate';
 import type { SerialExecutor } from '../SerialExecutor';
 import type { SettingsStore } from '../settings/SettingsStore';
 import { BackupImportError, type BackupFile, type BackupSerializer } from './BackupSerializer';
@@ -50,6 +53,35 @@ export class BackupService {
     const { shuffleChoices, fontSize, examDate } = this.settings.get();
     const contents = { answers, bookmarks, settings: { shuffleChoices, fontSize, examDate } };
     return { fileName: backupFileName(now), json: this.serializer.serialize(contents, now), summary: summaryOf({ ...contents, exportedAt: now }) };
+  }
+
+  /**
+   * 書き出したファイルを保存できた（共有シートで渡した・ダウンロードした）ことを残す（ホームの知らせ。PR 18）。
+   * 日時は書き出した中身の日時（summary.exportedAt）。端末ごとの設定で、バックアップには入れない
+   */
+  recordExported(exportedAt: Date): void {
+    this.settings.update({ lastBackupAt: exportedAt });
+  }
+
+  /**
+   * ホームのバックアップの知らせ（design.md 2.4 BackupReminder。PR 18）。今日は画面（useNow）から受け取る。
+   * 知らせなくてよければ null
+   */
+  async reminder(today: LocalDate): Promise<BackupReminder | null> {
+    const answers = await this.records.findAnswers();
+    let first: Date | null = null;
+    let latest: Date | null = null;
+    for (const { answeredAt } of answers) {
+      if (first === null || answeredAt < first) first = answeredAt;
+      if (latest === null || answeredAt > latest) latest = answeredAt;
+    }
+    return backupReminder({
+      lastBackupAt: this.settings.get().lastBackupAt,
+      firstAnsweredAt: first,
+      latestAnsweredAt: latest,
+      today,
+      afterDays: BACKUP_REMINDER_AFTER_DAYS,
+    });
   }
 
   /** 読み込む前の確認（中身の数）。読めなければ BackupImportError で、何も変えない */

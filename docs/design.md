@@ -467,6 +467,12 @@ export interface TextbookReport {
   - `TodayGoal` は `{ kind: 'goal', daysLeft, remainingAtStartOfDay, target, done }`（未回答が無ければ `target` は 0）・`{ kind: 'exam-day' }`（`daysLeft` が 0）・`{ kind: 'passed', daysAgo }`（負）。当日と過ぎた後は目標を出さない（「今日は試験日です」「試験日が過ぎました。設定で試験日を設定し直してください」。5.3 S1）。
 - `isTodayGoalMet(goal)`: 目標が1問以上で、済が目標に届いた（ホームで「達成」を出す）。
 - 「残り問題数」は未回答の問題数とする（8.2 Q11）。
+- （PR 18）`todayMenu(goal, dueCount): TodayMenu | null`（`{ review, fresh }`）: ホームの「今日のメニュー」の問題数。`review` は復習の日が来た問題すべて、`fresh` は今日の目標の残り（`max(target − done, 0)`）。試験日が無い・当日・過ぎた後（`goal` が `'goal'` でない）と、どちらも0問のときは null（カードを出さない）。
+
+#### （PR 18）`BackupReminder`（バックアップの知らせ）
+- `backupReminder({ lastBackupAt, firstAnsweredAt, latestAnsweredAt, today, afterDays }): BackupReminder | null`。`{ kind: 'never' | 'stale', days }`。
+- 回答が無い・最後に書き出した後に答えていない（書き出したものに全部入っている）なら null。書き出した日（一度も無ければ最初に答えた日。端末ローカルの日付）から `afterDays`（`BACKUP_REMINDER_AFTER_DAYS` = 7。`src/config/backup.ts`）日たったら知らせる。
+- 端末の保存領域が消えると学習記録が戻らないため（3.6・5.5）。書き出した日時は設定の `lastBackupAt`（端末ごと。バックアップには入れない。3.5・3.7）。
 
 #### （第3段階）`ReviewPolicy`（間隔をあけた復習。PR 15）
 ```ts
@@ -485,6 +491,10 @@ export function dueForReview(questions, records, context: ReviewContext): Review
 - 間違いノート（2回続けて正解で外れる。8.2 Q7）とは別に決める。予定日に正解しても間違いノートには残ることがあり、間違いノートから外れても復習の日は来る。
 - `dueForReview` はいまある問題だけを、渡した問題の順（科目 → 番号）で返す（ホームの「今日の復習」・S8 の復習の日のタブ）。
 - 方式を変えるときはこのインターフェースの実装を差し替える（記録の形は変わらない）。
+- （PR 18）試験日に合わせる: `ExamDateReviewPolicy(base, examDate)` は、もとの方式の予定日が試験日以降になるなら試験日の前日に詰める（試験の前にもう一度解けるように）。ただし最後に答えた日が試験日の前日以降なら詰めない（前日に解いた問題が同じ日にまた出ないように）。
+  - 例: 試験日 12/20。12/15 に正解して次が 12/22 → 12/19 に詰める。12/19 に間違えた問題は翌日（試験日）のまま。
+  - `reviewContextFor(policy, today, examDate): ReviewContext` で作る。試験日があり、今日が試験日より前のときだけ詰める（試験日が無い・当日・過ぎた後はもとの方式のまま。過ぎた試験日で予定が前に寄らないように）。
+  - 演習（`QuizService`。設定の試験日）・ホームの「今日の復習」と S8（`LearningService.dueForReview(today, examDate)`。画面が設定の試験日を渡す）で同じものを使う。予定は保存しないので、試験日を変えるとすぐに変わる。
 
 #### （第3段階）`LearningStats`（学習診断。PR 14）
 - `learningStats(questions, records): LearningStats` … 全体・科目・分野（科目, 大分類）・難易度ごとに「問題数・回答済み・最新の回答が正解・すべての回答・そのうち正解・間違いノートに残っている数」（`StatsCounts`）を集計する。正答率は最新の回答（`latestAccuracy`）、すべての回答の正答率（`allAttemptsAccuracy`）は参考（8.2 Q12）。
@@ -506,13 +516,18 @@ export function dueForReview(questions, records, context: ReviewContext): Review
 |---|---|---|
 | `subjects` | `readonly SubjectCode[]` | 空ならすべての科目（取り込んだもの） |
 | `difficulties` | `readonly Difficulty[]` | 空ならすべて |
-| `status` | `'all' \| 'unanswered' \| 'mistakes' \| 'bookmarked' \| 'due'` | 対象。間違いノートは `isInMistakeNotebook`、ブックマークは `isBookmarked` で選ぶ（PR 10）。復習の日が来た問題（`'due'`。第3段階。PR 15）は `isDueForReview`（2.4） |
+| `status` | `'all' \| 'unanswered' \| 'mistakes' \| 'bookmarked' \| 'due' \| 'today'` | 対象。間違いノートは `isInMistakeNotebook`、ブックマークは `isBookmarked` で選ぶ（PR 10）。復習の日が来た問題（`'due'`。第3段階。PR 15）は `isDueForReview`（2.4）。今日のメニュー（`'today'`。PR 18）は復習の日が来た問題と未回答（ホームのカードから始めるときだけ。S2 では選べず、前回の条件にも入らない。「続きから」のカードでは「今日のメニュー」とだけ書く） |
 | `categories` | `readonly QuizCategory[]`（`{ subject, major }`。第3段階。PR 14） | 分野（科目と大分類）。空ならすべて。学習診断の提案から始めるときだけ使う（S2 では選べず、前回の条件にも持ち込まない）。`quizCriteria` では省けて（空）、重複を除いて科目の順に並べる。「続きから」のカードでは「DL基礎・大分類の名前・未回答」（2つ以上なら「2分野」） |
 | `source` | `'all' \| 'textbook' \| 'added'` | 出どころ（PR 17。4.8）。すべて／教材の PDF の問題だけ／追加した問題だけ。`quizCriteria` では省けて（`'all'`）、保存済みの条件に無ければ `'all'` と読む。「続きから」のカードでは「教材だけ」「追加だけ」（すべては書かない） |
 | `order` | `'sequential' \| 'shuffled'` | 順番どおり（科目 → 番号。追加した問題は教材の問題の後に記号 → 番号）／シャッフル |
 | `limit` | `number \| null` | 問題数（null はすべて） |
 
-- `quickStartCriteria(unansweredCount, limit)`: ホームの「すぐに解く」の条件（5.3 S1）。未回答があれば全科目の未回答から順番どおりに `limit` 問（続きの未回答から出る）、未回答が無ければ全科目からシャッフルで `limit` 問。`limit` は `QUICK_START_LIMIT`（`src/config/quiz.ts`。10問）。
+- `quickStartCriteria({ unanswered, due }, recommended, limit)`: ホームの「すぐに解く」の条件（5.3 S1）。上から順に、合うものを `limit` 問。`limit` は `QUICK_START_LIMIT`（`src/config/quiz.ts`。10問）。
+  1. 未回答があれば、全科目の未回答から順番どおり（続きの未回答から出る）。
+  2. 未回答が無く、復習の日が来た問題があれば、それを順番どおり（PR 18）。
+  3. どちらも無く、学習診断の提案（`recommend` の先頭。苦手な分野・間違いノート）があれば、その条件（PR 18。2周目以降も弱いところから出す）。
+  4. どれも無ければ、全科目からシャッフル。
+- （PR 18）`todayMenuCriteria(menu)`: 今日のメニューの条件（全科目・`status: 'today'`・順番どおり・`limit` は `review + fresh`）。
 
 #### `QuestionSelector`
 ```ts
@@ -524,6 +539,7 @@ export function countMatching(questions, records, criteria, review: ReviewContex
 ```
 - `review`（復習の方式と今日。2.4）は対象が `'due'` のときだけ使う。今日は `QuizService` が `Clock` の端末ローカルの日付で渡す（PR 15）。
 - シャッフルのときは全体を並べ替えてから `limit` で切る。順番どおりのときは先頭から `limit`（未回答だけ＋順番どおりなら「続きの未回答」から順に出る）。
+- 今日のメニュー（`'today'`。PR 18）は、復習の日が来た問題を先に、続けて未回答（それぞれの中で順番どおり・シャッフル）を並べてから `limit` で切る。
 
 #### `QuizSession`（出題順・現在位置・結果。再開に使う）
 
@@ -549,6 +565,7 @@ export function countMatching(questions, records, criteria, review: ReviewContex
 | `next(now)` | 答えた後に次の位置へ。最後なら `finishedAt` を入れる。答えていなければ `DomainError`（答えずに進むのは `skip`） |
 | `finish(now)` | 途中で終わりにする（新しい演習を始めたとき） |
 | `isFinished()` / `isLast()` | `isLast` は最後の位置か（［次へ］が［結果を見る］になる） |
+| `isTodayMenuStartedOn(today)` | その日（端末ローカル）に始めた今日のメニューか（PR 18。ホームで今日のメニューのカードを出さず「続きから」で続ける。前の日のメニューが途中なら、カードを出して新しく始められる） |
 | `progress()` | `{ total, answered, correct, skipped }` |
 | `skippedIds()` / `wrongIds()` | 結果の画面の「とばした問題を解く」「間違えた問題をもう一度」に使う |
 
@@ -662,7 +679,7 @@ export class QuizService {
 - `subscribe` は回答・ブックマーク・問題の変更を知らせる（別のタブでの変更も）。
 - （第2段階）`todayGoal(examDate, today): Promise<TodayGoal>`（ホームの試験までの日数と今日の目標。いま取り込んである問題と回答から `StudyPlan` で導く。試験日は設定から、今日は画面の `useNow`（0時で切り替わる）から受け取る）。
 - （PR 17）`recordedPackCodes(): Promise<string[]>`（回答・ブックマークに残っている追加した問題の記号。設定の画面の「次に作るファイルの記号」で、消したファイルの記号を避ける。4.8）。
-- （第3段階）`stats(): Promise<LearningStats>`・`recommendations(): Promise<Recommendation[]>`（学習診断。PR 14。しきい値は `DIAGNOSIS_RULES`）・`dueForReview(today): Promise<ReviewEntry[]>`（復習の日が来た問題。ホームの「今日の復習」・S8 の復習の日のタブ。PR 15。今日は画面の `useNow` から受け取る）。
+- （第3段階）`stats(): Promise<LearningStats>`・`recommendations(): Promise<Recommendation[]>`（学習診断。PR 14。しきい値は `DIAGNOSIS_RULES`）・`dueForReview(today, examDate): Promise<ReviewEntry[]>`（復習の日が来た問題。ホームの「今日の復習」・S8 の復習の日のタブ。PR 15。今日は画面の `useNow` から、試験日は設定から受け取り、`reviewContextFor` で試験日に合わせる。PR 18）。
 
 #### `SkippedRecordsService`
 - `takeReport(): Promise<SkippedRecordsReport | null>` … 3つのリポジトリの「読み込めなかった（壊れた）レコード」の報告をまとめて返す（`{ questions: SkippedQuestionsReport | null, records: number }`。回答・ブックマーク・演習は数の合計）。報告はリポジトリが読み込んだときに溜まるので、ホームは読み込みが終わってから1回呼ぶ（3.3）。
@@ -674,6 +691,7 @@ export interface Settings {
   fontSize: 'standard' | 'large' | 'xlarge';  // 既定 standard
   examDate: LocalDate | null;            // 第2段階（PR 12）。既定 null（未設定）
   lastCriteria: QuizCriteria | null;     // 出題条件（S2）で前回選んだもの
+  lastBackupAt: Date | null;             // PR 18。最後にバックアップを書き出した日時（ホームの知らせ。バックアップには入れない）
 }
 export interface SettingsStore { get(): Settings; update(changes: Partial<Settings>): void; subscribe(l: () => void): () => void }
 ```
@@ -684,7 +702,8 @@ mochimono-check の `BackupService` と同じ形（書き出しと、検証し�
 - `new BackupService(records, settings, clock, serializer, serial)`。`serial` はほかのサービスと共有する（実行中の回答・ブックマークの保存が、置き換えた後に書かれないように）。
 - `exportAll(): Promise<{ fileName, json, summary }>` … 回答・ブックマーク・設定（シャッフル・文字の大きさ・試験日）を JSON にする。ファイル名は `backupFileName(now)`（端末のローカルの日時）。
 - `inspect(json): BackupSummary` … 読み込む前の確認（書き出した日時・回答の数・付いているブックマークの数）。何も変えない。
-- `importReplacingAll(json): Promise<BackupSummary>` … 検証してから `LearningRecordRepository.replaceAll` で回答とブックマークを置き換え、設定（シャッフル・文字の大きさ・試験日）を戻す。
+- `importReplacingAll(json): Promise<BackupSummary>` … 検証してから `LearningRecordRepository.replaceAll` で回答とブックマークを置き換え、設定（シャッフル・文字の大きさ・試験日）を戻す。`lastBackupAt` は変えない（端末ごとのもの）。
+- （PR 18）`recordExported(exportedAt)` … 書き出したファイルを渡せた（共有シート・ダウンロード）ときに、画面が呼んで設定の `lastBackupAt` に残す（共有シートを閉じたときは呼ばない）。`reminder(today): Promise<BackupReminder | null>` … ホームの知らせ（2.4。回答のいちばん古い・新しい日時と `lastBackupAt` から）。
 - 読めなければ `BackupImportError`（`UserFacingError`。`problem` は `'corrupt' | 'newer' | 'other-app'`）。画面にはそのまま出す決まった文（3.7）。
 - JSON の形式・移行・検証は `BackupSerializer`（インターフェース。実装は infrastructure の `JsonBackupSerializer`）の裏に置く（application から infrastructure を import しないため。mochimono-check の `ChecklistSerializer` と同じ）。
 
@@ -880,6 +899,7 @@ export class StorageUnavailableError extends Error {}
 ```
 - `retryOf` は結果の画面からのやり直しなら `{ "sessionId": "…", "which": "wrong" }`（`"skipped"` も）。PR 8 で足した項目で、項目が無いレコード（PR 7 の版で保存したもの）は `null` として読む。読み方を広げただけなので DB の版は上げない。
 - `criteria.categories` は分野の並び（`[{ "subject": "GK03", "major": "架空の大分類B" }]`。ふだんは `[]`）。PR 14 で足した項目で、項目が無いレコード（PR 13 までの版）は `[]` として読む（同じく版は上げない）。中身があるのは学習診断から始めた演習だけ。設定の `lastCriteria` も同じ形だが、出題条件（S2）では分野を選べないので、いつも `[]`。
+- `criteria.status` の `"today"`（今日のメニュー）も PR 18 で同じく版を上げずに足した（演習のセッションだけ。設定の `lastCriteria` には入らない）。
 - `criteria.status` の `"due"`（復習の日が来た問題）は PR 15 で足した値。読める値を広げただけなので版は上げない（演習のセッション・設定の `lastCriteria`・バックアップの設定で同じ）。
 - `criteria.source`（`"all"`・`"textbook"`・`"added"`）は PR 17 で足した項目で、項目が無いレコード（PR 16 までの版）は `"all"` として読む（同じく版は上げない。設定の `lastCriteria` も同じ）。
 
@@ -927,9 +947,10 @@ export class StorageUnavailableError extends Error {}
 
 | キー | 中身 |
 |---|---|
-| `g-kentei-study:settings:v1` | `{ "schemaVersion": 1, "shuffleChoices": true, "fontSize": "standard", "examDate": "2027-03-01" \| null, "lastCriteria": { … } \| null, "updatedAt": "…" }` |
+| `g-kentei-study:settings:v1` | `{ "schemaVersion": 1, "shuffleChoices": true, "fontSize": "standard", "examDate": "2027-03-01" \| null, "lastCriteria": { … } \| null, "lastBackupAt": "2026-12-17T12:05:00.000Z" \| null, "updatedAt": "…" }` |
 | sessionStorage `g-kentei-study:stale-reload-at` | 新しい版で読み込み直した時刻（5.5。mochimono-check の `staleVersion.ts`） |
 
+- `lastBackupAt` は PR 18 で足した（同じ `schemaVersion` のまま。無ければ null として警告なしで読む。日時として読めなければ壊れた項目として null）。
 - `examDate` は PR 12 で足した（同じ `schemaVersion` のまま。無ければ試験日なしとして警告なしで読む。形式が違う・無い日付なら壊れた項目として試験日なし）。
 - 読めない・壊れているときは既定値で動く（警告だけ。壊れた項目だけを既定値にし、ほかの項目は使う）。書けないときは、その起動の間は選んだ値を使う（mochimono-check の効果音の設定と同じ）。
 - `schemaVersion` がアプリより新しければ既定値で動き、上書きしない（新しい版の設定を消さない）。
@@ -1285,6 +1306,9 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
   - 試験日が無ければ「試験日を設定すると、試験までの日数と今日の目標を出します」で、カード全体が S7 へのリンク。
   - 「今日」は端末ローカルの日付（`useNow`）。次の0時（の1秒後）と、アプリが前面に戻ったとき（`visibilitychange`・`pageshow`・`focus`）に取り直し、日付が変わっていれば読み直す（ホームを開いたまま日をまたいでも、翌朝に開き直しても、昨日の分が「済」に残らない）。
 - 下部の［問題を解く］は教材が1冊以上あるときだけ出し、前回の条件の S2 を開く。
+- （PR 18）今日のメニューのカードは、続きから（すぐに解く）のカードのすぐ下。見出し「今日のメニュー」、「復習 3問＋新しい問題 12問」（0問の側は書かない）、［今日の分を解く］（`todayMenu`・`todayMenuCriteria`。2.4・2.5）。試験日が無い・当日・過ぎた後、どちらも0問、今日始めた今日のメニューが途中（`isTodayMenuStartedOn`）のときは出さない。途中の演習があれば S2 と同じ確認ダイアログを出す。S3 はホームを履歴に残して開く（「すぐに解く」と同じ）。ボタンの名前は「すぐに解く」の［始める］と重ならないように「解く」にした。
+- （PR 18）バックアップの知らせは、今日のメニューのすぐ下（教材が1冊以上あり、`BackupService.reminder` が知らせるとき）。「まだバックアップを書き出していません。設定から書き出せます」「前回のバックアップから9日たちました。設定から書き出せます」で、カード全体が S7 へのリンク。書き出すと（設定の変更の通知で）消える。
+- （PR 18）「すぐに解く」の条件は `quickStartCriteria`（2.5）。未回答が無くなった後は、復習の日が来た問題 → 学習診断の提案 → シャッフルの順。
 - 読み込めない（壊れた）レコードを読み飛ばしていたら、一番上に黄色の知らせを1回出す（3.3）。
 - 学習診断のカード（PR 14）は模試のカードのすぐ下（教材が1冊以上あるとき）。「学習診断」「科目・分野ごとの正答率と、次にやるべき分野」で S12 へ。
 - 模試のカード（PR 13）は試験までの日数のカードのすぐ下（教材が1冊以上あるとき）。「模試」「本番と同じ形式で、時間を計って解く（29問・20分から）」で S9 へ。途中の模試があれば「途中の模試があります」「3 / 29問目・締め切り 21:25」で S10 へ。締め切りを過ぎた途中の模試は、読み込んだときに締め切りで終わらせる。
@@ -1426,7 +1450,7 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 - タブ（`?tab=due|mistakes|bookmarks`）と科目（`&subject=GK02`）は URL に入れる。問題の詳細から戻ったときに同じ表示に戻る。切り替えは履歴を増やさない（置き換え）。知らないタブ・タブが無いときは間違いノート、その一覧に無い科目は全科目として扱う。
 - タブは幅いっぱいの3つの切り替え（ラジオボタン。`SegmentedControl`。並びはホームの「今日の復習」の行と同じ）。選んだタブは色だけでなく下線でも示す。押した瞬間に切り替える（`flushSync`）。3つが同じ幅で、標準の文字の大きさでは iPhone の幅で折り返さない。文字が大きいときは「間違い／ノート」「ブック／マーク」の区切りでだけ折り返す（`<wbr>` と `word-break: keep-all`。読み上げの名前は変わらない）。
 - 一覧は科目 → 番号の順（`LearningRecords.notebook`・`dueForReview`）。行には問題 ID・分類・難易度だけを出す（問題文は出さない。S4 と同じ）。右には、復習の日は予定日（「予定日 今日」「予定日 2日前」）、間違いノートは「連続正解 1 / 2」、ブックマークは最後の回答（「○ 正解」「✗ 不正解」「未回答」。○✗ は S4 と同じ色）。
-- 復習の日のタブ（PR 15）は、予定日が今日以前の問題（2.4）。一覧の上に「間違えた問題は翌日に復習の日が来ます。予定日以降に正解するたびに 3・7・14・30日後へ延び、最後まで正解すると外れます。」（間隔は `REVIEW_INTERVALS_DAYS` から作る）。「今日」は `useNow`（ホームと同じく0時と前面に戻ったときに切り替える）。
+- 復習の日のタブ（PR 15）は、予定日が今日以前の問題（2.4）。一覧の上に「間違えた問題は翌日に復習の日が来ます。予定日以降に正解するたびに 3・7・14・30日後へ延び、最後まで正解すると外れます。」（間隔は `REVIEW_INTERVALS_DAYS` から作る）に続けて「試験日を設定していれば、試験日以降になる予定日は試験日の前日に早めます。」（PR 18。2.4）。「今日」は `useNow`（ホームと同じく0時と前面に戻ったときに切り替える）。
 - ［n問を解く］は、表示している一覧（タブと科目で絞ったもの）を順番どおりにすべて出す演習を始める（条件は `{ subjects: 絞った科目, status: 'due' | 'mistakes' | 'bookmarked', order: 'sequential', limit: null }`。前回の条件 `lastCriteria` は変えない）。途中の演習があれば S2 と同じ確認ダイアログを出す。S2 と同じく、S3 は履歴のこの画面を置き換えて開く。
 - 空のとき: 復習の日は「今日復習する問題はありません」と上の決まり、間違いノートは「間違いノートは空です」「間違えた問題がここに入ります。2回続けて正解すると外れます。」、ブックマークは「ブックマークはありません」「演習や問題の詳細で ☆ を押すと、ここに入ります。」。
 
@@ -1468,6 +1492,7 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 │   …   [ 教材を取り込む ]                 │
 │ バックアップ                            │
 │   学習の記録と設定を1つのファイルに…      │
+│   前回の書き出し: 2026/12/17 21:05（PR 18）│
 │   [ 書き出す ]  [ 読み込む ]              │
 │ この端末の保存  消されにくい設定: 有効     │
 │   ホーム画面に追加して使ってください       │
@@ -1478,6 +1503,7 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 - 文字の大きさは1つを選ぶチップ（標準・大・特大）。選ぶとすぐに変わる（`html` の `data-font-size`。起動したときは最初の描画の前に反映する）。
 - 試験日（PR 12）: 日付の入力欄（`<input type="date">`。iPhone ではカレンダーで選ぶ）と、試験日があるときの［消す］。選んだらすぐに保存する。今日より前の日付は選べない（`min`。保存済みの過ぎた日付はそのまま出す）。説明「ホームに、試験までの日数と今日の目標（未回答の問題の数 ÷ 残りの日数）を出します。」（未設定のときは先頭に「未設定です。欄をタップして日付を選ぶと、」）。G検定の日程はアプリに持たない（8.2）。
 - バックアップ（PR 11）: 説明「学習の記録（回答・ブックマーク）と設定を1つのファイルに保存します。教材の問題は入りません。機種変更のときは、新しい端末で教材を取り込み、このファイルを読み込んでください。」と［書き出す］［読み込む］（横に並べて同じ幅）。
+  - 説明の下に「前回の書き出し: 2026/12/17 21:05」（まだなら「前回の書き出し: まだありません」。PR 18）。書き出したファイルを渡せたら（共有シートを閉じたときを除く）`BackupService.recordExported` で残し、すぐに変わる。
   - ［書き出す］は共有シート（iPhone では「“ファイル”に保存」）、使えなければダウンロード。書き出したら「「g-kentei-study-backup-20261217-2105.json」を書き出しました（回答 120件・ブックマーク 5件）」。共有シートを閉じたときは何も出さない。
   - ［読み込む］はファイルを選ぶ（種類で絞らない。iOS で JSON が選べなくなるため）。選んだらまず中身を確かめ（`inspect`）、読めなければ確認を出さずに理由（3.7）を赤い文字で出す。読めたら確認ダイアログ「バックアップを読み込みますか？」（書き出した日時と中身の数。［読み込む］は赤）。読み込んだら「バックアップを読み込みました（回答 120件・ブックマーク 5件）」。
 
@@ -1703,6 +1729,7 @@ mochimono-check は変更しない。必要なファイルを写して使う。�
 | 15 | 間隔をあけた復習 | `ReviewPolicy`・`IntervalReviewPolicy`、出題条件の「復習の日が来た問題」、ホームの「今日の復習」を予定日で | 第3段階の機能要件をすべて満たす |
 | 16 | 仕上げ | オフラインの通しのテスト（本番ビルド）、アクセシビリティ（Lighthouse・axe）、実機での片手操作の確認 | 実機で片手で使える |
 | 17 | 問題の追加 | 追加問題ファイルの形式・検証（`questionPack.ts`・`npm run check:pack`）・取り込み（S6）、`Question.source`・`reference`、出題条件の絞り込み、「追加」の印、`questionPacks` | 架空の追加問題ファイルを取り込んで解ける。記号の重なりを断れる |
+| 18 | 続けやすくする改善 | バックアップの知らせ（`BackupReminder`・設定の `lastBackupAt`）、今日のメニュー（`todayMenu`・`status: 'today'`）、「すぐに解く」の選び方（復習の日 → 学習診断の提案）、復習の予定日を試験日に合わせる（`ExamDateReviewPolicy`） | ホームから1回のタップで今日の分を解ける。7日書き出していないと知らせる。試験日を越える復習が前日に来る |
 
 - PR 1〜2 は mochimono-check から写す量が多いので、写したことが分かるコミットにする。
 - PR 4 で実物が読めないと分かったら、PR 3 の定数・規則を直してから進む（設計と違う形式だったら、先に本書と要件を直す）。
@@ -1728,6 +1755,7 @@ mochimono-check は変更しない。必要なファイルを写して使う。�
   - 学習診断（PR 14）: 2冊を取り込む → ホームの学習診断のカード → 答えていないので未回答の多い分野（30問）から3つ → 「すぐに解く」で大分類A の10問を4問正解 → 大分類A が「正答率 40%（回答済み 10問）」で一番上、次が未回答の分野 → 科目の行（40%・すべての回答では 40%）を開くと大分類ごと → 難易度ごと（基礎 100%・標準 20%・応用 0%）→［解く］で大分類A の演習（S3 の分類の行）→ ×でホーム（「続きから」の見出しに分野）→ 未回答の分野の［解く］は途中の演習を確かめてから、続きの未回答から順番どおり。教材が無ければ取り込みの案内。
   - 間隔をあけた復習（PR 15）: 12/10 に間違える → その日はホームの「復習の日が来た問題」が 0問 → 翌日に前面に戻ると（`focus`）1問 → 12/13 に S8 の復習の日のタブ（「予定日 2日前」と決まりの説明）→［1問を解く］（途中の演習の確認）→ 正解 → 0問で空（間違いノートには残る）→ 12/15 もまだ空 → 12/16 に「予定日 今日」。S2 の対象「復習の日が来た問題」は当日 0問・翌日は間違えた 2問だけ → 始める → ホームの「続きから」の見出しに「復習の日」。
   - 問題の追加（PR 17。`e2e/packs.spec.ts`）: 架空の追加問題ファイルはテストの中で作る（`src/testing/fictionalPack.ts`。ファイルにしない）。1冊と追加問題ファイル（6問）と読めないファイルを選ぶ → カード「T1 架空の教科書 T1」「6問中6問」・読めないファイルは「JSON として読めませんでした」で外す →「保存する（1冊・追加1件・156問）」→ ホームの知らせ → S2 の出どころ（すべて 156問・教材だけ 150問・追加だけ 6問）→ 始める → S3 の「追加」の印・答えると「もとにした箇所: …」→ S7 の一覧と「次に作るファイルの記号: T2」→ 削除（確認ダイアログ）→ 記録が残るので記号は T2 のまま → S2 に出どころが出ない。置き換えと重なり: 同じファイルの8問の版を取り込むと 8問に置き換わる → 別のファイル（別の packId）が T1 を使うと「記号 T1 は取り込み済みのほかのファイルが使っています…」で保存できない → 一度に選んだ2つが同じ記号 T2 ならどちらも保存しない・1つ外すと保存できる → 次の記号は T3。
+  - 続けやすくする改善（PR 18）: 今日のメニュー（`e2e/studyPlan.spec.ts`）: 試験日が無ければ出ない → 試験日 12/20 で「新しい問題 15問」→［今日の分を解く］で 15問 → 間違えて×→「続きから」が今日のメニューでカードは出ない → 翌朝に前面に戻ると「復習 1問＋新しい問題 17問」→ 昨日のメニューが途中なので確認ダイアログ → 18問で、昨日間違えた問題が先に出る。バックアップの知らせ（`e2e/backup.spec.ts`）: 答えた日は出ない → 7日後に「まだバックアップを書き出していません…」→ S7 の「前回の書き出し: まだありません」→ 書き出すと日時が出て、再読み込みしても残り、ホームの知らせが消える。
   - オフライン（PR 16。`preview` の project）: Service Worker がこのページを受け持つまで待つ → 架空の教材の PDF を本物の pdf.js で取り込む → 通信を切って（`context.setOffline`）再読み込み → ホームと問題数 → 「すぐに解く」で答える・次へ・×で「続きから」→ 遅れて読み込む画面（学習診断・設定）も開ける → 開き直しても記録が残る。通信が無いときは［PDF を選ぶ］で「取り込みにはインターネット接続が必要です（教材は送信しません）」、選べてしまっても冊に同じ理由が出る（読み込み直さない。5.5）。追加問題ファイルは通信が無くても取り込める（PR 17）。
   - アクセシビリティ（PR 16。`e2e/a11y.spec.ts`）: 次の画面を axe（`@axe-core/playwright`）で調べ、WCAG 2.2 の A・AA と axe のおすすめ（best-practice）の違反が無いことを、ライトとダークの両方で確かめる。動きは止める（`reducedMotion: 'reduce'`）。失敗の表示は規則の名前と場所（色の濃さは色と比）だけ。
     - ホーム（教材なし・あり）・取り込み（全問合格・問題のある冊・科目が分からない冊）
@@ -1735,6 +1763,7 @@ mochimono-check は変更しない。必要なファイルを写して使う。�
     - 出題条件・新しく始めるときの確認ダイアログ・復習の3つのタブ・学習診断（科目を開いたところ）・設定
     - 模試の準備・模試・問題の一覧・結果（問題を開いたところ）・見つからない画面
     - 追加問題（PR 17）: 取り込み（合格・読めない・記号が重なる追加問題ファイル）・出題条件の出どころ・演習（「追加」の印・もとにした箇所）・設定の追加問題の一覧と削除の確認ダイアログ
+    - ホームの今日のメニューとバックアップの知らせ（PR 18）
 - Lighthouse（PR 16）: 依存には入れず、公開の前などに手元で本番ビルドを調べる（`npx vite build && npx vite preview --port 5186` を動かし、`npx lighthouse http://localhost:5186/g-kentei-study/ --only-categories=performance,accessibility,best-practices,seo`。Chrome が要る）。教材が入っていない状態の画面（ホーム・取り込み・設定・出題条件）しか見られないので、教材が入った画面は axe の通しのテストで見る。PR 16 の時点ではどれもアクセシビリティ・おすすめ・SEO が 100、速さが 99〜100。
 - 失敗したら `test-results/`（スクリーンショット）を CI に残す。中身は架空の問題だけ。
 

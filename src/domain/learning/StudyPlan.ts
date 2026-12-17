@@ -27,6 +27,24 @@ export function isTodayGoalMet(goal: TodayGoal): boolean {
   return goal.kind === 'goal' && goal.target > 0 && goal.done >= goal.target;
 }
 
+/** 今日のメニューの問題数（design.md 2.4・5.3 S1。PR 18） */
+export interface TodayMenu {
+  /** 復習の日が来た問題の数 */
+  readonly review: number;
+  /** 今日の目標の残り（新しく解く未回答の問題の数） */
+  readonly fresh: number;
+}
+
+/**
+ * 今日のメニュー（ホームの［今日の分を解く］。PR 18）: 復習の日が来た問題すべてと、今日の目標の残り（目標 − 済）。
+ * 試験日が無い・当日・過ぎた後と、どちらも0問のときは null（カードを出さない）
+ */
+export function todayMenu(goal: TodayGoal | null, dueCount: number): TodayMenu | null {
+  if (goal === null || goal.kind !== 'goal') return null;
+  const menu = { review: dueCount, fresh: Math.max(goal.target - goal.done, 0) };
+  return menu.review + menu.fresh > 0 ? menu : null;
+}
+
 /**
  * 試験日までの日数と今日の目標（design.md 2.4）。試験日は設定（端末ローカルの年月日）から作り、保存はしない。
  * 目標は今日の0時の時点で数えるので、今日答えた分で目標は下がらない（「済」が増える）

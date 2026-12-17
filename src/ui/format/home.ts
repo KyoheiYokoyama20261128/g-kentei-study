@@ -1,6 +1,8 @@
 import { SUBJECT_SHORT_NAMES } from '../../config/subjects';
 import type { SkippedRecordsReport } from '../../application/learning/SkippedRecordsService';
+import type { BackupReminder } from '../../domain/learning/BackupReminder';
 import { latestAccuracy, type SubjectOverview } from '../../domain/learning/LearningRecords';
+import type { TodayMenu } from '../../domain/learning/StudyPlan';
 import { ratioText } from './quiz';
 
 /** ホーム（design.md 5.3 S1）の表示用の文言 */
@@ -25,4 +27,18 @@ export function skippedRecordsLines(report: SkippedRecordsReport): string[] {
   }
   if (report.records > 0) lines.push(`読み込めない学習の記録が${report.records}件ありました。その記録は使わずに続けます`);
   return lines;
+}
+
+/** 今日のメニューのカードの中身（「復習 3問＋新しい問題 12問」。0問の側は書かない。PR 18） */
+export function todayMenuText(menu: TodayMenu): string {
+  const parts: string[] = [];
+  if (menu.review > 0) parts.push(`復習 ${menu.review}問`);
+  if (menu.fresh > 0) parts.push(`新しい問題 ${menu.fresh}問`);
+  return parts.join('＋');
+}
+
+/** バックアップの知らせ（設定へのリンクの文。PR 18） */
+export function backupReminderText(reminder: BackupReminder): string {
+  const head = reminder.kind === 'never' ? 'まだバックアップを書き出していません' : `前回のバックアップから${reminder.days}日たちました`;
+  return `${head}。設定から書き出せます`;
 }

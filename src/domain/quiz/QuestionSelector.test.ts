@@ -111,6 +111,18 @@ describe('selectQuestions', () => {
     expect(countMatching(questions, records, criteria({ status: 'due' }), tomorrow)).toBe(4);
   });
 
+  it('今日のメニュー: 復習の日が来た問題を先に、続けて未回答を順番どおり（答えた・まだ復習の日でない問題は入らない）', () => {
+    const q = (id: string) => questions.find((x) => x.id === id)!;
+    const records = LearningRecords.from([
+      answerTo(q('GK02-0001'), { at: '2026-12-01T10:00:00+09:00', correct: false }), // 予定日 12/2（過ぎた）
+      answerTo(q('GK01-0001'), { at: '2026-12-01T10:00:00+09:00', correct: true }), // 答えた
+      answerTo(q('GK01-0002'), { at: '2026-12-05T10:00:00+09:00', correct: false }), // 予定日 12/6（まだ）
+    ]);
+    const ids = selectQuestions(questions, records, criteria({ status: 'today', limit: 4 }), new SeededRandom(), REVIEW);
+    expect(numbersOf(ids)).toBe('GK02-0001 GK01-0003 GK01-0004 GK01-0005');
+    expect(countMatching(questions, records, criteria({ status: 'today' }), REVIEW)).toBe(18);
+  });
+
   it('シャッフル: 全体を並べ替えてから問題数で切る（同じ種なら同じ順）', () => {
     const all = selectQuestions(questions, none, criteria({ order: 'shuffled' }), new SeededRandom(5), REVIEW);
     expect(all).toHaveLength(20);
