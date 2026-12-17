@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest';
+import { ValidationError } from '../shared/errors';
+import type { ChoiceKey } from './ChoiceKey';
+import { Question, type QuestionParams } from './Question';
+
+// 架空の問題（教材の文は使わない）
+function params(overrides: Partial<QuestionParams> = {}): QuestionParams {
+  return {
+    subject: 'GK02',
+    number: 3,
+    majorCategory: '架空の大分類',
+    minorCategory: '架空の小分類',
+    difficulty: 'standard',
+    stem: '架空のアルゴリズム「みかん法」の説明として、最も適切なものを1つ選べ。',
+    choices: (['a', 'b', 'c', 'd'] as ChoiceKey[]).map((key) => ({
+      key,
+      text: `架空の選択肢 ${key}`,
+      explanation: `架空の肢の解説 ${key}`,
+    })),
+    correctKey: 'c',
+    overallExplanation: '架空の総合解説',
+    syllabusNote: '架空のシラバス 2026年版',
+    reference: null,
+    source: 'textbook',
+    ...overrides,
+  };
+}
+
+describe('Question.create', () => {
+  it('ID は科目と番号から作る', () => {
+    const q = Question.create(params());
+    expect(q.id).toBe('GK02-0003');
+    expect(q.isCorrect('c')).toBe(true);
+    expect(q.isCorrect('a')).toBe(false);
+    expect(q.choice('b').text).toBe('架空の選択肢 b');
+  });
+
+  it('渡した ID が科目・番号と合わなければ ValidationError', () => {
+    expect(() => Question.create(params({ id: 'GK02-0004' }))).toThrow(ValidationError);
+    expect(Question.create(params({ id: 'GK02-0003' })).id).toBe('GK02-0003');
+  });
+
+  it('選択肢は a〜d の順に4つ', () => {
+    const p = params();
+    expect(() => Question.create({ ...p, choices: p.choices.slice(0, 3) })).toThrow(ValidationError);
+    expect(() => Question.create({ ...p, choices: [p.choices[1]!, p.choices[0]!, p.choices[2]!, p.choices[3]!] })).toThrow(
+      ValidationError,
+    );
+  });
+
+  it('問題文・選択肢・肢の解説・総合解説・分類が空なら ValidationError（項目の名前だけを出す）', () => {
+    const p = params();
+    const cases: Partial<QuestionParams>[] = [
+      { stem: ' ' },
+      { overallExplanation: '' },
+      { majorCategory: '' },
+      { minorCategory: '　' },
+      { choices: p.choices.map((c) => (c.key === 'b' ? { ...c, text: '' } : c)) },
+      { choices: p.choices.map((c) => (c.key === 'd' ? { ...c, explanation: '' } : c)) },
+    ];
+    for (const overrides of cases) {
+      let error: unknown;
+      try {
+        Question.create(params(overrides));
+      } catch (e) {
+        error = e;
+      }
+      expect(error).toBeInstanceOf(ValidationError);
+      expect((error as Error).message).not.toContain('架空');
+    }
+  });
+
+  it('対象（シラバス）ともとにした箇所は無くてもよい', () => {
+    const q = Question.create(params({ syllabusNote: null, reference: null }));
+    expect(q.syllabusNote).toBeNull();
+    expect(() => Question.create(params({ syllabusNote: '' }))).toThrow(ValidationError);
+  });
+
+  it('正答・難易度・出どころが決まった値でなければ ValidationError', () => {
+    expect(() => Question.create(params({ correctKey: 'e' as ChoiceKey }))).toThrow(ValidationError);
+    expect(() => Question.create(params({ difficulty: 'hard' as never }))).toThrow(ValidationError);
+    expect(() => Question.create(params({ source: 'web' as never }))).toThrow(ValidationError);
+  });
+
+  it('作った後に中身を変えられない', () => {
+    const q = Question.create(params());
+    expect(Object.isFrozen(q.choices)).toBe(true);
+    expect(Object.isFrozen(q.choices[0])).toBe(true);
+  });
+
+  it('toSnapshot から作り直すと同じ内容になる', () => {
+    const q = Question.create(params());
+    const again = Question.create(q.toSnapshot());
+    expect(again.toSnapshot()).toEqual(q.toSnapshot());
+  });
+});
