@@ -15,12 +15,15 @@ export interface IndexedDbLearningRecordRepositoryOptions {
 
 /**
  * IndexedDB の answers ストアに保存する（design.md 3.1〜3.3）。回答は数千件の想定なので、一度読んだらメモリに持ち、
- * 足したとき・別のタブの変更の通知で読み直す。壊れたレコードは読み飛ばして console.warn（ID だけ）
+ * 足したとき・別のタブの変更の通知で読み直す。壊れたレコードは読み飛ばして console.warn（ID だけ）し、takeSkippedCount で1回だけ報告する
  */
 export class IndexedDbLearningRecordRepository implements LearningRecordRepository {
   private cache: Promise<Answer[]> | null = null;
   private readonly listeners = new Set<() => void>();
   private unsubscribeChannel: (() => void) | null = null;
+  private pendingSkipped = 0;
+  /** 報告は1回の起動（インスタンス）につき1回まで（読み直すたびに繰り返さない） */
+  private reported = false;
   private readonly channel: ChangeChannel | undefined;
   private readonly logger: Pick<Console, 'warn'>;
 
@@ -54,6 +57,12 @@ export class IndexedDbLearningRecordRepository implements LearningRecordReposito
     return (await this.findAnswers()).filter((a) => a.questionId === id);
   }
 
+  async takeSkippedCount(): Promise<number> {
+    const count = this.pendingSkipped;
+    this.pendingSkipped = 0;
+    return count;
+  }
+
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
     this.unsubscribeChannel ??=
@@ -73,12 +82,18 @@ export class IndexedDbLearningRecordRepository implements LearningRecordReposito
   private async load(): Promise<Answer[]> {
     const records = await this.db.run([STORES.answers], 'readonly', (tx) => requestResult(tx.objectStore(STORES.answers).getAll()));
     const answers: Answer[] = [];
+    let skipped = 0;
     for (const raw of records) {
       try {
         answers.push(answerFromRecord(raw));
       } catch (e) {
+        skipped++;
         this.logger.warn(`回答のレコードを読み飛ばしました: ${recordLabel(raw)}`, e instanceof Error ? e.message : '');
       }
+    }
+    if (skipped > 0 && !this.reported) {
+      this.reported = true;
+      this.pendingSkipped = skipped;
     }
     return answers.sort(compareAnswers);
   }

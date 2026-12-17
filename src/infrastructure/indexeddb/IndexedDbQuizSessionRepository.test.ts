@@ -30,7 +30,7 @@ describe('IndexedDbQuizSessionRepository', () => {
     expect((await reopened.findActive())?.toSnapshot()).toEqual(session.toSnapshot());
   });
 
-  it('壊れたレコード・模試（第3段階）のレコードは読み飛ばし、整理でも消さない', async () => {
+  it('壊れたレコード・模試（第3段階）のレコードは読み飛ばし（数は1件につき1回だけ報告する）、整理でも消さない', async () => {
     const db = openAppDatabase(new IDBFactory());
     const logger = { warn: vi.fn() };
     const good = sessionOf('good', ids, '2026-12-17T03:00:00.000Z');
@@ -42,10 +42,13 @@ describe('IndexedDbQuizSessionRepository', () => {
     });
     const repo = new IndexedDbQuizSessionRepository(db, { logger });
     expect((await repo.findActive())?.id).toBe('good');
+    expect(await repo.takeSkippedCount()).toBe(1); // broken-1
     expect(await repo.findById('broken-1')).toBeNull();
     expect(await repo.findById('mock-1')).toBeNull();
     await repo.findActive();
     expect(logger.warn).toHaveBeenCalledTimes(2); // broken-1（findActive・findById）と mock-1（findById）を1回ずつ
+    expect(await repo.takeSkippedCount()).toBe(1); // 新しく見つけた mock-1 だけ
+    expect(await repo.takeSkippedCount()).toBe(0);
     expect(JSON.stringify(logger.warn.mock.calls)).toContain('broken-1');
     await repo.prune(0);
     const keys = await db.run([STORES.sessions], 'readonly', (tx) => requestResult(tx.objectStore(STORES.sessions).getAllKeys()));

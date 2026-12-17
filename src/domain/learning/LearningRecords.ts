@@ -21,6 +21,14 @@ export interface LearningOverview {
   readonly total: Omit<SubjectOverview, 'subject'>;
 }
 
+/**
+ * 正答率（回答済みの問題のうち、最新の回答が正解の割合。0〜1。design.md 8.2 Q12）。
+ * 1問も答えていなければ null（画面では「—」）
+ */
+export function latestAccuracy(counts: Pick<SubjectOverview, 'answeredCount' | 'latestCorrectCount'>): number | null {
+  return counts.answeredCount === 0 ? null : counts.latestCorrectCount / counts.answeredCount;
+}
+
 /** 全問題分の記録（回答から作る。design.md 2.4） */
 export class LearningRecords {
   private constructor(private readonly byQuestion: ReadonlyMap<QuestionId, LearningRecord>) {}

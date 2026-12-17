@@ -8,7 +8,10 @@ import {
   criteriaText,
   elapsedText,
   explanationHeading,
+  matchingText,
   percentText,
+  plannedCount,
+  questionCountLabel,
   positionText,
   questionMetaText,
   resultSummary,
@@ -79,5 +82,26 @@ describe('結果・履歴', () => {
     const question = fictionalQuestionModel('GK02', 4);
     const answer = answerTo(question, { at: '2026-12-17T11:03:00.000Z', chosenKey: 'b', elapsedMs: 41_000 });
     expect(answerHistoryText(answer)).toEqual({ when: '12/17 20:03', mark: '✗', result: '不正解', detail: 'イを選択・41秒' });
+  });
+});
+
+describe('出題条件', () => {
+  it('出す問題の数は、該当の数と問題数の小さいほう（null はすべて）', () => {
+    expect(plannedCount(128, 10)).toBe(10);
+    expect(plannedCount(8, 10)).toBe(8);
+    expect(plannedCount(128, null)).toBe(128);
+  });
+
+  it('「該当 n問」と、そのうち何問を出すか', () => {
+    expect(matchingText(128, 10)).toBe('該当 128問（このうち 10問を出します）');
+    expect(matchingText(8, 10)).toBe('該当 8問（すべて出します）');
+    expect(matchingText(10, 10)).toBe('該当 10問（すべて出します）');
+    expect(matchingText(45, null)).toBe('該当 45問（すべて出します）');
+    expect(matchingText(0, 10)).toBe('該当 0問');
+  });
+
+  it('問題数のチップ', () => {
+    expect(questionCountLabel(20)).toBe('20問');
+    expect(questionCountLabel(null)).toBe('すべて');
   });
 });

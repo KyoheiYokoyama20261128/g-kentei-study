@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
+import type { SkippedRecordsReport } from '../../application/learning/SkippedRecordsService';
 import { QUICK_START_LIMIT } from '../../config/quiz';
 import { SUBJECT_CODES } from '../../domain/question/SubjectCode';
 import { quickStartCriteria, quizCriteria } from '../../domain/quiz/QuizCriteria';
+import { BottomActionBar } from '../components/BottomActionBar';
 import { ContinueCard } from '../components/ContinueCard';
 import { GearIcon } from '../components/icons';
 import { LoadError } from '../components/LoadError';
 import { PageHeader } from '../components/PageHeader';
 import { QuickStartCard } from '../components/QuickStartCard';
 import { SubjectCard } from '../components/SubjectCard';
+import { skippedRecordsLines } from '../format/home';
 import { importedNotice } from '../format/textbookSummary';
 import { useLoad } from '../hooks/useLoad';
 import { useTextbooks } from '../hooks/useTextbooks';
@@ -18,21 +21,28 @@ import { useServices } from '../ServiceContext';
 const UNANSWERED = quizCriteria({ subjects: [], difficulties: [], status: 'unanswered', order: 'sequential', limit: null });
 
 /**
- * S1 ホーム（design.md 5.3）。一番上に「続きから」（途中の演習が無ければ「すぐに解く」）、その下に科目ごとの問題の数。
- * 科目の進み具合と正答率・出題条件の画面（［問題を解く］）は PR 9 で足す
+ * S1 ホーム（design.md 5.3）。一番上に「続きから」（途中の演習が無ければ「すぐに解く」）、その下に科目ごとの進み具合と正答率。
+ * 下部の［問題を解く］と科目のカードから出題条件（S2）へ
  */
 export function HomePage() {
   const state = useTextbooks();
-  const { quiz } = useServices();
+  const { quiz, learning, skippedRecords } = useServices();
   const quizState = useLoad(
     async () => {
-      const [active, unanswered] = await Promise.all([quiz.activeSession(), quiz.countMatching(UNANSWERED)]);
-      return { active, quickStart: quickStartCriteria(unanswered, QUICK_START_LIMIT) };
+      const [active, unanswered, overview] = await Promise.all([quiz.activeSession(), quiz.countMatching(UNANSWERED), learning.overview()]);
+      return { active, quickStart: quickStartCriteria(unanswered, QUICK_START_LIMIT), overview };
     },
-    (listener) => quiz.subscribe(listener),
-    [quiz],
+    (listener) => {
+      const unsubscribes = [quiz.subscribe(listener), learning.subscribe(listener)];
+      return () => {
+        for (const unsubscribe of unsubscribes) unsubscribe();
+      };
+    },
+    [quiz, learning],
   );
   const hasBooks = state.status === 'ready' && state.data.length > 0;
+  // カードと科目の一覧は、両方を読み終えてから出す（後からカードが出て一覧が下にずれないように）
+  const ready = hasBooks && quizState.status !== 'loading';
   const location = useLocation();
   const navigate = useNavigate();
   const navState = location.state as NavState | null;
@@ -43,8 +53,19 @@ export function HomePage() {
     void navigate(location.pathname, { replace: true, state: { ...navState, imported: undefined } satisfies NavState });
   }, [navState, location.pathname, navigate]);
 
+  // 読み込みで壊れたレコードを読み飛ばしていたら一度だけ知らせる（design.md 3.3。報告は読み込みの後に溜まる）。
+  // 報告は1回しか取れないので、StrictMode の再実行で null が返っても前の結果を消さない
+  const loaded = state.status !== 'loading' && quizState.status !== 'loading';
+  const [skipped, setSkipped] = useState<SkippedRecordsReport | null>(null);
+  useEffect(() => {
+    if (!loaded) return;
+    void skippedRecords.takeReport().then((report) => {
+      if (report !== null) setSkipped(report);
+    });
+  }, [loaded, skippedRecords]);
+
   return (
-    <div className="page">
+    <div className={`page${hasBooks ? ' page--with-bar' : ''}`}>
       <PageHeader
         title="G検定 学習"
         action={
@@ -59,6 +80,12 @@ export function HomePage() {
             {importedNotice(imported)}
           </p>
         )}
+        {skipped !== null &&
+          skippedRecordsLines(skipped).map((line) => (
+            <p key={line} className="notice notice--warning" role="status">
+              {line}
+            </p>
+          ))}
         {(state.status === 'loading' || (hasBooks && quizState.status === 'loading')) && <div aria-busy="true" />}
         {state.status === 'error' && <LoadError error={state.error} />}
         {state.status === 'ready' && state.data.length === 0 && (
@@ -76,8 +103,7 @@ export function HomePage() {
           quizState.data.active !== null ? <ContinueCard session={quizState.data.active} /> : <QuickStartCard criteria={quizState.data.quickStart} />
         )}
         {hasBooks && quizState.status === 'error' && <LoadError error={quizState.error} />}
-        {/* 上のカードが後から出て一覧がずれないよう、両方を読み終えてから出す */}
-        {state.status === 'ready' && hasBooks && quizState.status !== 'loading' && (
+        {state.status === 'ready' && ready && (
           <section className="section" aria-labelledby="home-subjects-title">
             <h2 id="home-subjects-title" className="section__title">
               科目
@@ -85,13 +111,24 @@ export function HomePage() {
             <ul className="card-list">
               {SUBJECT_CODES.map((subject) => (
                 <li key={subject}>
-                  <SubjectCard subject={subject} textbook={state.data.find((t) => t.subject === subject)} />
+                  <SubjectCard
+                    subject={subject}
+                    textbook={state.data.find((t) => t.subject === subject)}
+                    overview={quizState.status === 'ready' ? quizState.data.overview.subjects.find((o) => o.subject === subject) : undefined}
+                  />
                 </li>
               ))}
             </ul>
           </section>
         )}
       </main>
+      {hasBooks && (
+        <BottomActionBar>
+          <Link to="/quiz/new" state={FORWARD} className="button button--primary">
+            問題を解く
+          </Link>
+        </BottomActionBar>
+      )}
     </div>
   );
 }

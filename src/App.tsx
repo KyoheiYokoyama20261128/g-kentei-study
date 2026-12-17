@@ -7,10 +7,14 @@ import { NotFoundPage } from './ui/pages/NotFoundPage';
 import { QuestionDetailPage } from './ui/pages/QuestionDetailPage';
 import { QuizPage } from './ui/pages/QuizPage';
 import { QuizResultPage } from './ui/pages/QuizResultPage';
+import { QuizSetupPage } from './ui/pages/QuizSetupPage';
+import { useFontSizeSetting } from './ui/hooks/useFontSizeSetting';
 import { ServiceProvider, useServices } from './ui/ServiceContext';
 
 function RootLayout() {
   const { dataVersion } = useServices();
+  // 設定の文字の大きさを html の data-font-size に反映する（tokens.css。design.md 5.4）
+  useFontSizeSetting();
   // ほかのタブが新しい版で保存データを開いたら、この画面では読み書きせずに再読み込みを促す（design.md 3.4）
   const superseded = useSyncExternalStore(
     (listener) => dataVersion.subscribe(listener),
@@ -39,7 +43,8 @@ const router = createHashRouter([
     hydrateFallbackElement: <div className="page" aria-busy="true" />,
     children: [
       { index: true, element: <HomePage /> },
-      // 毎日使う画面（演習・結果・問題の詳細）は最初に読み込む（design.md 5.1）
+      // 毎日使う画面（出題条件・演習・結果・問題の詳細）は最初に読み込む（design.md 5.1）
+      { path: '/quiz/new', element: <QuizSetupPage /> },
       { path: '/quiz', element: <QuizPage /> },
       { path: '/quiz/result/:id', element: <QuizResultPage /> },
       { path: '/questions/:id', element: <QuestionDetailPage /> },

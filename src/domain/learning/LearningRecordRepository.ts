@@ -12,6 +12,8 @@ export interface LearningRecordRepository {
   findAnswers(): Promise<Answer[]>;
   /** その問題の回答（時刻の順） */
   findAnswersOf(id: QuestionId): Promise<Answer[]>;
+  /** 読み込めなかった（壊れた）回答のレコードの数を1回だけ報告する（以後は 0。ホームに「読み込めない記録がありました」を出す。design.md 3.3） */
+  takeSkippedCount(): Promise<number>;
   /** 回答を足すたびに（別のタブでの変更も）知らせる。戻り値で購読をやめる */
   subscribe(listener: () => void): () => void;
 }

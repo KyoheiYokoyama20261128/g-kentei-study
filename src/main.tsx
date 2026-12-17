@@ -23,6 +23,8 @@ const pdfReaderPromise: Promise<PdfReader | undefined> =
 
 void pdfReaderPromise.then((pdfReader) => {
   const services = createServices({ pdfReader, persistentStorage });
+  // 設定の文字の大きさは最初の描画の前に反映する（取り込み・設定の画面を直接開いたときの読み込みの間も。App の中でも追う）
+  document.documentElement.dataset.fontSize = services.settings.get().fontSize;
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <ErrorBoundary>

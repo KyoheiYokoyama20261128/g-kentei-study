@@ -21,12 +21,13 @@ test('知らない画面のアドレスは「ページが見つかりません�
   await expect(page).toHaveURL(/#\/$/);
 });
 
-test('文字の大きさの設定（html の data-font-size）で本文の大きさが変わる', async ({ page }) => {
-  await page.goto('./');
+test('設定の文字の大きさ（html の data-font-size）で本文の大きさが変わる', async ({ page }) => {
+  await page.goto('./#/settings');
+  await expect(page.getByRole('heading', { level: 1, name: '設定' })).toBeVisible();
   const bodySize = () => page.evaluate(() => getComputedStyle(document.body).fontSize);
   await expect.poll(bodySize).toBe('17px');
-  await page.evaluate(() => document.documentElement.setAttribute('data-font-size', 'large'));
+  await page.getByRole('radio', { name: '大', exact: true }).check();
   await expect.poll(bodySize).toBe('19px');
-  await page.evaluate(() => document.documentElement.setAttribute('data-font-size', 'xlarge'));
+  await page.getByRole('radio', { name: '特大' }).check();
   await expect.poll(bodySize).toBe('21px');
 });

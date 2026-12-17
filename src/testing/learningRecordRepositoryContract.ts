@@ -16,6 +16,7 @@ export function describeLearningRecordRepositoryContract(
       const repo = await create();
       expect(await repo.findAnswers()).toEqual([]);
       expect(await repo.findAnswersOf(q1.id)).toEqual([]);
+      expect(await repo.takeSkippedCount()).toBe(0);
     });
 
     it('足した回答を時刻の順に返す（足した順ではなく）', async () => {

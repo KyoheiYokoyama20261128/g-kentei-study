@@ -25,6 +25,11 @@ export class InMemoryQuizSessionRepository implements QuizSessionRepository {
     this.emit();
   }
 
+  /** メモリのレコードは壊れないので、いつも 0 */
+  async takeSkippedCount(): Promise<number> {
+    return 0;
+  }
+
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => {

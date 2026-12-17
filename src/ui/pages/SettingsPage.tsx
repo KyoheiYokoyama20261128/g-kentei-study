@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router';
+import type { FontSize } from '../../application/settings/SettingsStore';
 import { SUBJECT_NAMES } from '../../config/subjects';
 import type { Textbook } from '../../domain/question/Textbook';
+import { ChoiceChips, type ChipOption } from '../components/Chips';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LoadError } from '../components/LoadError';
 import { PageHeader } from '../components/PageHeader';
@@ -10,15 +12,22 @@ import { useTextbooks } from '../hooks/useTextbooks';
 import { FORWARD } from '../navigation';
 import { useServices } from '../ServiceContext';
 
+const FONT_SIZE_OPTIONS: readonly ChipOption<FontSize>[] = [
+  { value: 'standard', label: '標準' },
+  { value: 'large', label: '大' },
+  { value: 'xlarge', label: '特大' },
+];
+
 /**
- * S7 設定（design.md 5.3）。いまは教材データ（取り込み済みの冊・取り込み・削除）・この端末の保存・版。
- * 選択肢のシャッフル・文字の大きさは PR 9、試験日・バックアップは第2段階で足す
+ * S7 設定（design.md 5.3）。演習（選択肢のシャッフル）・表示（文字の大きさ）・教材データ（取り込み済みの冊・取り込み・削除）・
+ * この端末の保存・版。試験日・バックアップは第2段階で足す
  */
 export function SettingsPage() {
   return (
     <div className="page">
       <PageHeader title="設定" back={{ parent: '/', label: 'ホーム' }} />
       <main className="page__content">
+        <PreferenceSection />
         <TextbookSection />
         <StorageSection />
         <section className="section" aria-labelledby="settings-version-title">
@@ -29,6 +38,53 @@ export function SettingsPage() {
         </section>
       </main>
     </div>
+  );
+}
+
+/** 演習と表示: 選択肢のシャッフル（次に始める演習から。design.md 8.2 Q4）と文字の大きさ（すぐに変わる） */
+function PreferenceSection() {
+  const { settings } = useServices();
+  const current = useSyncExternalStore(
+    (listener) => settings.subscribe(listener),
+    () => settings.get(),
+  );
+  const shuffleId = useId();
+  const shuffleNoteId = useId();
+
+  return (
+    <section className="section" aria-labelledby="settings-preference-title">
+      <h2 id="settings-preference-title" className="section__title">
+        演習と表示
+      </h2>
+      <div className="settings-list">
+        <div className="settings-row switch-row">
+          <label htmlFor={shuffleId} className="switch-row__label">
+            選択肢をシャッフル
+          </label>
+          <input
+            id={shuffleId}
+            type="checkbox"
+            role="switch"
+            className="switch"
+            checked={current.shuffleChoices}
+            aria-describedby={shuffleNoteId}
+            onChange={(e) => settings.update({ shuffleChoices: e.target.checked })}
+          />
+        </div>
+        <p id={shuffleNoteId} className="settings-row settings-row--muted">
+          ア〜エの並びを演習ごとに入れ替えます。次に始める演習から変わります。
+        </p>
+        <div className="settings-row">
+          <ChoiceChips
+            legend="文字の大きさ"
+            name="settings-font-size"
+            options={FONT_SIZE_OPTIONS}
+            value={current.fontSize}
+            onChange={(fontSize) => settings.update({ fontSize })}
+          />
+        </div>
+      </div>
+    </section>
   );
 }
 

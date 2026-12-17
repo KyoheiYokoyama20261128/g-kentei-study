@@ -15,12 +15,14 @@ export interface IndexedDbQuizSessionRepositoryOptions {
 
 /**
  * IndexedDB の sessions ストアに保存する（design.md 3.1〜3.3）。演習（kind: 'practice'）だけを扱う（模試は第3段階）。
- * 件数が少ない（途中の1つと終わった数十件）のでメモリには持たない。壊れたレコードは読み飛ばして console.warn（ID だけ・1件につき1回）
+ * 件数が少ない（途中の1つと終わった数十件）のでメモリには持たない。壊れたレコードは読み飛ばして console.warn（ID だけ・1件につき1回）し、
+ * takeSkippedCount で報告する（同じレコードは1回だけ数える）
  */
 export class IndexedDbQuizSessionRepository implements QuizSessionRepository {
   private readonly listeners = new Set<() => void>();
   private unsubscribeChannel: (() => void) | null = null;
   private readonly warned = new Set<string>();
+  private pendingSkipped = 0;
   private readonly channel: ChangeChannel | undefined;
   private readonly logger: Pick<Console, 'warn'>;
 
@@ -61,6 +63,12 @@ export class IndexedDbQuizSessionRepository implements QuizSessionRepository {
     this.changed();
   }
 
+  async takeSkippedCount(): Promise<number> {
+    const count = this.pendingSkipped;
+    this.pendingSkipped = 0;
+    return count;
+  }
+
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
     this.unsubscribeChannel ??=
@@ -84,6 +92,7 @@ export class IndexedDbQuizSessionRepository implements QuizSessionRepository {
         const label = recordLabel(raw);
         if (this.warned.has(label)) continue;
         this.warned.add(label);
+        this.pendingSkipped++;
         this.logger.warn(`演習のレコードを読み飛ばしました: ${label}`, e instanceof Error ? e.message : '');
       }
     }
