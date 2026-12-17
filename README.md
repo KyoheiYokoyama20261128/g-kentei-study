@@ -21,6 +21,12 @@ npm run e2e              # 通しのテスト（Playwright。初回は npx playw
 npm run check:materials  # 教材が混ざっていないかの確認（コミットの前に必ず）
 ```
 
+### 実物の教材で確かめる（手元だけ）
+
+教材の PDF を `tests/fixtures/` に置いて `npx vitest run src/infrastructure/pdf/PdfJsReader.fixture.test.ts` を動かすと、
+1冊ごとに「150問すべて合格・冊の問題点なし」かを確かめる（置かなければ飛ばす。CI では常に飛ぶ）。
+`tests/fixtures/` と `*.pdf` は `.gitignore` 済みで、**コミットしない・どこにも送らない**。失敗の表示は科目コード・番号・種類だけで、教材の文は出さない。
+
 ## 公開
 
 `main` に入ると GitHub Actions（`.github/workflows/deploy.yml`）が教材チェック・lint・テスト・ビルドをしてから GitHub Pages に公開する。

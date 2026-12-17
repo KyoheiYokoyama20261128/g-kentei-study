@@ -40,7 +40,8 @@ export default tseslint.config(
     languageOptions: { ecmaVersion: 2022, sourceType: 'module', globals: globals.node },
   },
   {
-    files: ['vite.config.ts', 'playwright.config.ts', 'scripts/**/*.ts', 'e2e/**/*.ts'],
+    // Node で動かすテスト（*.node.test.ts・*.fixture.test.ts）は tsconfig.test-node.json で型を確かめる
+    files: ['vite.config.ts', 'playwright.config.ts', 'scripts/**/*.ts', 'e2e/**/*.ts', 'src/**/*.node.test.ts', 'src/**/*.fixture.test.ts'],
     languageOptions: { globals: globals.node },
   },
   {

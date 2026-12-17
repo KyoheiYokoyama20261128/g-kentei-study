@@ -1,6 +1,8 @@
 /// <reference types="vitest/config" />
 import { execSync } from 'node:child_process';
-import { defineConfig, type UserConfig } from 'vite';
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, normalize, sep } from 'node:path';
+import { defineConfig, type Plugin, type UserConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
@@ -9,7 +11,46 @@ const BASE = '/g-kentei-study/';
 /** アプリの色（ヘッダー・アイコンの背景。src/ui/styles/tokens.css の --color-header と同じ） */
 const THEME_COLOR = '#2d5aa0';
 
-// pdf.js の補助ファイルを pdfjs/ に置くプラグインは PR 4 で足す（design.md 6.2・7章）
+/**
+ * pdf.js が読み込む補助ファイル（日本語の文字の対応表 cmaps・標準フォント）を `pdfjs/` に置く（mochimono-check から。
+ * design.md 6.2）。取り込みでだけ使うので、オフライン用のキャッシュには入れない（design.md 4.1）。
+ * 文字を取り出すだけなので、画像の復号（wasm）・色（iccs）は置かない
+ */
+const PDFJS_DIR = join(process.cwd(), 'node_modules', 'pdfjs-dist');
+const PDFJS_ASSETS: Record<string, (name: string) => boolean> = {
+  cmaps: (n) => n.endsWith('.bcmap'),
+  standard_fonts: (n) => /\.(pfb|ttf)$/.test(n),
+};
+
+function pdfjsAssets(): Plugin {
+  const files = () =>
+    Object.entries(PDFJS_ASSETS).flatMap(([dir, keep]) =>
+      existsSync(join(PDFJS_DIR, dir)) ? readdirSync(join(PDFJS_DIR, dir)).filter(keep).map((name) => `${dir}/${name}`) : [],
+    );
+  return {
+    name: 'g-kentei-study-pdfjs-assets',
+    configureServer(server) {
+      const prefix = `${BASE}pdfjs/`;
+      server.middlewares.use((req, res, next) => {
+        const url = req.url?.split('?')[0] ?? '';
+        if (!url.startsWith(prefix)) return next();
+        const rel = normalize(decodeURIComponent(url.slice(prefix.length)));
+        const [dir, name] = rel.split(sep);
+        const keep = dir === undefined ? undefined : PDFJS_ASSETS[dir];
+        if (keep === undefined || name === undefined || rel.split(sep).length !== 2 || !keep(name)) return next();
+        const path = join(PDFJS_DIR, dir as string, name);
+        if (!existsSync(path) || !statSync(path).isFile()) return next();
+        res.setHeader('Content-Type', 'application/octet-stream');
+        createReadStream(path).pipe(res);
+      });
+    },
+    generateBundle() {
+      for (const file of files()) {
+        this.emitFile({ type: 'asset', fileName: `pdfjs/${file}`, source: readFileSync(join(PDFJS_DIR, file)) });
+      }
+    },
+  };
+}
 
 /** エラーの画面の「詳しい内容」に出すアプリの版（コミットの短い ID。design.md 5.5）。GitHub Actions では GITHUB_SHA */
 function buildId(): string {
@@ -27,6 +68,7 @@ const config = {
   define: { __APP_BUILD_ID__: JSON.stringify(buildId()) },
   plugins: [
     react(),
+    pdfjsAssets(),
     VitePWA({
       // 新しい版を公開したら、次に開いたときに自動で切り替える。問題と記録は IndexedDB にあり、回答は答えるたびに
       // 保存しているので、切り替えで失われない（design.md 5.5）

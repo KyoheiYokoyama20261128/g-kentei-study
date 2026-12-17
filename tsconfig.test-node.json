@@ -1,0 +1,10 @@
+{
+  // Node で動かすテスト（pdf.js の Node 版で PDF を読む・tests/fixtures の実物を読む）。アプリのコードと同じ設定に Node の型を足す
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.test-node.tsbuildinfo",
+    "types": ["vite/client", "vite-plugin-pwa/client", "node"]
+  },
+  "include": ["src/**/*.node.test.ts", "src/**/*.fixture.test.ts", "src/vite-env.d.ts"],
+  "exclude": []
+}

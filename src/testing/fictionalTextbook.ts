@@ -155,7 +155,8 @@ export interface FictionalTextbookOptions {
 
 // ---- 文字の幅と折り返し ----
 
-function charWidth(char: string, size: number): number {
+/** 架空の教材の1文字の幅（pt）。英数字は 0.55 文字分、空白は 0.3 文字分（testing/minimalPdf.ts で PDF にするときも同じ幅にする） */
+export function charWidth(char: string, size: number): number {
   if (char === ' ') return size * 0.3;
   return /[\x21-\x7e]/.test(char) ? size * 0.55 : size;
 }

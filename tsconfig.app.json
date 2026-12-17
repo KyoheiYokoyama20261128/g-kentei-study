@@ -18,5 +18,7 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  // Node の API を使うテスト（PDF のファイルを読むなど）は tsconfig.test-node.json で（アプリに Node の型を混ぜない）
+  "exclude": ["src/**/*.node.test.ts", "src/**/*.fixture.test.ts"]
 }
