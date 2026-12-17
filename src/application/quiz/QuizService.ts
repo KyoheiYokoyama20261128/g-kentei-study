@@ -9,7 +9,7 @@ import type { QuestionId } from '../../domain/question/QuestionId';
 import type { QuestionRepository } from '../../domain/question/QuestionRepository';
 import { countMatching, selectQuestions } from '../../domain/quiz/QuestionSelector';
 import type { QuizCriteria } from '../../domain/quiz/QuizCriteria';
-import { QuizSession } from '../../domain/quiz/QuizSession';
+import { QuizSession, type RetryOrigin } from '../../domain/quiz/QuizSession';
 import type { QuizSessionRepository } from '../../domain/quiz/QuizSessionRepository';
 import type { Clock } from '../../domain/shared/Clock';
 import { DomainError } from '../../domain/shared/errors';
@@ -49,20 +49,24 @@ export class QuizService {
     return this.serial.run(async () => {
       const [questions, answers] = await Promise.all([this.questions.findAll(), this.records.findAnswers()]);
       const questionIds = selectQuestions(questions, LearningRecords.from(answers), criteria, this.random);
-      const shuffle = this.settings.get().shuffleChoices;
-      const now = this.clock.now();
-      const session = QuizSession.start({
-        id: this.ids.generate(),
-        criteria,
-        questionIds,
-        choiceOrders: questionIds.map(() => (shuffle ? ChoiceOrder.shuffled(this.random) : ChoiceOrder.identity())),
-        now,
-      });
-      const previous = await this.sessions.findActive();
-      if (previous !== null) await this.sessions.save(previous.finish(now));
-      await this.sessions.save(session);
-      await this.sessions.prune(FINISHED_SESSIONS_KEEP);
-      return session;
+      return this.begin(criteria, questionIds, null);
+    });
+  }
+
+  /**
+   * 結果の画面から、その演習で間違えた問題・とばした問題だけをもう一度（出題の順は元の演習のまま。
+   * 選択肢の表示の順は設定で決め直す）。問題が無い（取り込みを消した科目だけ）なら ValidationError
+   */
+  retry(sessionId: string, which: RetryOrigin['which']): Promise<QuizSession> {
+    return this.serial.run(async () => {
+      const origin = await this.openSession(sessionId);
+      const ids = which === 'wrong' ? origin.wrongIds() : origin.skippedIds();
+      const found = await this.questions.findByIds(ids);
+      return this.begin(
+        origin.criteria,
+        ids.filter((id) => found.has(id)),
+        { sessionId, which },
+      );
     });
   }
 
@@ -79,6 +83,11 @@ export class QuizService {
   /** 問題（取り込みを消した科目などで無ければ null） */
   questionOf(id: QuestionId): Promise<Question | null> {
     return this.questions.findById(id);
+  }
+
+  /** 見つかった問題だけ（結果の画面の一覧） */
+  questionsOf(ids: readonly QuestionId[]): Promise<Map<QuestionId, Question>> {
+    return this.questions.findByIds(ids);
   }
 
   /**
@@ -116,6 +125,28 @@ export class QuizService {
     return () => {
       for (const unsubscribe of unsubscribes) unsubscribe();
     };
+  }
+
+  /**
+   * 新しい演習を保存する（serial の中で呼ぶ）。選択肢の表示の順は設定（シャッフル）で決める。
+   * 途中の演習があれば終わったものにし、終わった演習は新しい順に残す数だけ残す
+   */
+  private async begin(criteria: QuizCriteria, questionIds: readonly QuestionId[], retryOf: RetryOrigin | null): Promise<QuizSession> {
+    const shuffle = this.settings.get().shuffleChoices;
+    const now = this.clock.now();
+    const session = QuizSession.start({
+      id: this.ids.generate(),
+      criteria,
+      retryOf,
+      questionIds,
+      choiceOrders: questionIds.map(() => (shuffle ? ChoiceOrder.shuffled(this.random) : ChoiceOrder.identity())),
+      now,
+    });
+    const previous = await this.sessions.findActive();
+    if (previous !== null) await this.sessions.save(previous.finish(now));
+    await this.sessions.save(session);
+    await this.sessions.prune(FINISHED_SESSIONS_KEEP);
+    return session;
   }
 
   /** 進めて、問題が見つからない位置（取り込みを消した科目など）はとばす（design.md 2.8） */

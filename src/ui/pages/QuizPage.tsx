@@ -1,0 +1,223 @@
+import { useEffect, useRef, useState, type Ref } from 'react';
+import { Link, useNavigate } from 'react-router';
+import type { ChoiceKey } from '../../domain/question/ChoiceKey';
+import type { Question } from '../../domain/question/Question';
+import type { QuizSession } from '../../domain/quiz/QuizSession';
+import { AnswerVerdict } from '../components/AnswerVerdict';
+import { BottomActionBar } from '../components/BottomActionBar';
+import { ChoiceButton, type ChoiceMark } from '../components/ChoiceButton';
+import { ExplanationList } from '../components/ExplanationList';
+import { CloseIcon } from '../components/icons';
+import { LoadError } from '../components/LoadError';
+import { PageHeader } from '../components/PageHeader';
+import { ProgressBar } from '../components/ProgressBar';
+import { StatusMessage } from '../components/StatusMessage';
+import { errorMessage } from '../format/errorMessage';
+import { questionMetaText, sourceLabelText } from '../format/quiz';
+import { useActiveQuiz } from '../hooks/useActiveQuiz';
+import { useElapsed } from '../hooks/useElapsed';
+import { useGoBack } from '../navigation';
+
+const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+
+/**
+ * S3 演習（design.md 5.3）。1つの画面の中で問題を切り替える（いまの問題はセッションにあり、URL には入れない）。
+ * タップで即採点して解説を出し、［次へ］はいつでも押せる。答える前の下のボタンは［とばす］（記録しない）。
+ * 最後の問題を終えたら結果の画面へ。×でいつでもホームに戻る（答えた分も位置も保存済み）
+ */
+export function QuizPage() {
+  const { state, run } = useActiveQuiz();
+  const navigate = useNavigate();
+  const close = useGoBack('/');
+  const [pending, setPending] = useState(false);
+  /** 失敗した操作と、そのときの位置（位置が変わったら出さない） */
+  const [failure, setFailure] = useState<{ at: string | null; error: unknown } | null>(null);
+  /** 答えた直後の位置（結果の行へフォーカスを移す） */
+  const [answeredAt, setAnsweredAt] = useState<string | null>(null);
+  const verdictRef = useRef<HTMLDivElement>(null);
+
+  const view = state.status === 'ready' ? state.data : null;
+  const session = view !== null && !view.session.isFinished() ? view.session : null;
+  const positionKey = session === null ? null : `${session.id}:${session.position}`;
+  const elapsed = useElapsed(positionKey);
+
+  // 次の問題に変わったら、問題の先頭（画面の一番上）を出す
+  useEffect(() => {
+    if (positionKey !== null) window.scrollTo(0, 0);
+  }, [positionKey]);
+
+  // 答えた直後は、結果の行が見えるように少しだけ送り、読み上げのフォーカスを移す
+  const justAnswered = answeredAt !== null && answeredAt === positionKey;
+  useEffect(() => {
+    if (!justAnswered) return;
+    const element = verdictRef.current;
+    element?.focus({ preventScroll: true });
+    element?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
+  }, [justAnswered]);
+
+  const act = async (action: Parameters<typeof run>[0]): Promise<QuizSession | null> => {
+    if (pending) return null;
+    setPending(true);
+    setFailure(null);
+    try {
+      const updated = await run(action);
+      if (updated.isFinished()) void navigate(`/quiz/result/${updated.id}`, { replace: true });
+      return updated;
+    } catch (error) {
+      setFailure({ at: positionKey, error });
+      return null;
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const choose = async (key: ChoiceKey) => {
+    if (session === null) return;
+    const at = positionKey;
+    const ms = elapsed();
+    if ((await act((quiz) => quiz.answer(session.id, key, ms))) !== null) setAnsweredAt(at);
+  };
+  const error = failure !== null && failure.at === positionKey ? failure.error : null;
+
+  const header = (
+    <PageHeader
+      title={session === null ? '演習' : `${session.position + 1} / ${session.questionIds.length}`}
+      leading={
+        <button type="button" className="header-button header-button--icon" onClick={close} aria-label="演習を中断してホームへ">
+          <CloseIcon />
+        </button>
+      }
+    />
+  );
+
+  if (state.status === 'loading' || (view !== null && view.session.isFinished())) {
+    return (
+      <div className="page">
+        {header}
+        <main className="page__content" aria-busy="true" />
+      </div>
+    );
+  }
+  if (state.status === 'error') {
+    return (
+      <div className="page">
+        {header}
+        <main className="page__content">
+          <LoadError error={state.error} />
+        </main>
+      </div>
+    );
+  }
+  if (session === null) {
+    return (
+      <div className="page">
+        {header}
+        <main className="page__content">
+          <StatusMessage>
+            <p>途中の演習はありません。</p>
+            <Link to="/" replace className="button button--primary">
+              ホームへ
+            </Link>
+          </StatusMessage>
+        </main>
+      </div>
+    );
+  }
+
+  const result = session.currentResult();
+  const answered = result?.kind === 'answered';
+  const question = view!.question;
+  const nextLabel = session.isLast() ? '結果を見る' : '次へ';
+
+  return (
+    <div className="page page--with-bar">
+      {header}
+      <ProgressBar value={session.position + (answered ? 1 : 0)} max={session.questionIds.length} />
+      <main className="page__content quiz">
+        {question === null ? (
+          <StatusMessage>
+            <p>この問題は見つかりません（教材を削除した科目の問題です）。とばして次へ進めます。</p>
+          </StatusMessage>
+        ) : (
+          <QuestionBody
+            // 問題ごとに作り直す（前の問題の選択肢のボタンを次の問題に使い回さない）
+            key={positionKey}
+            question={question}
+            session={session}
+            chosenKey={answered ? result.chosenKey : null}
+            pending={pending}
+            onChoose={(key) => void choose(key)}
+            verdictRef={verdictRef}
+          />
+        )}
+        {error !== null && (
+          <p className="form-error form-error--block" role="alert">
+            {errorMessage(error)}
+          </p>
+        )}
+      </main>
+      <BottomActionBar>
+        {answered ? (
+          <button type="button" className="button button--primary" disabled={pending} onClick={() => void act((quiz) => quiz.next(session.id))}>
+            {nextLabel}
+          </button>
+        ) : (
+          <button type="button" className="button button--secondary" disabled={pending} onClick={() => void act((quiz) => quiz.skip(session.id))}>
+            とばす
+          </button>
+        )}
+      </BottomActionBar>
+    </div>
+  );
+}
+
+function QuestionBody({
+  question,
+  session,
+  chosenKey,
+  pending,
+  onChoose,
+  verdictRef,
+}: {
+  question: Question;
+  session: QuizSession;
+  chosenKey: ChoiceKey | null;
+  pending: boolean;
+  onChoose: (key: ChoiceKey) => void;
+  verdictRef: Ref<HTMLDivElement>;
+}) {
+  const order = session.currentOrder();
+  const answered = chosenKey !== null;
+  const markOf = (key: ChoiceKey): ChoiceMark => {
+    if (!answered) return 'none';
+    if (key === question.correctKey) return 'correct';
+    return key === chosenKey ? 'chosen-wrong' : 'none';
+  };
+  return (
+    <>
+      <p className="quiz__meta">{questionMetaText(question)}</p>
+      <p className="quiz__stem">{question.stem}</p>
+      <ol className="choice-list" aria-label="選択肢">
+        {order.keys.map((key) => (
+          <li key={key}>
+            <ChoiceButton
+              label={order.labelOf(key)}
+              text={question.choice(key).text}
+              mark={markOf(key)}
+              sourceLabel={sourceLabelText(key, order)}
+              answered={answered}
+              disabled={pending}
+              onChoose={() => onChoose(key)}
+            />
+          </li>
+        ))}
+      </ol>
+      {answered && (
+        <>
+          <AnswerVerdict ref={verdictRef} isCorrect={question.isCorrect(chosenKey)} correctLabel={order.labelOf(question.correctKey)} />
+          <ExplanationList blocks={question.explanationsInReadingOrder(chosenKey, order)} order={order} syllabusNote={question.syllabusNote} />
+        </>
+      )}
+    </>
+  );
+}

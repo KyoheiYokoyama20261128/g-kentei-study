@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import { ChoiceOrder } from '../../domain/question/ChoiceOrder';
+import { answerTo } from '../../testing/answers';
+import { fictionalQuestionModel } from '../../testing/fictionalTextbook';
+import { testCriteria } from '../../testing/quizSessions';
+import {
+  answerHistoryText,
+  criteriaText,
+  elapsedText,
+  explanationHeading,
+  percentText,
+  positionText,
+  questionMetaText,
+  resultSummary,
+  retryLabel,
+  sessionTitle,
+  sourceLabelText,
+  verdict,
+} from './quiz';
+
+describe('criteriaText / sessionTitle', () => {
+  it('科目・難易度・対象・順番を短く', () => {
+    expect(criteriaText(testCriteria())).toBe('全科目');
+    expect(criteriaText(testCriteria({ subjects: ['GK02'], status: 'unanswered', order: 'shuffled' }))).toBe('機械学習・未回答・シャッフル');
+    expect(criteriaText(testCriteria({ subjects: ['GK01', 'GK06'], difficulties: ['basic', 'advanced'] }))).toBe('基礎・歴史・法規・倫理・基礎・応用');
+    expect(criteriaText(testCriteria({ subjects: ['GK01', 'GK02', 'GK03'] }))).toBe('3科目');
+  });
+
+  it('やり直しの演習は何のやり直しか', () => {
+    const criteria = testCriteria({ subjects: ['GK02'] });
+    expect(sessionTitle({ criteria, retryOf: null })).toBe('機械学習');
+    expect(sessionTitle({ criteria, retryOf: { sessionId: 's', which: 'wrong' } })).toBe('間違えた問題をもう一度');
+    expect(sessionTitle({ criteria, retryOf: { sessionId: 's', which: 'skipped' } })).toBe('とばした問題');
+  });
+
+  it('やり直しのボタンは数を入れて短く', () => {
+    expect(retryLabel('wrong', 3)).toBe('間違えた3問をもう一度');
+    expect(retryLabel('skipped', 12)).toBe('とばした12問を解く');
+  });
+});
+
+describe('演習の表示', () => {
+  const question = fictionalQuestionModel('GK02', 4); // 番号 4 は標準・正答は c
+
+  it('進み具合・問題の上の行', () => {
+    expect(positionText({ position: 11, questionIds: Array.from({ length: 30 }) as never })).toBe('12 / 30問目');
+    expect(questionMetaText(question)).toBe(`GK02・${question.majorCategory}・標準`);
+  });
+
+  it('採点の結果は記号と文字（読み上げの文も）', () => {
+    expect(verdict(true, 'ウ')).toEqual({ mark: '○', title: '正解', detail: '', spoken: '正解' });
+    expect(verdict(false, 'ウ')).toEqual({ mark: '✗', title: '不正解', detail: '正解は ウ', spoken: '不正解。正解はウ' });
+  });
+
+  it('解説の見出しは表示の記号で、シャッフルしたら教材の記号を添える', () => {
+    const order = ChoiceOrder.parse('cabd'); // 表示のア＝教材のウ（正解）
+    const blocks = question.explanationsInReadingOrder('a', order);
+    expect(blocks.map((b) => explanationHeading(b, order))).toEqual(['イ（あなたの回答）の解説', 'ア（正解）の解説', '総合解説', 'ウの解説', 'エの解説']);
+    expect(explanationHeading(question.explanationsInReadingOrder('c', order)[0]!, order)).toBe('ア（正解）の解説');
+    expect(sourceLabelText('c', order)).toBe('教材ではウ');
+    expect(sourceLabelText('c', ChoiceOrder.identity())).toBeNull();
+  });
+});
+
+describe('結果・履歴', () => {
+  it('結果の要約（割合は四捨五入、とばした問題が無ければ出さない）', () => {
+    expect(resultSummary({ total: 30, answered: 28, correct: 24, skipped: 2 })).toEqual({ score: '30問中 24問 正解（80%）', skipped: 'とばした 2問' });
+    expect(resultSummary({ total: 3, answered: 3, correct: 2, skipped: 0 })).toEqual({ score: '3問中 2問 正解（67%）', skipped: null });
+    expect(percentText(0, 0)).toBe('—');
+  });
+
+  it('所要時間', () => {
+    expect(elapsedText(41_250)).toBe('41秒');
+    expect(elapsedText(65_000)).toBe('1分05秒');
+    expect(elapsedText(600_000)).toBe('10分00秒');
+  });
+
+  it('回答の履歴は端末の日時と、選んだ肢の教材の記号', () => {
+    const question = fictionalQuestionModel('GK02', 4);
+    const answer = answerTo(question, { at: '2026-12-17T11:03:00.000Z', chosenKey: 'b', elapsedMs: 41_000 });
+    expect(answerHistoryText(answer)).toEqual({ when: '12/17 20:03', mark: '✗', result: '不正解', detail: 'イを選択・41秒' });
+  });
+});

@@ -4,7 +4,7 @@ import type { Difficulty } from '../../domain/question/Difficulty';
 import type { QuestionId } from '../../domain/question/QuestionId';
 import type { SubjectCode } from '../../domain/question/SubjectCode';
 import { quizCriteria, type QuizCriteria, type QuizOrder, type QuizStatus } from '../../domain/quiz/QuizCriteria';
-import { QuizSession, type SessionResult } from '../../domain/quiz/QuizSession';
+import { QuizSession, type RetryOrigin, type SessionResult } from '../../domain/quiz/QuizSession';
 import { CorruptDataError } from './errors';
 import {
   asCorrupt,
@@ -40,6 +40,11 @@ export interface QuizSessionRecord {
   readonly id: string;
   readonly kind: typeof PRACTICE_KIND;
   readonly criteria: QuizCriteriaRecord;
+  /**
+   * やり直しの演習の元（`{ sessionId, which: 'wrong' | 'skipped' }`）か null。
+   * PR 8 で足した項目で、無いレコード（PR 7 の版で保存したもの）は null として読む（足しただけなので版は上げない）
+   */
+  readonly retryOf: { readonly sessionId: string; readonly which: string } | null;
   readonly questionIds: readonly string[];
   /** 問題ごとの選択肢の表示の順（"cabd"） */
   readonly choiceOrders: readonly string[];
@@ -93,11 +98,18 @@ function resultFromRaw(raw: unknown, path: string): SessionResult | null {
   };
 }
 
+function retryOriginFromRaw(raw: unknown, path: string): RetryOrigin | null {
+  if (raw === undefined || raw === null) return null;
+  if (!isRecord(raw)) throw new CorruptDataError(`${path} の形式が不正です`);
+  return { sessionId: requireString(raw, 'sessionId', path), which: requireString(raw, 'which', path) as RetryOrigin['which'] };
+}
+
 export function sessionToRecord(session: QuizSession): QuizSessionRecord {
   return {
     id: session.id,
     kind: PRACTICE_KIND,
     criteria: criteriaToRecord(session.criteria),
+    retryOf: session.retryOf === null ? null : { sessionId: session.retryOf.sessionId, which: session.retryOf.which },
     questionIds: [...session.questionIds],
     choiceOrders: session.choiceOrders.map((order) => order.toString()),
     results: session.results.map(resultToRecord),
@@ -116,6 +128,7 @@ export function sessionFromRecord(raw: unknown): QuizSession {
   const snapshot = {
     id: requireString(raw, 'id', path),
     criteria: criteriaFromRaw(raw.criteria, `${path}.criteria`),
+    retryOf: retryOriginFromRaw(raw.retryOf, `${path}.retryOf`),
     questionIds: requireStringArray(raw, 'questionIds', path) as QuestionId[],
     choiceOrders: requireStringArray(raw, 'choiceOrders', path).map((text) => asCorrupt(path, () => ChoiceOrder.parse(text))),
     results: requireArray(raw, 'results', path).map((r, i) => resultFromRaw(r, `${path}.results[${i}]`)),

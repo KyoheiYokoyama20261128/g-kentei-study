@@ -126,8 +126,8 @@ g-kentei-study/
     ├── vite-env.d.ts
     │
     ├── config/                   # 調整できる定数（画面・出題の既定値など）
-    │   ├── subjects.ts           # 科目コードと科目名（GK01〜GK06。要件の一覧）
-    │   ├── quiz.ts               # 終わった演習を残す数・（PR 9）問題数の選択肢など
+    │   ├── subjects.ts           # 科目コードと科目名（GK01〜GK06。要件の一覧）・狭い場所に出す短い名前
+    │   ├── quiz.ts               # 終わった演習を残す数・「すぐに解く」の問題数・（PR 9）問題数の選択肢など
     │   ├── (第3段階) mockExamPresets.ts   # 145問100分・58問40分・29問20分
     │   ├── (第3段階) reviewIntervals.ts   # 1・3・7・14・30日
     │   └── (第3段階) diagnosisRules.ts    # 提案のしきい値
@@ -236,17 +236,16 @@ g-kentei-study/
         │   ├── (第2段階) NotebookPage.tsx
         │   └── (第3段階) MockExamSetupPage / MockExamPage / MockExamResultPage / StatsPage
         ├── components/
-        │   ├── QuestionView.tsx      # 問題文と選択肢
-        │   ├── ChoiceButton.tsx
-        │   ├── AnswerVerdict.tsx     # ○ 正解 / × 不正解（色・記号・文字）
-        │   ├── ExplanationList.tsx   # 肢ごとの解説・総合解説
-        │   ├── ContinueCard.tsx / SubjectCard.tsx / ProgressBar.tsx / FilterChips.tsx
+        │   ├── ChoiceButton.tsx      # 選択肢の行（行全体がボタン。答えた後は ○ 正解・✗ あなたの回答・教材の記号）
+        │   ├── AnswerVerdict.tsx     # ○ 正解 / ✗ 不正解（色・記号・文字。読み上げの文）
+        │   ├── ExplanationList.tsx   # 肢ごとの解説・総合解説（読む順。5.3 S3）
+        │   ├── ContinueCard.tsx / QuickStartCard.tsx / SubjectCard.tsx / ProgressBar.tsx / （PR 9）FilterChips.tsx
         │   ├── ImportReportView.tsx  # 取り込みの冊ごとの結果（✓ ⚠ ？ ✗・番号と理由・科目の選択・同じ科目）
         │   ├── LoadError.tsx / DataVersionScreen.tsx # 読み込めない（新しい版のデータ・保存できない）・ほかのタブが新しい版で開いた
         │   ├── Modal.tsx / ConfirmDialog.tsx / BottomActionBar.tsx / PageHeader.tsx
         │   ├── ErrorBoundary.tsx / ErrorDetails.tsx / StatusMessage.tsx / icons.tsx
-        ├── format/                   # 表示専用の整形（割合・時間・問題点の文言・難易度の名前など）
-        ├── hooks/                    # useQuizSession・useLearningOverview・useTextbooks・useNow・useElapsed など。importBooks.ts（取り込みの画面の状態）
+        ├── format/                   # 表示専用の整形（割合・時間・問題点の文言・難易度の名前など。演習・結果・詳細の文言は quiz.ts）
+        ├── hooks/                    # useActiveQuiz（途中の演習と今の問題）・useLoad（読み込みと変更の通知での読み直し）・useTextbooks・useElapsed（elapsedTimer.ts）・（PR 9）useLearningOverview・useNow など。importBooks.ts（取り込みの画面の状態）
         ├── staleVersion.ts           # 新しい版の公開後に一度だけ読み込み直す
         ├── ServiceContext.tsx
         └── styles/                   # tokens.css（色・文字の大きさ・ダークモード）・base.css・components.css
@@ -453,6 +452,8 @@ export interface ReviewPolicy {
 | `order` | `'sequential' \| 'shuffled'` | 順番どおり（科目 → 番号）／シャッフル |
 | `limit` | `number \| null` | 問題数（null はすべて） |
 
+- `quickStartCriteria(unansweredCount, limit)`: ホームの「すぐに解く」の条件（5.3 S1）。未回答があれば全科目の未回答から順番どおりに `limit` 問（続きの未回答から出る）、未回答が無ければ全科目からシャッフルで `limit` 問。`limit` は `QUICK_START_LIMIT`（`src/config/quiz.ts`。10問）。
+
 #### `QuestionSelector`
 ```ts
 /** 条件に合う問題を選び、出題の順に並べる。乱数は注入する（テストでは決まった乱数） */
@@ -470,6 +471,7 @@ export function countMatching(questions, records, criteria): number;  // 「該�
 |---|---|---|
 | `id` | `string` | UUID |
 | `criteria` | `QuizCriteria` | 始めたときの条件（「続きから」のカードに出す） |
+| `retryOf` | `{ sessionId, which: 'wrong' \| 'skipped' } \| null` | 結果の画面からのやり直しなら、元の演習と種類（「続きから」のカードの見出しを「間違えた問題をもう一度」などにする） |
 | `questionIds` | `readonly QuestionId[]` | 始めたときに決めた出題の順 |
 | `choiceOrders` | `readonly ChoiceOrder[]` | 問題ごとの表示の順（始めたときに決める。再開しても同じ順） |
 | `results` | `readonly (SessionResult \| null)[]` | 位置ごとの結果。`{ kind: 'answered', answerId, chosenKey, isCorrect }` か `{ kind: 'skipped' }` |
@@ -479,7 +481,7 @@ export function countMatching(questions, records, criteria): number;  // 「該�
 
 | メソッド | 説明 |
 |---|---|
-| `static start({ id, criteria, questionIds, choiceOrders, now })` | 0問なら `ValidationError` |
+| `static start({ id, criteria, retryOf?, questionIds, choiceOrders, now })` | 0問なら `ValidationError` |
 | `static restore(snapshot)` / `toSnapshot()` | 保存した形から（数・位置・ID・結果の形を確かめる。合わなければ `ValidationError`） |
 | `currentId()` / `currentOrder()` / `currentResult()` | いまの問題・表示の順・結果（答え済みなら再開したときも解説の状態で出す） |
 | `answer(answer: Answer, now)` | いまの位置に結果を入れる。答え済みの位置なら `DomainError`（答えは変えられない） |
@@ -566,6 +568,7 @@ export class QuizService {
   activeSession(): Promise<QuizSession | null>;
   session(id: string): Promise<QuizSession | null>;       // 終わったものも（結果の画面）
   questionOf(id: QuestionId): Promise<Question | null>;
+  questionsOf(ids: readonly QuestionId[]): Promise<Map<QuestionId, Question>>;  // 結果の画面の一覧（見つかったものだけ）
   answer(sessionId: string, chosenKey: ChoiceKey, elapsedMs: number): Promise<QuizSession>;
   skip(sessionId: string): Promise<QuizSession>;
   next(sessionId: string): Promise<QuizSession>;
@@ -576,7 +579,7 @@ export class QuizService {
 - `answer` は回答（`Answer`）を先に保存し、次にセッションを保存する。間でアプリが閉じても回答は失われない（再開すると同じ問題がまだ答えていない状態で出るだけ）。
 - 問題が見つからない ID（取り込みを消した科目など）は、セッションを進めるとき（`next`・`skip`）に「とばした」にして飛ばす。再開したときに今の問題が無ければ、演習の画面が「問題が見つかりません」と［とばす］を出す（PR 8）。
 - `start` は途中の演習を終わったものにしてから新しいセッションを保存し、終わった演習を新しい順に `FINISHED_SESSIONS_KEEP`（`src/config/quiz.ts`。30件）だけ残す（`prune`）。
-- `retry` は結果の画面（S4）と一緒に PR 8 で足す（やり直しの演習の条件の出し方を画面と一緒に決める）。
+- `retry` は元の演習の `wrongIds()`・`skippedIds()` のうち、今ある問題だけを元の順のまま出す新しい演習を始める（`start` と同じく途中の演習を終わりにし、残す数で切る）。条件は元の演習の `criteria` を引き継ぎ、`retryOf` に元の演習と種類を入れる。選択肢の表示の順は設定（シャッフル）で決め直す。問題が1問も無ければ `ValidationError`。
 
 #### `LearningService`
 - `overview(): Promise<LearningOverview>`（ホームの科目の一覧）、`recordOf(id)`（問題の詳細の履歴）。
@@ -733,6 +736,7 @@ export class StorageUnavailableError extends Error {}
 {
   "id": "0b9e…", "kind": "practice",
   "criteria": { "subjects": ["GK02"], "difficulties": [], "status": "unanswered", "order": "shuffled", "limit": 10 },
+  "retryOf": null,
   "questionIds": ["GK02-0003", "GK02-0017", "…"],
   "choiceOrders": ["cabd", "abcd", "…"],
   "results": [{ "kind": "answered", "answerId": "6f1c…", "chosenKey": "b", "isCorrect": false }, null, "…"],
@@ -740,6 +744,7 @@ export class StorageUnavailableError extends Error {}
   "startedAt": "…", "updatedAt": "…", "finishedAt": null
 }
 ```
+- `retryOf` は結果の画面からのやり直しなら `{ "sessionId": "…", "which": "wrong" }`（`"skipped"` も）。PR 8 で足した項目で、項目が無いレコード（PR 7 の版で保存したもの）は `null` として読む。読み方を広げただけなので DB の版は上げない。
 
 `bookmarks`（第2段階）
 ```json
@@ -1089,6 +1094,9 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 └──────────────────────────────────┘
 ```
 - 教材が1冊も無いときは、続きからの代わりに「まず教材の PDF を取り込みます。解析はこの端末の中だけで行います」と［教材を取り込む］。
+- 「続きから」のカードの見出しは始めたときの条件（「全科目・未回答」。3科目以上は「3科目」）。結果の画面からのやり直しなら「間違えた問題をもう一度」「とばした問題」。カード全体が S3 へのリンク。
+- 途中の演習が無いときは「すぐに解く」のカード（条件は `quickStartCriteria`。2.5）。［始める］で演習を始めて S3 へ。PR 8 では科目の一覧の上の仮の入り口で、PR 9 で出題条件（S2）と［問題を解く］・科目の進み具合と正答率を足す。
+- カードと科目の一覧は、両方を読み終えてから出す（後からカードが出て一覧が下にずれないように）。
 - 正答率は「回答済みの問題のうち、最新の回答が正解の割合」（8.2 Q12）。回答が無ければ「—」。
 - 科目のカードをタップすると、その科目を選んだ S2 を開く。
 
@@ -1130,6 +1138,9 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 │ [ とばす ]                           │ 下部に固定（答える前）
 └──────────────────────────────────┘
 ```
+- ヘッダーの「×」（読み上げでは「演習を中断してホームへ」）は履歴を1つ戻る（直接開いたときはホームへ）。見出しは「12 / 30」。
+- 今の問題が見つからない（教材を削除した科目の問題）ときは「この問題は見つかりません（教材を削除した科目の問題です）。とばして次へ進めます。」と［とばす］。途中の演習が無いのに開いたら「途中の演習はありません。」と［ホームへ］。
+- 問題ごとに選択肢のボタンを作り直す（前の問題のボタンを次の問題に使い回さない。続けて押したときに前の問題のつもりで次の問題に答えないように）。保存に失敗したら、その問題の下にエラーを出し、もう一度押せる。
 
 #### S3 演習（答えた後。同じ画面のまま）
 ```
@@ -1151,21 +1162,45 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 └──────────────────────────────────┘
 ```
 - タップした瞬間に採点し、選択肢は答えたあと押せなくする（答えは変えられない）。結果の行が見えるように少しだけ自動で送る（`prefers-reduced-motion` なら即座に）。読み上げでは結果の行にフォーカスを移し、「不正解。正解はウ」と読ませる。
-- 解説の順（①〜④）はドメインの `explanationsInReadingOrder` で決める（8.2 Q5）。
+- 解説の順（①〜④）はドメインの `explanationsInReadingOrder` で決める（8.2 Q5）。見出しは表示の記号で「ア（あなたの回答）の解説」「ウ（正解）の解説」（正解したときも「（正解）」）「総合解説」「イの解説」。シャッフルしているときは見出しにも「（教材ではイ）」を添える。
+- 正解の肢は緑の実線の枠＋「○ 正解」、選んだ誤りの肢は赤の破線の枠＋「✗ あなたの回答」（色の見分けにくい人にも線の形と文字で分かるように）。
 - 選択肢をシャッフルしているとき（表示の順が教材と違うとき）は、答えた後に各肢へ「教材ではイ」を小さく添える（総合解説が教材の記号で肢を指していても追えるように。8.2 Q4）。
 - 最後の問題では［次へ］の代わりに［結果を見る］。
 - 所要時間は問題を表示してから選ぶまで。アプリが裏に回っていた時間は除く（`useElapsed`。`visibilitychange` で止める）。再開したときは、表示し直した時点から数える。
 
 #### S4 演習の結果
 ```
-│ 30問中 24問 正解（80%）  とばした 2問   │
-│ ┌ ○ GK02-0003 架空の大分類A・標準 ┐    │ タップで S5
-│ ┌ × GK02-0017 …                 ┐    │
+│ 30問中 24問 正解（80%）                │
+│ とばした 2問                           │
+│ [ とばした2問を解く ]                   │ 間違いととばしたが両方あるときだけ
+│ ┌ ○ GK02-0003 架空の大分類A・標準  正解 ┐ │ タップで S5
+│ ┌ ✗ GK02-0017 …              不正解 ┐ │
+│ ┌ − GK02-0021 …              とばした ┐ │
 │ …                                     │
 ├──────────────────────────────────┤
-│ [ 間違えた問題をもう一度 ] [ ホームへ ]   │
+│ [ ホームへ ] [ 間違えた4問をもう一度 ]    │ 主な操作は右で幅を多めに
 ```
-- 一覧の行には問題 ID・分類・難易度だけを出す（問題文の頭は出さない。画面が詰まるため）。
+- 一覧の行には問題 ID・分類・難易度だけを出す（問題文の頭は出さない。画面が詰まるため）。記号と文字は ○ 正解・✗ 不正解・− とばした・・ 未回答（途中で終わった演習）。見つからない問題は「見つかりません（教材を削除した科目）」。
+- 下の右のボタンは、間違いがあれば［間違えた n問をもう一度］、無くてとばしたがあれば［とばした n問を解く］、どちらも無ければ［ホームへ］だけ。やり直しは `QuizService.retry`（2.8）で、元の順のまま出す。
+- ほかに途中の演習があるとき（結果の画面を履歴から開き直したときなど）だけ、確認ダイアログ「途中の演習（12 / 30問目）は終わりにします。答えた記録は残ります。」を出す。
+- 途中で終わった演習の結果を開いたときは「途中の演習です（12 / 30問目）」を添える。
+
+#### S5 問題の詳細
+```
+│ ‹ 戻る          GK02-0003              │
+│ GK02・架空の大分類A・標準                │
+│ 問題文 ……                              │
+│ ┌ ア ……………… ┐                         │ 教材の順（シャッフルしない）
+│ ┌ イ ○ 正解 ……… ┐                       │
+│ ┌ ウ ……………… ┐ / ┌ エ ……… ┐            │
+│ イ（正解）の解説 …… / 総合解説 …… / アの解説 …│
+│ 対象：……                              │
+│ あなたの回答                             │
+│ ┌ 12/16 21:03  ✗ 不正解  アを選択・41秒 ┐ │ 新しい順
+```
+- 読むだけ（押せる選択肢は無い）。選択肢と記号は教材のまま（演習でシャッフルしていても、履歴の「アを選択」は教材の記号）。
+- 解説は正解の肢 → 総合解説 → 残りの肢の順（`explanationsInReadingOrder` に正解の肢を「選んだ肢」として渡す。見出しは「イ（正解）の解説」）。
+- 回答が無ければ「まだ答えていません。」。［戻る］は履歴を1つ戻る（直接開いたときはホームへ）。
 
 #### S6 教材の取り込み
 ```
@@ -1230,6 +1265,7 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
   - 文字の大きさ: 標準 17px（iOS の本文と同じ）・大 19px・特大 21px（設定）。行間は本文 1.75、選択肢 1.6。段落の間をあける。1行が長くなりすぎないよう、横長の画面では幅を 40em までにする。
   - 文字の色は背景に対して 4.5:1 以上（ライト・ダークの両方）。
   - 解説の見出し（「ウ（正解）の解説」「総合解説」）は太字で区切る。
+- **色の名前**（`tokens.css`）: 正解は `--color-success`（文字・枠）と `--color-success-soft`（背景）、誤りは `--color-danger` と `--color-danger-soft`。ライト・ダークの両方で、文字と背景の組み合わせが 4.5:1 以上になることを `tokens.test.ts` で確かめる。
 - **ダークモード**: `prefers-color-scheme` で切り替える（mochimono-check の `tokens.css` の作りを使い、色はこのアプリ用に変える）。
 - **読み上げ**: 固定バーは「操作」の領域、採点の結果は `role="status"`。ボタンの名前は見えている文字を含める。
 - **UI の文言は日本語**。
@@ -1337,8 +1373,8 @@ mochimono-check は変更しない。必要なファイルを写して使う。�
 | 5 | 問題の保存 | `idb.ts`・`database.ts`（版・新しい版のエラー・開き直し・`versionchange`）、`IndexedDbQuestionRepository`・`InMemoryQuestionRepository`、`TextbookImportService`、`changeChannel` | `fake-indexeddb` で保存・置き換え・削除・新しい版の拒否のテストが通る |
 | 6 | 取り込みの画面 | S6（複数の PDF・進み具合・冊ごとの結果・科目の選択・保存）、S7 の教材データの欄、`FakePdfReader`（`VITE_FAKE_PDF=1`）、通しのテスト（取り込み） | iPhone で実物6冊を取り込め、ホームに科目ごとの問題数が出る |
 | 7 | ドメイン: 回答と出題 | `Answer`・`LearningRecord`・`LearningRecords`・`ChoiceOrder`・`Random`・`QuizCriteria`・`QuestionSelector`・`QuizSession`、`IndexedDb*`（answers・sessions）＋InMemory、`QuizService`・`LearningService`（overview）、`SettingsStore`・`LocalSettingsStore` | サービス経由で「始める → 答える → 次へ → 閉じて再開」がテストで確かめられる |
-| 8 | 演習の画面 | S3（即採点・解説の順・固定の［とばす］［次へ］・所要時間・シャッフルの記号の併記）、S4、S5、ホームに仮の［全科目・未回答から10問］と「続きから」 | **iPhone で勉強を始められる**（解いて記録が残り、閉じても続きから再開できる） |
-| 9 | ホームと出題条件・設定 | S1（続きから・すぐに解く・科目の一覧）、S2（科目・難易度・未回答・順番／シャッフル・問題数・該当 n問）、S7（選択肢のシャッフル・文字の大きさ）、通しのテスト（演習・再開） | **第1段階の機能要件をすべて満たす** |
+| 8 | 演習の画面 | S3（即採点・解説の順・固定の［とばす］［次へ］・所要時間・シャッフルの記号の併記）、S4（`QuizService.retry`）、S5、ホームに仮の［全科目・未回答から10問］と「続きから」、通しのテスト（演習・再開・結果・やり直し） | **iPhone で勉強を始められる**（解いて記録が残り、閉じても続きから再開できる） |
+| 9 | ホームと出題条件・設定 | S1（続きから・すぐに解く・科目の一覧）、S2（科目・難易度・未回答・順番／シャッフル・問題数・該当 n問）、S7（選択肢のシャッフル・文字の大きさ）、通しのテスト（出題条件から始める） | **第1段階の機能要件をすべて満たす** |
 | 10 | 間違いノートとブックマーク | `isInMistakeNotebook`・`Bookmark`、出題条件の対象に追加、S8、S3 の☆、ホームの「今日の復習」 | 間違えた問題が2回連続の正解で卒業する |
 | 11 | バックアップ | `BackupService`・`JsonBackupSerializer`（レコードの移行を共用）・`BackupFileGateway`、S7 | 書き出したファイルに教材が入っていない・読み込みで元に戻せる |
 | 12 | 試験日と今日の目標 | `StudyPlan`、設定の試験日、ホームの表示、0時の切り替え（`useNow`） | 第2段階の機能要件をすべて満たす |
@@ -1358,6 +1394,7 @@ mochimono-check は変更しない。必要なファイルを写して使う。�
 - 確かめる流れ:
   - 取り込み: 架空の教材（全問合格の冊と、問題のある冊）を選ぶ → 結果が出る → 保存 → ホームに問題数。
   - 演習: 始める → 正解をタップ → ○と解説 → 次へ → 不正解 → ✗と正解の肢 → ×で閉じる → ホームの「続きから」→ 同じ問題 → 再読み込みしても同じ問題。
+  - 結果: 最後まで進む（とばすも） → 結果の数と行 → 行から問題の詳細と回答の履歴 → 戻る → 間違えた問題をもう一度 → 結果 → ホームの「すぐに解く」。
   - オフライン（PR 16）: 本番ビルドで取り込んだ後、通信を切って再読み込みし、演習できる。
 - 失敗したら `test-results/`（スクリーンショット）を CI に残す。中身は架空の問題だけ。
 

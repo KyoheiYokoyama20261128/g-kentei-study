@@ -21,6 +21,9 @@
   --color-danger: #c4382f;
   --color-on-danger: #ffffff;
   --color-danger-soft: #fdecea;
+  /* 正解（色だけでなく記号と文字でも示す。design.md 5.4） */
+  --color-success: #1d7038;
+  --color-success-soft: #e2f3e7;
   --color-warning: #9a5b00;
   --color-warning-soft: #fff3dc;
   --color-backdrop: rgb(0 0 0 / 0.45);
@@ -84,6 +87,8 @@
     /* 明るい赤の上は白では 4.5:1 に届かないので、濃い色の文字にする */
     --color-on-danger: #1a0c0b;
     --color-danger-soft: #3a1f1d;
+    --color-success: #6fcf8e;
+    --color-success-soft: #18301f;
     --color-warning: #f2b552;
     --color-warning-soft: #3a2c12;
     --color-backdrop: rgb(0 0 0 / 0.6);

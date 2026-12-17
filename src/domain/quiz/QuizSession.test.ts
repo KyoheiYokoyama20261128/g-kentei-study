@@ -90,6 +90,20 @@ describe('QuizSession', () => {
     expect(() => finished.next(t(10))).toThrow(DomainError);
   });
 
+  it('やり直しの演習は元の演習を持つ（条件から始めたら null）', () => {
+    expect(started().retryOf).toBeNull();
+    const retry = QuizSession.start({
+      id: 'session-2',
+      criteria,
+      retryOf: { sessionId: 'session-1', which: 'wrong' },
+      questionIds: [questions[1]!.id],
+      choiceOrders: [ChoiceOrder.identity()],
+      now: t(10),
+    });
+    expect(retry.retryOf).toEqual({ sessionId: 'session-1', which: 'wrong' });
+    expect(QuizSession.restore(retry.toSnapshot()).retryOf).toEqual({ sessionId: 'session-1', which: 'wrong' });
+  });
+
   it('選択肢の表示の順は始めたときのまま（保存した形から戻しても同じ）', () => {
     const session = started().answer(answerTo(questions[0]!, { at: t(1) }), t(1));
     const restored = QuizSession.restore(session.toSnapshot());
@@ -109,6 +123,8 @@ describe('QuizSession', () => {
       ['位置が小数', { position: 0.5 }],
       ['結果の形が違う', { results: [{ kind: 'answered', answerId: '', chosenKey: 'a', isCorrect: true }, null, null] }],
       ['日時が壊れている', { updatedAt: new Date('x') }],
+      ['やり直しの元の形が違う', { retryOf: { sessionId: 's0', which: 'all' } }],
+      ['やり直しの元の ID が空', { retryOf: { sessionId: '', which: 'wrong' } }],
     ])('%s なら ValidationError', (_, change) => {
       expect(() => QuizSession.restore({ ...snapshot(), ...(change as object) })).toThrow(ValidationError);
     });

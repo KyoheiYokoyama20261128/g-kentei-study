@@ -30,6 +30,11 @@ const TEXT_ON_BACKGROUND: ReadonlyArray<readonly [text: string, background: stri
   ['danger', 'danger-soft'],
   ['warning', 'surface'],
   ['warning', 'warning-soft'],
+  ['text', 'success-soft'],
+  ['success', 'surface'],
+  ['success', 'bg'],
+  ['success', 'success-soft'],
+  ['danger', 'bg'],
 ];
 
 const MIN_CONTRAST = 4.5;
