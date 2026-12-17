@@ -13,6 +13,11 @@ export const MOCK_EXAM_PRESETS: readonly MockExamPreset[] = Object.freeze([
   Object.freeze({ questionCount: 145, timeLimitMs: 100 * 60_000 }),
 ]);
 
+/**
+ * 本番の1問あたりの時間（100分・145問で約41秒）。学習診断（S12）で平均の所要時間と比べる（PR 21）
+ */
+export const EXAM_PACE_MS = (100 * 60_000) / 145;
+
 /** 模試の準備（S9）で最初に選んでおく長さ（短いものから試せるように） */
 export const DEFAULT_MOCK_EXAM_PRESET: MockExamPreset = MOCK_EXAM_PRESETS[0]!;
 

@@ -8,6 +8,12 @@ import type { Bookmark } from './Bookmark';
 export const MISTAKE_GRADUATION_STREAK = 2;
 
 /**
+ * 「時間がかかった問題」とみなす所要時間（これより長いと時間がかかった。design.md 2.4・8.2。PR 21）。
+ * 本番は1問あたり約41秒（100分・145問）で、その約1.5倍。少し遅れただけの問題は入れず、迷った問題だけを残す
+ */
+export const SLOW_ANSWER_MS = 60_000;
+
+/**
  * 1問の回答の並び（時刻の順）とブックマーク・「自信なし」の印から導く状態（design.md 2.4）。保存はしない（毎回作る）。
  * 「自信なし」の印を付けた正解は、間違いノート・復習では間違いと同じに扱う（正答率では正解のまま。PR 20）
  */
@@ -101,6 +107,20 @@ export class LearningRecord {
    */
   isInMistakeNotebook(): boolean {
     return this.hasMistake() && this.consecutiveCorrect() < MISTAKE_GRADUATION_STREAK;
+  }
+
+  /**
+   * 時間がかかった問題か（PR 21）: 最新の回答が正解で、所要時間が SLOW_ANSWER_MS より長い。
+   * 間違えた問題は間違いノートに入るので入れない。次に速く正解すれば外れ、間違えても外れる（間違いノートへ）
+   */
+  isSlowCorrect(): boolean {
+    const latest = this.latest();
+    return latest !== null && latest.isCorrect && latest.elapsedMs > SLOW_ANSWER_MS;
+  }
+
+  /** すべての回答の所要時間の合計（ミリ秒。学習診断の平均に使う） */
+  totalElapsedMs(): number {
+    return this.answers.reduce((sum, a) => sum + a.elapsedMs, 0);
   }
 
   /** ☆ が付いているか（外したブックマークは付いていない） */

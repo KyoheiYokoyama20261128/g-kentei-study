@@ -23,6 +23,10 @@ export interface StatsCounts {
   readonly correctAttemptCount: number;
   /** 間違いノートに残っている問題の数 */
   readonly mistakeCount: number;
+  /** すべての回答の所要時間の合計（ミリ秒。平均 = これ ÷ attemptCount。PR 21） */
+  readonly totalElapsedMs: number;
+  /** 時間がかかった問題（最新の回答が正解で時間がかかった）の数（PR 21） */
+  readonly slowCount: number;
 }
 
 /** 分野（科目と大分類）ごとの集計 */
@@ -52,6 +56,11 @@ export function allAttemptsAccuracy(counts: Pick<StatsCounts, 'attemptCount' | '
   return counts.attemptCount === 0 ? null : counts.correctAttemptCount / counts.attemptCount;
 }
 
+/** 1回の回答の平均の所要時間（ミリ秒。答えていなければ null。PR 21） */
+export function averageElapsedMs(counts: Pick<StatsCounts, 'attemptCount' | 'totalElapsedMs'>): number | null {
+  return counts.attemptCount === 0 ? null : counts.totalElapsedMs / counts.attemptCount;
+}
+
 /** まだ答えていない問題の数 */
 export function unansweredCount(counts: Pick<StatsCounts, 'questionCount' | 'answeredCount'>): number {
   return counts.questionCount - counts.answeredCount;
@@ -63,14 +72,18 @@ function countOf(records: readonly LearningRecord[]): StatsCounts {
   let attemptCount = 0;
   let correctAttemptCount = 0;
   let mistakeCount = 0;
+  let totalElapsedMs = 0;
+  let slowCount = 0;
   for (const record of records) {
     if (record.isAnswered()) answeredCount += 1;
     if (record.isLatestCorrect()) latestCorrectCount += 1;
     attemptCount += record.attemptCount();
     correctAttemptCount += record.correctCount();
     if (record.isInMistakeNotebook()) mistakeCount += 1;
+    totalElapsedMs += record.totalElapsedMs();
+    if (record.isSlowCorrect()) slowCount += 1;
   }
-  return { questionCount: records.length, answeredCount, latestCorrectCount, attemptCount, correctAttemptCount, mistakeCount };
+  return { questionCount: records.length, answeredCount, latestCorrectCount, attemptCount, correctAttemptCount, mistakeCount, totalElapsedMs, slowCount };
 }
 
 /**

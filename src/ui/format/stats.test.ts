@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StatsCounts } from '../../domain/learning/LearningStats';
-import { accuracyText, reasonParts, statsDetailText } from './stats';
+import { accuracyText, averageText, paceComparisonText, reasonParts, slowRuleText, statsDetailText } from './stats';
 
 const counts = (change: Partial<StatsCounts> = {}): StatsCounts => ({
   questionCount: 150,
@@ -9,6 +9,8 @@ const counts = (change: Partial<StatsCounts> = {}): StatsCounts => ({
   attemptCount: 60,
   correctAttemptCount: 39,
   mistakeCount: 13,
+  totalElapsedMs: 60 * 52_000,
+  slowCount: 4,
   ...change,
 });
 
@@ -23,12 +25,31 @@ describe('reasonParts', () => {
 describe('accuracyText / statsDetailText', () => {
   it('正答率は最新の回答で、すべての回答の正答率は参考に添える', () => {
     expect(accuracyText(counts())).toBe('71%');
-    expect(statsDetailText(counts())).toBe('回答済み 45 / 150問・すべての回答では 65%');
+    expect(statsDetailText(counts())).toBe('回答済み 45 / 150問・すべての回答では 65%・平均 52秒');
   });
 
   it('答えていなければ「—」と回答済みだけ', () => {
-    const none = counts({ answeredCount: 0, latestCorrectCount: 0, attemptCount: 0, correctAttemptCount: 0, mistakeCount: 0 });
+    const none = counts({ answeredCount: 0, latestCorrectCount: 0, attemptCount: 0, correctAttemptCount: 0, mistakeCount: 0, totalElapsedMs: 0, slowCount: 0 });
     expect(accuracyText(none)).toBe('—');
     expect(statsDetailText(none)).toBe('回答済み 0 / 150問');
+    expect(averageText(none)).toBeNull();
+  });
+});
+
+describe('解くペース（PR 21）', () => {
+  it('平均は1回の回答あたり。1分を超えたら分と秒', () => {
+    expect(averageText(counts())).toBe('1問あたり 平均 52秒');
+    expect(averageText(counts({ attemptCount: 2, totalElapsedMs: 130_000 }))).toBe('1問あたり 平均 1分05秒');
+  });
+
+  it('本番のペースとは秒にそろえて比べる（同じなら以内）', () => {
+    const pace = (100 * 60_000) / 145;
+    expect(paceComparisonText(52_000, pace)).toBe('本番のペース（約41秒）より 11秒遅いです。');
+    expect(paceComparisonText(41_400, pace)).toBe('本番のペース（約41秒）以内です。');
+    expect(paceComparisonText(30_000, pace)).toBe('本番のペース（約41秒）以内です。');
+  });
+
+  it('時間がかかった問題の決まりはしきい値から', () => {
+    expect(slowRuleText(60_000)).toBe('正解したけれど、最後に答えたときに60秒より長くかかった問題です。次に60秒以内で正解すると外れます。');
   });
 });

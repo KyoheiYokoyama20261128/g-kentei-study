@@ -5,7 +5,7 @@ import { QuestionId } from '../question/QuestionId';
 import { ValidationError } from '../shared/errors';
 import { AnswerMark } from './AnswerMark';
 import { Bookmark } from './Bookmark';
-import { LearningRecord, MISTAKE_GRADUATION_STREAK } from './LearningRecord';
+import { LearningRecord, MISTAKE_GRADUATION_STREAK, SLOW_ANSWER_MS } from './LearningRecord';
 import { LearningRecords, latestAccuracy } from './LearningRecords';
 
 const q1 = fictionalQuestionModel('GK01', 1);
@@ -131,6 +131,19 @@ describe('LearningRecord', () => {
         ValidationError,
       );
     });
+  });
+
+  it('時間がかかった問題: 最新の回答が正解で60秒より長い（ちょうど60秒は入らない。間違いは入らない）。PR 21', () => {
+    expect(SLOW_ANSWER_MS).toBe(60_000);
+    const recordOf = (...list: [boolean, number][]) =>
+      LearningRecord.of(q1.id, list.map(([correct, elapsedMs], i) => answerTo(q1, { at: `2026-12-0${i + 1}T00:00:00Z`, correct, elapsedMs })));
+    expect(LearningRecord.of(q1.id, []).isSlowCorrect()).toBe(false);
+    expect(recordOf([true, 60_001]).isSlowCorrect()).toBe(true);
+    expect(recordOf([true, 60_000]).isSlowCorrect()).toBe(false);
+    expect(recordOf([false, 90_000]).isSlowCorrect()).toBe(false);
+    expect(recordOf([true, 90_000], [true, 30_000]).isSlowCorrect()).toBe(false);
+    expect(recordOf([true, 30_000], [true, 90_000]).isSlowCorrect()).toBe(true);
+    expect(recordOf([true, 30_000], [true, 90_000]).totalElapsedMs()).toBe(120_000);
   });
 
   it('ブックマーク: ☆ が付いているか（外したものは付いていない）。回答を足しても残る', () => {
