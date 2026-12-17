@@ -2,6 +2,7 @@ import type { Question } from '../question/Question';
 import type { QuestionId } from '../question/QuestionId';
 import { SUBJECT_CODES, type SubjectCode } from '../question/SubjectCode';
 import type { Answer } from './Answer';
+import type { AnswerMark } from './AnswerMark';
 import type { Bookmark } from './Bookmark';
 import { LearningRecord } from './LearningRecord';
 
@@ -46,8 +47,11 @@ export function latestAccuracy(counts: Pick<SubjectOverview, 'answeredCount' | '
 export class LearningRecords {
   private constructor(private readonly byQuestion: ReadonlyMap<QuestionId, LearningRecord>) {}
 
-  /** 回答とブックマークから作る（同じ問題のブックマークが2つあれば、後から更新したもの） */
-  static from(answers: readonly Answer[], bookmarks: readonly Bookmark[] = []): LearningRecords {
+  /**
+   * 回答とブックマーク・「自信なし」の印から作る（同じ問題のブックマーク・同じ回答の印が2つあれば、後から更新したもの）。
+   * 回答の無い問題の印は使わない
+   */
+  static from(answers: readonly Answer[], bookmarks: readonly Bookmark[] = [], marks: readonly AnswerMark[] = []): LearningRecords {
     const grouped = new Map<QuestionId, Answer[]>();
     for (const answer of answers) {
       const list = grouped.get(answer.questionId) ?? [];
@@ -59,9 +63,17 @@ export class LearningRecords {
       const current = latestBookmarks.get(bookmark.questionId);
       if (current === undefined || current.updatedAt.getTime() <= bookmark.updatedAt.getTime()) latestBookmarks.set(bookmark.questionId, bookmark);
     }
+    const groupedMarks = new Map<QuestionId, AnswerMark[]>();
+    for (const mark of marks) {
+      const list = groupedMarks.get(mark.questionId) ?? [];
+      list.push(mark);
+      groupedMarks.set(mark.questionId, list);
+    }
     const ids = new Set<QuestionId>([...grouped.keys(), ...latestBookmarks.keys()]);
     return new LearningRecords(
-      new Map([...ids].map((id) => [id, LearningRecord.of(id, grouped.get(id) ?? [], latestBookmarks.get(id) ?? null)])),
+      new Map(
+        [...ids].map((id) => [id, LearningRecord.of(id, grouped.get(id) ?? [], latestBookmarks.get(id) ?? null, groupedMarks.get(id) ?? [])]),
+      ),
     );
   }
 

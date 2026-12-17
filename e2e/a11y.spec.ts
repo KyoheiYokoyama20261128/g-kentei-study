@@ -83,6 +83,19 @@ test('学習カレンダー（PR 19）', async ({ page }) => {
   await expectAccessible(page, '学習カレンダー');
 });
 
+test('演習の「自信なし」（PR 20）', async ({ page }) => {
+  await importFictionalBooks(page, [fakePdf('first.pdf', 'fake:GK01')]);
+  await page.getByRole('button', { name: '始める' }).click();
+  const unsure = page.getByRole('region', { name: '操作' }).getByRole('button', { name: '自信なし' });
+  await unsure.click();
+  await expect(unsure).toHaveAttribute('aria-pressed', 'true');
+  await expectAccessible(page, '演習（自信なしを押した）');
+  await correctChoice(page).click();
+  await expect(page.getByRole('status')).toHaveText(/正解/);
+  await expect(unsure).toHaveAttribute('aria-pressed', 'true');
+  await expectAccessible(page, '演習（自信なしで答えた）');
+});
+
 test('演習・結果・問題の詳細', async ({ page }) => {
   await importFictionalBooks(page, [fakePdf('first.pdf', 'fake:GK01')]);
   await page.getByRole('button', { name: '始める' }).click();

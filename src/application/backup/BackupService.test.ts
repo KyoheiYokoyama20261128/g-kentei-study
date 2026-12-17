@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { AnswerMark } from '../../domain/learning/AnswerMark';
 import { Bookmark } from '../../domain/learning/Bookmark';
 import { IntervalReviewPolicy } from '../../domain/learning/ReviewPolicy';
 import { quizCriteria } from '../../domain/quiz/QuizCriteria';
@@ -27,6 +28,7 @@ async function setup(records = new InMemoryLearningRecordRepository(), serial = 
   await records.addAnswer(answerTo(q1, { at: '2026-12-17T03:00:00.000Z', id: 'a-2' }));
   await records.saveBookmark(Bookmark.create(q1.id, true, new Date('2026-12-16T04:00:00.000Z')));
   await records.saveBookmark(Bookmark.create(q2.id, false, new Date('2026-12-16T05:00:00.000Z')));
+  await records.saveAnswerMark(AnswerMark.create({ answerId: 'a-2', questionId: q1.id, unsure: true, now: new Date('2026-12-17T03:00:01.000Z') }));
   return { records, settings, clock, backup };
 }
 
@@ -34,6 +36,7 @@ async function snapshots(records: InMemoryLearningRecordRepository) {
   return {
     answers: (await records.findAnswers()).map((a) => a.toSnapshot()),
     bookmarks: (await records.findBookmarks()).map((b) => b.toSnapshot()),
+    answerMarks: (await records.findAnswerMarks()).map((m) => m.toSnapshot()),
   };
 }
 
@@ -51,6 +54,7 @@ describe('BackupService', () => {
     const root = JSON.parse(json);
     expect(root.answers.map((a: { id: string }) => a.id)).toEqual(['a-1', 'a-2']);
     expect(root.bookmarks).toHaveLength(2);
+    expect(root.answerMarks.map((m: { answerId: string }) => m.answerId)).toEqual(['a-2']);
     expect(root.settings).toEqual({ shuffleChoices: false, fontSize: 'large', examDate: '2027-03-01' });
     expect(summary).toEqual({ exportedAt: new Date('2026-12-17T12:05:00.000Z'), answerCount: 2, bookmarkCount: 1 });
   });
@@ -102,6 +106,7 @@ describe('BackupService', () => {
 
     await records.addAnswer(answerTo(q2, { at: '2026-12-18T03:00:00.000Z', id: 'a-3' }));
     await records.saveBookmark(Bookmark.create(q1.id, false, new Date('2026-12-18T04:00:00.000Z')));
+    await records.saveAnswerMark(AnswerMark.create({ answerId: 'a-2', questionId: q1.id, unsure: false, now: new Date('2026-12-18T05:00:00.000Z') }));
     settings.update({ shuffleChoices: true, fontSize: 'standard', examDate: null, lastCriteria: null });
 
     expect(await backup.importReplacingAll(json)).toEqual({ exportedAt: new Date('2026-12-17T12:05:00.000Z'), answerCount: 2, bookmarkCount: 1 });
@@ -112,7 +117,7 @@ describe('BackupService', () => {
   it('読み込む前に中身の数を確かめられる（何も変えない）', async () => {
     const { backup, records } = await setup();
     const { json } = await backup.exportAll();
-    await records.replaceAll({ answers: [], bookmarks: [] });
+    await records.replaceAll({ answers: [], bookmarks: [], answerMarks: [] });
     expect(backup.inspect(json)).toEqual({ exportedAt: new Date('2026-12-17T12:05:00.000Z'), answerCount: 2, bookmarkCount: 1 });
     expect(await records.findAnswers()).toEqual([]);
   });

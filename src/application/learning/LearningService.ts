@@ -1,5 +1,6 @@
 import { CALENDAR_WEEKS } from '../../config/calendar';
 import { DIAGNOSIS_RULES } from '../../config/diagnosisRules';
+import { AnswerMark } from '../../domain/learning/AnswerMark';
 import { Bookmark } from '../../domain/learning/Bookmark';
 import type { LearningRecord } from '../../domain/learning/LearningRecord';
 import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
@@ -16,7 +17,7 @@ import type { LocalDate } from '../../domain/shared/LocalDate';
 import type { SerialExecutor } from '../SerialExecutor';
 
 /**
- * 学習記録の問い合わせとブックマーク（design.md 2.8）。記録は回答とブックマークから毎回導く
+ * 学習記録の問い合わせとブックマーク・「自信なし」の印（design.md 2.8）。記録は回答とブックマーク・印から毎回導く
  * （正答率・間違いノート・診断・復習の予定は保存しない）
  */
 export class LearningService {
@@ -101,6 +102,14 @@ export class LearningService {
     return this.serial.run(() => this.records.saveBookmark(Bookmark.create(id, bookmarked, this.clock.now())));
   }
 
+  /**
+   * 答えた後に「自信なし」の印を付ける・外す（外しても消さずに unsure: false で残す。回答は書き換えない。PR 20）。
+   * 間違いノート・復習では、印を付けた正解を間違いと同じに扱う
+   */
+  setUnsure(answerId: string, questionId: QuestionId, unsure: boolean): Promise<void> {
+    return this.serial.run(() => this.records.saveAnswerMark(AnswerMark.create({ answerId, questionId, unsure, now: this.clock.now() })));
+  }
+
   /** 回答・ブックマーク・問題が変わったら知らせる（別のタブでの変更も）。戻り値で購読をやめる */
   subscribe(listener: () => void): () => void {
     const unsubscribes = [this.records.subscribe(listener), this.questions.subscribe(listener)];
@@ -110,7 +119,7 @@ export class LearningService {
   }
 
   private async allRecords(): Promise<LearningRecords> {
-    const [answers, bookmarks] = await Promise.all([this.records.findAnswers(), this.records.findBookmarks()]);
-    return LearningRecords.from(answers, bookmarks);
+    const [answers, bookmarks, marks] = await Promise.all([this.records.findAnswers(), this.records.findBookmarks(), this.records.findAnswerMarks()]);
+    return LearningRecords.from(answers, bookmarks, marks);
   }
 }

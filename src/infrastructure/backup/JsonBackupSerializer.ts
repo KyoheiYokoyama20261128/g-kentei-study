@@ -1,14 +1,19 @@
 import { BackupImportError, type BackupContents, type BackupFile, type BackupSerializer, type BackupSettings } from '../../application/backup/BackupSerializer';
 import { FONT_SIZES, type FontSize } from '../../application/settings/SettingsStore';
 import type { Answer } from '../../domain/learning/Answer';
+import type { AnswerMark } from '../../domain/learning/AnswerMark';
 import type { Bookmark } from '../../domain/learning/Bookmark';
 import { DB_VERSION } from '../indexeddb/database';
 import { answerFromRecord, answerToRecord, type AnswerRecord } from '../serialization/AnswerMapper';
+import { answerMarkFromRecord, answerMarkToRecord, type AnswerMarkRecord } from '../serialization/AnswerMarkMapper';
 import { bookmarkFromRecord, bookmarkToRecord, type BookmarkRecord } from '../serialization/BookmarkMapper';
 import { CorruptDataError } from '../serialization/errors';
 import { isRecord, parseDate, requireArray, requireBoolean } from '../serialization/fieldReaders';
 import { migrateRecord, RECORD_MIGRATIONS, type RecordMigrations } from '../serialization/migrations';
 import { examDateFromRaw } from '../settings/LocalSettingsStore';
+
+/** 「自信なし」の印（answerMarks）を入れ始めた版 */
+const ANSWER_MARKS_SINCE = 2;
 
 /** バックアップファイルの app（ほかのアプリ（同じドメインの mochimono-check など）のファイルを読まないように） */
 export const BACKUP_APP = 'g-kentei-study';
@@ -20,6 +25,8 @@ export interface BackupRoot {
   readonly exportedAt: string;
   readonly answers: readonly AnswerRecord[];
   readonly bookmarks: readonly BookmarkRecord[];
+  /** 「自信なし」の印（版2で足した。PR 20）。版1のファイルには無い */
+  readonly answerMarks: readonly AnswerMarkRecord[];
   /** examDate は "YYYY-MM-DD" か null（PR 11 の版で書き出したファイルには無い。無ければ試験日なしとして読む） */
   readonly settings: { readonly shuffleChoices: boolean; readonly fontSize: string; readonly examDate: string | null };
 }
@@ -27,7 +34,7 @@ export interface BackupRoot {
 const isFontSize = (value: unknown): value is FontSize => typeof value === 'string' && (FONT_SIZES as readonly string[]).includes(value);
 
 /**
- * バックアップの JSON（design.md 3.7）。回答・ブックマークは IndexedDB と同じレコードの形で、
+ * バックアップの JSON（design.md 3.7）。回答・ブックマーク・印は IndexedDB と同じレコードの形で、
  * 古い版のファイルは IndexedDB と同じレコードの移行（migrations.ts）で読む（design.md 3.4）。1件でも不正なら全体を読まない
  */
 export class JsonBackupSerializer implements BackupSerializer {
@@ -44,6 +51,7 @@ export class JsonBackupSerializer implements BackupSerializer {
       exportedAt: exportedAt.toISOString(),
       answers: contents.answers.map(answerToRecord),
       bookmarks: contents.bookmarks.map(bookmarkToRecord),
+      answerMarks: contents.answerMarks.map(answerMarkToRecord),
       settings: {
         shuffleChoices: contents.settings.shuffleChoices,
         fontSize: contents.settings.fontSize,
@@ -92,7 +100,19 @@ export class JsonBackupSerializer implements BackupSerializer {
       }
     });
     if (new Set(bookmarks.map((b) => b.questionId)).size !== bookmarks.length) throw new CorruptDataError('ブックマークの問題 ID が重複しています');
-    return { exportedAt, answers, bookmarks, settings: this.readSettings(root.settings, version) };
+    // 版1のファイル（PR 20 より前に書き出したもの）には印が無い。印の無い回答は自信ありとして読む
+    const answerMarks =
+      version < ANSWER_MARKS_SINCE
+        ? []
+        : requireArray(root, 'answerMarks', 'backup').map((raw, i): AnswerMark => {
+            try {
+              return answerMarkFromRecord(migrateRecord('answerMarks', raw, version, this.currentVersion, this.migrations));
+            } catch (e) {
+              throw new CorruptDataError(`answerMarks[${i}] が不正です`, { cause: e });
+            }
+          });
+    if (new Set(answerMarks.map((m) => m.answerId)).size !== answerMarks.length) throw new CorruptDataError('印の回答 ID が重複しています');
+    return { exportedAt, answers, bookmarks, answerMarks, settings: this.readSettings(root.settings, version) };
   }
 
   private readSettings(raw: unknown, version: number): BackupSettings {

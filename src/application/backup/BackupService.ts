@@ -49,9 +49,9 @@ export class BackupService {
   /** 学習記録と設定を JSON にする（問題は入れない） */
   async exportAll(): Promise<{ fileName: string; json: string; summary: BackupSummary }> {
     const now = this.clock.now();
-    const [answers, bookmarks] = await Promise.all([this.records.findAnswers(), this.records.findBookmarks()]);
+    const [answers, bookmarks, answerMarks] = await Promise.all([this.records.findAnswers(), this.records.findBookmarks(), this.records.findAnswerMarks()]);
     const { shuffleChoices, fontSize, examDate } = this.settings.get();
-    const contents = { answers, bookmarks, settings: { shuffleChoices, fontSize, examDate } };
+    const contents = { answers, bookmarks, answerMarks, settings: { shuffleChoices, fontSize, examDate } };
     return { fileName: backupFileName(now), json: this.serializer.serialize(contents, now), summary: summaryOf({ ...contents, exportedAt: now }) };
   }
 
@@ -89,11 +89,11 @@ export class BackupService {
     return summaryOf(this.parse(json));
   }
 
-  /** 検証してから、回答・ブックマークをすべて置き換え、設定を戻す。読めなければ BackupImportError で、何も変えない */
+  /** 検証してから、回答・ブックマーク・印をすべて置き換え、設定を戻す。読めなければ BackupImportError で、何も変えない */
   async importReplacingAll(json: string): Promise<BackupSummary> {
     const file = this.parse(json);
     await this.serial.run(async () => {
-      await this.records.replaceAll({ answers: file.answers, bookmarks: file.bookmarks });
+      await this.records.replaceAll({ answers: file.answers, bookmarks: file.bookmarks, answerMarks: file.answerMarks });
       this.settings.update(file.settings);
     });
     return summaryOf(file);

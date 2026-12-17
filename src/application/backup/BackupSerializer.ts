@@ -1,4 +1,5 @@
 import type { Answer } from '../../domain/learning/Answer';
+import type { AnswerMark } from '../../domain/learning/AnswerMark';
 import type { Bookmark } from '../../domain/learning/Bookmark';
 import { UserFacingError } from '../errors';
 import type { Settings } from '../settings/SettingsStore';
@@ -7,12 +8,14 @@ import type { Settings } from '../settings/SettingsStore';
 export type BackupSettings = Pick<Settings, 'shuffleChoices' | 'fontSize' | 'examDate'>;
 
 /**
- * バックアップの中身（design.md 3.7）。学習記録（回答・ブックマーク）と設定だけで、**問題（教材の中身）は入れない**。
- * 問題は回答・ブックマークの中の ID（`GK02-0003`）で参照する。演習（途中のセッション）も入れない
+ * バックアップの中身（design.md 3.7）。学習記録（回答・ブックマーク・「自信なし」の印）と設定だけで、**問題（教材の中身）は入れない**。
+ * 問題は回答・ブックマーク・印の中の ID（`GK02-0003`）で参照する。演習（途中のセッション）も入れない
  */
 export interface BackupContents {
   readonly answers: readonly Answer[];
   readonly bookmarks: readonly Bookmark[];
+  /** 版2で足した（PR 20）。版1のファイルには無く、空として読む */
+  readonly answerMarks: readonly AnswerMark[];
   readonly settings: BackupSettings;
 }
 

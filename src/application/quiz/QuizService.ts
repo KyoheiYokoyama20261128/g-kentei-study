@@ -1,5 +1,6 @@
 import { FINISHED_SESSIONS_KEEP } from '../../config/quiz';
 import { Answer } from '../../domain/learning/Answer';
+import { AnswerMark } from '../../domain/learning/AnswerMark';
 import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
 import { LearningRecords } from '../../domain/learning/LearningRecords';
 import { reviewContextFor, type ReviewContext, type ReviewPolicy } from '../../domain/learning/ReviewPolicy';
@@ -96,9 +97,10 @@ export class QuizService {
 
   /**
    * いまの問題に答える。回答を先に保存し、次にセッションを保存する（間で閉じても回答は失われない。
-   * 再開すると同じ問題がまだ答えていない状態で出るだけ）。答え済み・終わった演習・問題が無ければ DomainError
+   * 再開すると同じ問題がまだ答えていない状態で出るだけ）。答え済み・終わった演習・問題が無ければ DomainError。
+   * unsure: 答える前に「自信なし」を押していたら、回答の次に印も保存する（PR 20）
    */
-  answer(sessionId: string, chosenKey: ChoiceKey, elapsedMs: number): Promise<QuizSession> {
+  answer(sessionId: string, chosenKey: ChoiceKey, elapsedMs: number, unsure = false): Promise<QuizSession> {
     return this.serial.run(async () => {
       const session = await this.openSession(sessionId);
       const question = await this.questions.findById(session.currentId());
@@ -108,6 +110,7 @@ export class QuizService {
       // 先にセッションの操作を確かめる（答え済みなどで断るときは、回答も保存しない）
       const answered = session.answer(answer, now);
       await this.records.addAnswer(answer);
+      if (unsure) await this.records.saveAnswerMark(AnswerMark.create({ answerId: answer.id, questionId: answer.questionId, unsure: true, now }));
       await this.sessions.save(answered);
       return answered;
     });
@@ -123,10 +126,10 @@ export class QuizService {
     return this.move(sessionId, (session, now) => session.next(now));
   }
 
-  /** 回答とブックマークから、全問題分の記録（対象の「未回答だけ」「間違いノート」「ブックマーク」「復習の日が来た問題」に使う） */
+  /** 回答とブックマーク・印から、全問題分の記録（対象の「未回答だけ」「間違いノート」「ブックマーク」「復習の日が来た問題」に使う） */
   private async learningRecords(): Promise<LearningRecords> {
-    const [answers, bookmarks] = await Promise.all([this.records.findAnswers(), this.records.findBookmarks()]);
-    return LearningRecords.from(answers, bookmarks);
+    const [answers, bookmarks, marks] = await Promise.all([this.records.findAnswers(), this.records.findBookmarks(), this.records.findAnswerMarks()]);
+    return LearningRecords.from(answers, bookmarks, marks);
   }
 
   /** 「復習の日が来た問題」の方式と今日（時計の端末ローカルの日付）。試験日があれば予定日を試験日の前日までに詰める（PR 18） */

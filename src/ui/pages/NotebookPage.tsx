@@ -16,6 +16,7 @@ import {
   countBySubject,
   dueText,
   EXAM_DATE_REVIEW_RULE,
+  UNSURE_REVIEW_RULE,
   lastResult,
   NOTEBOOK_TAB_LABEL_PARTS,
   NOTEBOOK_TAB_NAMES,
@@ -33,16 +34,17 @@ import { useStartQuiz } from '../hooks/useStartQuiz';
 import { FORWARD, type NavState } from '../navigation';
 import { useServices } from '../ServiceContext';
 
-const REVIEW_RULE = `${reviewRuleText(REVIEW_INTERVALS_DAYS)}${EXAM_DATE_REVIEW_RULE}`;
+const REVIEW_RULE = `${reviewRuleText(REVIEW_INTERVALS_DAYS)}${UNSURE_REVIEW_RULE}${EXAM_DATE_REVIEW_RULE}`;
+const MISTAKES_RULE = `${UNSURE_REVIEW_RULE}「自信なし」を付けずに2回続けて正解すると外れます。`;
 
 const EMPTY_TEXTS: Readonly<Record<NotebookTab, { title: string; text: string }>> = {
   due: { title: '今日復習する問題はありません', text: REVIEW_RULE },
-  mistakes: { title: '間違いノートは空です', text: '間違えた問題がここに入ります。2回続けて正解すると外れます。' },
+  mistakes: { title: '間違いノートは空です', text: `間違えた問題がここに入ります。${MISTAKES_RULE}` },
   bookmarks: { title: 'ブックマークはありません', text: '演習や問題の詳細で ☆ を押すと、ここに入ります。' },
 };
 
 /** 一覧の上に出すタブごとの説明（外れる決まり） */
-const NOTES: Readonly<Record<NotebookTab, string | null>> = { due: REVIEW_RULE, mistakes: '2回続けて正解すると外れます。', bookmarks: null };
+const NOTES: Readonly<Record<NotebookTab, string | null>> = { due: REVIEW_RULE, mistakes: MISTAKES_RULE, bookmarks: null };
 
 /** タブの問題を解くときの出題条件の対象 */
 const TAB_STATUSES: Readonly<Record<NotebookTab, QuizStatus>> = { due: 'due', mistakes: 'mistakes', bookmarks: 'bookmarked' };

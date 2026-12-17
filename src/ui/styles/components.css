@@ -2139,3 +2139,21 @@ a.result-row:active {
 .calendar__legend .calendar__cell {
   width: 14px;
 }
+
+/* ---- 演習の［自信なし］（押すたびに付ける・外す。PR 20） ---- */
+.unsure-button {
+  gap: var(--space-1);
+}
+
+/* 押したときは色と ✓ の両方で示す（色だけにしない） */
+.unsure-button--on {
+  background: var(--color-warning-soft);
+  border-color: var(--color-warning);
+  color: var(--color-warning);
+}
+
+.unsure-button__check {
+  display: inline-block;
+  min-width: 1em;
+  text-align: center;
+}

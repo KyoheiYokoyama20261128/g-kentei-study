@@ -3,6 +3,7 @@ import { answerTo } from '../../testing/answers';
 import { fictionalQuestionModel } from '../../testing/fictionalTextbook';
 import { QuestionId } from '../question/QuestionId';
 import { ValidationError } from '../shared/errors';
+import { AnswerMark } from './AnswerMark';
 import { Bookmark } from './Bookmark';
 import { LearningRecord, MISTAKE_GRADUATION_STREAK } from './LearningRecord';
 import { LearningRecords, latestAccuracy } from './LearningRecords';
@@ -84,6 +85,54 @@ describe('LearningRecord', () => {
     });
   });
 
+  describe('「自信なし」の印（PR 20）', () => {
+    const at = (day: number) => `2026-12-${String(day).padStart(2, '0')}T00:00:00Z`;
+    const unsure = (answerId: string, value = true, day = 20) =>
+      AnswerMark.create({ answerId, questionId: q1.id, unsure: value, now: new Date(at(day)) });
+    /** [正解か, 自信なしか] の並びから（回答の ID は u-1, u-2, …） */
+    const recordOf = (results: readonly [boolean, boolean][]) =>
+      LearningRecord.of(
+        q1.id,
+        results.map(([correct], i) => answerTo(q1, { at: at(i + 1), correct, id: `u-${i + 1}` })),
+        null,
+        results.flatMap(([, isUnsure], i) => (isUnsure ? [unsure(`u-${i + 1}`)] : [])),
+      );
+
+    it('自信なしの正解は間違いノートに載り、正答率（最新の回答が正解）では正解のまま', () => {
+      const record = recordOf([[true, true]]);
+      expect(record.isUnsure('u-1')).toBe(true);
+      expect(record.isConfidentlyCorrect(record.answers[0]!)).toBe(false);
+      expect(record.hasMistake()).toBe(true);
+      expect(record.isInMistakeNotebook()).toBe(true);
+      expect(record.isLatestCorrect()).toBe(true);
+      expect(record.correctCount()).toBe(1);
+    });
+
+    it('卒業は自信ありの正解が2回続いたとき。自信なしの正解で連続が途切れる', () => {
+      expect(recordOf([[false, false], [true, false], [true, true]]).consecutiveCorrect()).toBe(0);
+      expect(recordOf([[false, false], [true, false], [true, true]]).isInMistakeNotebook()).toBe(true);
+      expect(recordOf([[false, false], [true, true], [true, false]]).isInMistakeNotebook()).toBe(true);
+      expect(recordOf([[true, true], [true, false], [true, false]]).isInMistakeNotebook()).toBe(false);
+      expect(recordOf([[true, true], [true, false], [true, false], [true, true]]).isInMistakeNotebook()).toBe(true);
+    });
+
+    it('印を外せば普通の正解に戻る（後から更新した印を使う）。間違いに付けた印は変わらず間違い', () => {
+      const record = recordOf([[true, true]]);
+      expect(record.withMark(unsure('u-1', false, 21)).isInMistakeNotebook()).toBe(false);
+      expect(record.withMark(unsure('u-1', false, 19)).isInMistakeNotebook()).toBe(true);
+      expect(recordOf([[false, true]]).isInMistakeNotebook()).toBe(true);
+    });
+
+    it('回答・ブックマークを足しても印は残る。ほかの問題の印は ValidationError', () => {
+      const record = recordOf([[true, true]]);
+      expect(record.withAnswer(answerTo(q1, { at: at(5), correct: true })).isUnsure('u-1')).toBe(true);
+      expect(record.withBookmark(Bookmark.create(q1.id, true, new Date(at(5)))).isUnsure('u-1')).toBe(true);
+      expect(() => LearningRecord.of(q1.id, [], null, [AnswerMark.create({ answerId: 'x', questionId: q2.id, unsure: true, now: new Date(at(1)) })])).toThrow(
+        ValidationError,
+      );
+    });
+  });
+
   it('ブックマーク: ☆ が付いているか（外したものは付いていない）。回答を足しても残る', () => {
     const now = new Date('2026-12-01T00:00:00Z');
     expect(LearningRecord.of(q1.id, []).isBookmarked()).toBe(false);
@@ -141,6 +190,17 @@ describe('LearningRecords: 間違いノートとブックマーク', () => {
     expect(records.of(q1.id).isBookmarked()).toBe(false);
     expect(records.of(q2.id).isBookmarked()).toBe(true);
     expect(records.of(q2.id).isAnswered()).toBe(false);
+  });
+
+  it('印は問題ごとにまとめて渡す。自信なしで正解した問題も間違いノートに載る', () => {
+    const answer = answerTo(q2, { at: '2026-12-01T00:00:00Z', correct: true, id: 'm-1' });
+    const records = LearningRecords.from(
+      [answerTo(q1, { at: '2026-12-01T00:00:00Z', correct: true }), answer],
+      [],
+      [AnswerMark.create({ answerId: 'm-1', questionId: q2.id, unsure: true, now: new Date('2026-12-01T00:00:01Z') })],
+    );
+    expect(records.of(q2.id).isUnsure('m-1')).toBe(true);
+    expect(records.notebook([q1, q2]).mistakes.map((e) => e.question.id)).toEqual([q2.id]);
   });
 
   it('notebook: いまある問題だけを、渡した問題の順で', () => {

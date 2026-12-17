@@ -98,7 +98,7 @@ function QuestionDetail({ question, record }: { question: Question; record: Lear
         ) : (
           <ol className="history">
             {answers.map((answer) => {
-              const row = answerHistoryText(answer);
+              const row = answerHistoryText(answer, record?.isUnsure(answer.id) ?? false);
               return (
                 <li key={answer.id} className={`history__row history__row--${answer.isCorrect ? 'correct' : 'wrong'}`}>
                   <span className="history__when">{row.when}</span>

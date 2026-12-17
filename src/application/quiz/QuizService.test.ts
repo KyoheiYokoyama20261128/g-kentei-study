@@ -129,6 +129,21 @@ describe('QuizService.start', () => {
     expect(menu.questionIds).toEqual(['GK02-0002', 'GK01-0001', 'GK01-0002']);
   });
 
+  it('「自信なし」を押して答えると、回答の次に印も保存し、正解でも間違いノート・復習の対象になる（PR 20）', async () => {
+    const repos = await setup();
+    const { service, records } = repos;
+    const session = await service.start(testCriteria({ subjects: ['GK02'], limit: 2 }));
+    const answered = await service.answer(session.id, await correctKeyOf(repos, 'GK02-0001'), 1000, true);
+    const result = answered.currentResult();
+    expect(result?.kind === 'answered' && result.isCorrect).toBe(true);
+    const marks = (await records.findAnswerMarks()).map((m) => m.toSnapshot());
+    expect(marks).toEqual([{ answerId: result?.kind === 'answered' ? result.answerId : '', questionId: 'GK02-0001', unsure: true, updatedAt: START }]);
+    await service.next(session.id);
+    await service.answer(session.id, await correctKeyOf(repos, 'GK02-0002'), 1000); // 押さなければ印は保存しない
+    expect(await records.findAnswerMarks()).toHaveLength(1);
+    expect(await service.countMatching(testCriteria({ status: 'mistakes' }))).toBe(1);
+  });
+
   it('設定がシャッフルなしなら、選択肢は教材の順', async () => {
     const { service } = await setup({ shuffleChoices: false });
     const session = await service.start(testCriteria({ order: 'shuffled' }));

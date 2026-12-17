@@ -117,6 +117,7 @@ g-kentei-study/
 │   ├── mockExam.spec.ts          # 模試（解く・問題の一覧・時間・結果）
 │   ├── stats.spec.ts             # 学習診断
 │   ├── calendar.spec.ts          # 学習カレンダー（PR 19）
+│   ├── unsure.spec.ts            # 「自信なし」の印（PR 20）
 │   ├── review.spec.ts            # 間隔をあけた復習
 │   ├── packs.spec.ts             # 問題の追加（追加問題ファイルの取り込み・出どころで絞る・「追加」の印・置き換え・記号の重なり・削除。PR 17）
 │   ├── a11y.spec.ts              # アクセシビリティ（axe。主な画面とダイアログ・ライトとダーク。PR 16）
@@ -179,6 +180,7 @@ g-kentei-study/
     │   │   ├── LearningRecord.ts # 問題ごとの履歴と、そこから導く状態
     │   │   ├── LearningRecords.ts# 全問題分の記録（科目ごとの集計）
     │   │   ├── Bookmark.ts       # ☆（外しても消さずに bookmarked: false で残す）
+    │   │   ├── AnswerMark.ts     # （PR 20）回答に付ける「自信なし」の印（外しても消さずに unsure: false で残す）
     │   │   ├── LearningRecordRepository.ts
     │   │   ├── StudyPlan.ts      # （第2段階）試験日までの日数・今日の目標
     │   │   ├── ReviewPolicy.ts   # （第3段階）間隔をあけた復習の予定（IntervalReviewPolicy）と復習の日が来た問題
@@ -225,7 +227,7 @@ g-kentei-study/
     │   │   ├── recordLabel.ts    # 壊れたレコードのログに出す名前（ID だけ）
     │   │   └── changeChannel.ts  # 別タブへの変更通知（BroadcastChannel）
     │   ├── repository/           # InMemory*Repository（テスト・開発用）・並び順と保存の前の確かめ（questionOrder.ts・sessionOrder.ts）
-    │   ├── serialization/        # Mapper（QuestionMapper・AnswerMapper・QuizSessionMapper・MockExamMapper・BookmarkMapper）・migrations・fieldReaders・errors
+    │   ├── serialization/        # Mapper（QuestionMapper・AnswerMapper・QuizSessionMapper・MockExamMapper・BookmarkMapper・AnswerMarkMapper）・migrations・fieldReaders・errors
     │   ├── settings/LocalSettingsStore.ts   # localStorage の1キー
     │   ├── backup/BackupFileGateway.ts    # 共有シート・ダウンロード・ファイルの選択（mochimono-check からそのまま）
     │   ├── backup/JsonBackupSerializer.ts # バックアップの JSON（IndexedDB と同じレコードの形・同じ移行。3.7）
@@ -296,7 +298,7 @@ g-kentei-study/
 ### 2.1 設計方針
 - **イミュータブル**: 操作メソッドは自身を変えず、新しいインスタンスを返す（mochimono-check と同じ）。
 - **時刻・ID・乱数は引数で渡す**: `now: Date`・`IdGenerator`・`Random` を外から受け取る。ドメイン層は `new Date()`・`Math.random()` を呼ばない。
-- **記録は「回答」だけを追記し、状態は導出する**: 正答率・間違いノートに入っているか・復習の予定日などは保存せず、回答（`Answer`）の並びから計算する。mochimono-check の「チェック済みは保存せず `checkedAt` から導く」と同じ考え方で、ルールを変えてもデータの移行が要らず、バックアップ・将来の同期は回答の和集合で済む（8.1）。
+- **記録は「回答」だけを追記し、状態は導出する**: 正答率・間違いノートに入っているか・復習の予定日などは保存せず、回答（`Answer`）の並びから計算する。mochimono-check の「チェック済みは保存せず `checkedAt` から導く」と同じ考え方で、ルールを変えてもデータの移行が要らず、バックアップ・将来の同期は回答の和集合で済む（8.1）。ブックマークと「自信なし」の印（PR 20）は回答とは別に持つ印で、回答は書き換えない。
 - **教材の記号と表示の記号を分ける**: 選んだ肢は教材の記号（`ChoiceKey`。元のア〜エ）で記録する。シャッフルした表示の順と、振り直した表示の記号は `ChoiceOrder` が持つ。設定を変えても記録の意味は変わらない。
 - **問題は不変**: 取り込んだ問題は書き換えず、再取り込みで同じ ID のものを置き換える。
 
@@ -442,29 +444,36 @@ export interface TextbookReport {
 
 #### `LearningRecord`（問題ごとの履歴と、そこから導く状態）
 
-責務: 1問の回答の並び（時刻順）とブックマークから、状態を導く。保存はしない（回答とブックマークから毎回作る）。
+責務: 1問の回答の並び（時刻順）とブックマーク・「自信なし」の印（PR 20）から、状態を導く。保存はしない（毎回作る）。
+
+「自信なし」の印を付けた正解は、間違いノート・復習（`ReviewPolicy`）では**間違いと同じに扱う**。正答率（最新の回答が正解か）・正解の回数・模試の点では正解のまま（回答の `isCorrect` は変えない）。
 
 | メソッド | 説明 |
 |---|---|
-| `static of(questionId, answers, bookmark?)` | 回答を時刻順に並べて持つ（ほかの問題のブックマークなら `ValidationError`） |
-| `withAnswer(answer)` / `withBookmark(bookmark)` | 回答・ブックマークを足した（置き換えた）新しい記録 |
+| `static of(questionId, answers, bookmark?, marks?)` | 回答を時刻順に並べて持つ（ほかの問題のブックマーク・印なら `ValidationError`。同じ回答の印が2つあれば `updatedAt` の新しいほう） |
+| `withAnswer(answer)` / `withBookmark(bookmark)` / `withMark(mark)` | 回答・ブックマーク・印を足した（置き換えた）新しい記録 |
+| `isUnsure(answerId): boolean` / `isConfidentlyCorrect(answer): boolean` | その回答に「自信なし」の印が付いているか / 正解で印が無いか（PR 20） |
 | `isAnswered(): boolean` | 1回以上答えたか |
 | `attemptCount()` / `correctCount()` | 回数 |
 | `latest(): Answer \| null` / `isLatestCorrect(): boolean` | 最新の回答（科目の正答率に使う。8.2 Q12） |
 | `firstAnsweredAt(): Date \| null` | 初めて答えた日時（今日の目標に使う） |
-| `consecutiveCorrect(): number` | 最新から数えた連続正解の数 |
-| `hasMistake(): boolean` | 一度でも間違えたか |
-| `isInMistakeNotebook(): boolean` | 間違いノートに載っているか。一度でも間違え、最後に間違えた後の正解が `MISTAKE_GRADUATION_STREAK`（2）回未満（2回連続で正解したら卒業。同じ日の2回でもよい。また間違えたら戻る。8.2 Q7） |
+| `consecutiveCorrect(): number` | 最新から数えた連続正解の数（「自信なし」の正解は数えず、そこで途切れる。PR 20） |
+| `hasMistake(): boolean` | 一度でも間違えたか（「自信なし」で答えたことも含む。PR 20） |
+| `isInMistakeNotebook(): boolean` | 間違いノートに載っているか。一度でも間違え（「自信なし」の正解を含む）、その後の自信ありの正解が `MISTAKE_GRADUATION_STREAK`（2）回未満（2回連続で正解したら卒業。同じ日の2回でもよい。また間違えたら・自信なしで答えたら戻る。8.2 Q7） |
 | `isBookmarked(): boolean` | ☆ が付いているか（外したブックマークは付いていない） |
 
 #### `LearningRecords`（全問題分）
-- `static from(answers, bookmarks)`、`of(id)`（記録が無ければ空の記録）。同じ問題のブックマークが2つあれば `updatedAt` の新しいほう（同じ時刻なら後のほう）を使う（将来の同期で後勝ちにするため）。
+- `static from(answers, bookmarks, marks)`、`of(id)`（記録が無ければ空の記録）。印は問題ごとにまとめて渡す（回答の無い問題の印は使わない。PR 20）。同じ問題のブックマークが2つあれば `updatedAt` の新しいほう（同じ時刻なら後のほう）を使う（将来の同期で後勝ちにするため）。
 - `overview(questions): LearningOverview` … 科目ごとの「取り込んだ問題数・回答済みの問題数・最新の回答が正解の問題数」と全体の合計。ホームの科目の一覧に使う。
 - `latestAccuracy(counts)` … 正答率（回答済みの問題のうち、最新の回答が正解の割合。0〜1。答えていなければ `null`。8.2 Q12）。
 - `notebook(questions): Notebook` … 間違いノートとブックマークの一覧（`{ mistakes, bookmarks }`。それぞれ `{ question, record }` の並びで、渡した問題の順。いまある問題だけ）。S8 とホームの「今日の復習」に使う。
 
 #### `Bookmark`（第2段階）
 `{ questionId, bookmarked: boolean, updatedAt: Date }`。外したときも消さずに `bookmarked: false` で残す（将来の同期で「後から外した」が分かるように。8.3）。`Bookmark.create(questionId, bookmarked, now)`・`restore(snapshot)`（保存したものを読むとき。日時と真偽を確かめる）・`toSnapshot()`。
+
+#### （PR 20）`AnswerMark`（「自信なし」の印）
+`{ answerId, questionId, unsure: boolean, updatedAt: Date }`。**回答は書き換えない（追記だけ。2.1）ので、印は回答とは別に回答ごとに1つ持つ**。外したときも消さずに `unsure: false` で残す（ブックマークと同じく `updatedAt` の後勝ち）。`AnswerMark.create({ answerId, questionId, unsure, now })`・`restore(snapshot)`・`toSnapshot()`・`latestMarks(marks)`（回答ごとに後から更新したもの）。
+- 演習（S3）で答える前にも後にも付け外しできる。答える前に押したら回答と一緒に保存する。模試には付けない。
 
 #### （第2段階）`StudyPlan`（試験日までの日数と今日の目標）
 - `StudyPlan.of(examDate: LocalDate)`。試験日は設定から作り、保存はしない。
@@ -496,7 +505,7 @@ export function isDueForReview(policy: ReviewPolicy, record: LearningRecord, tod
 export interface ReviewContext { policy: ReviewPolicy; today: LocalDate }   // 出題で「復習の日が来た問題」を選ぶとき
 export function dueForReview(questions, records, context: ReviewContext): ReviewEntry[];  // { question, record, dueOn }
 ```
-- 既定の実装 `IntervalReviewPolicy(intervals)`（composition で `REVIEW_INTERVALS_DAYS` = `[1, 3, 7, 14, 30]` を渡す。空・1未満・整数でない間隔は `ValidationError`）: 回答を時刻順にたどり、間違えたら段階 0（その日から `intervals[0]` 日後。既定は翌日）、予定日以降に正解したら次の段階（正解した日から `intervals[段階]` 日後）、予定日より前の正解は段階を変えない（ほかの演習でたまたま解いた分で先に進めない）。最後の段階を過ぎたら復習を終える（null）。また間違えたら段階 0 に戻る。
+- 既定の実装 `IntervalReviewPolicy(intervals)`（composition で `REVIEW_INTERVALS_DAYS` = `[1, 3, 7, 14, 30]` を渡す。空・1未満・整数でない間隔は `ValidationError`）: 回答を時刻順にたどり、間違えたら（「自信なし」の印を付けた正解も。`record.isConfidentlyCorrect` で判断。PR 20）段階 0（その日から `intervals[0]` 日後。既定は翌日）、予定日以降に正解したら次の段階（正解した日から `intervals[段階]` 日後）、予定日より前の正解は段階を変えない（ほかの演習でたまたま解いた分で先に進めない）。最後の段階を過ぎたら復習を終える（null）。また間違えたら段階 0 に戻る。
   - 例: 12/10 に間違える → 12/11。12/13 に正解（2日遅れ）→ 12/16。12/16 に正解 → 12/23 … 30日後の予定日以降に正解すると外れる。
   - 日付は回答の時刻の端末ローカルの日付で数える（`LocalDate.fromDate`）。予定は保存せず、回答の並びから毎回導く（2.1）。
 - 対象は「一度でも間違えた問題」だけ（8.2 Q8）。当てずっぽうで正解した問題は☆（ブックマーク）で拾う。間隔は `src/config/reviewIntervals.ts`。
@@ -670,14 +679,14 @@ export class QuizService {
   session(id: string): Promise<QuizSession | null>;       // 終わったものも（結果の画面）
   questionOf(id: QuestionId): Promise<Question | null>;
   questionsOf(ids: readonly QuestionId[]): Promise<Map<QuestionId, Question>>;  // 結果の画面の一覧（見つかったものだけ）
-  answer(sessionId: string, chosenKey: ChoiceKey, elapsedMs: number): Promise<QuizSession>;
+  answer(sessionId: string, chosenKey: ChoiceKey, elapsedMs: number, unsure?: boolean): Promise<QuizSession>;  // unsure は PR 20
   skip(sessionId: string): Promise<QuizSession>;
   next(sessionId: string): Promise<QuizSession>;
   retry(sessionId: string, which: 'wrong' | 'skipped'): Promise<QuizSession>;  // 結果の画面から
   subscribe(listener: () => void): () => void;
 }
 ```
-- `answer` は回答（`Answer`）を先に保存し、次にセッションを保存する。間でアプリが閉じても回答は失われない（再開すると同じ問題がまだ答えていない状態で出るだけ）。
+- `answer` は回答（`Answer`）を先に保存し、次にセッションを保存する。間でアプリが閉じても回答は失われない（再開すると同じ問題がまだ答えていない状態で出るだけ）。`unsure` なら回答の次に「自信なし」の印（`AnswerMark`）も保存する（PR 20）。
 - 問題が見つからない ID（取り込みを消した科目など）は、セッションを進めるとき（`next`・`skip`）に「とばした」にして飛ばす。再開したときに今の問題が無ければ、演習の画面が「問題が見つかりません」と［とばす］を出す（PR 8）。
 - `start` は途中の演習を終わったものにしてから新しいセッションを保存し、終わった演習を新しい順に `FINISHED_SESSIONS_KEEP`（`src/config/quiz.ts`。30件）だけ残す（`prune`）。
 - 対象が「復習の日が来た問題」のとき、`countMatching`・`start` は `clock.now()` の端末ローカルの日付を今日として選ぶ（PR 15）。
@@ -688,6 +697,7 @@ export class QuizService {
 - `overview(): Promise<LearningOverview>`（ホームの科目の一覧）、`recordOf(id)`（問題の詳細の履歴とブックマーク。☆ も使う）。
 - `notebook(): Promise<Notebook>`（間違いノートとブックマークの一覧。S8・ホームの「今日の復習」）。
 - `setBookmark(id, bookmarked)`（☆ を付ける・外す。`Bookmark.create(id, bookmarked, clock.now())` を `serial` の中で保存する）。
+- （PR 20）`setUnsure(answerId, questionId, unsure)`（答えた後に「自信なし」の印を付ける・外す。`AnswerMark.create` を `serial` の中で保存する）。記録（`recordOf`・`notebook`・`stats`・`dueForReview`）は回答・ブックマーク・印から作る。
 - `subscribe` は回答・ブックマーク・問題の変更を知らせる（別のタブでの変更も）。
 - （第2段階）`todayGoal(examDate, today): Promise<TodayGoal>`（ホームの試験までの日数と今日の目標。いま取り込んである問題と回答から `StudyPlan` で導く。試験日は設定から、今日は画面の `useNow`（0時で切り替わる）から受け取る）。
 - （PR 17）`recordedPackCodes(): Promise<string[]>`（回答・ブックマークに残っている追加した問題の記号。設定の画面の「次に作るファイルの記号」で、消したファイルの記号を避ける。4.8）。
@@ -710,11 +720,11 @@ export interface SettingsStore { get(): Settings; update(changes: Partial<Settin
 - `get()` は変わるまで同じオブジェクトを返す（UI は `useSyncExternalStore` でそのまま使える）。別のタブでの変更は `storage` イベントで知らせる。
 
 #### `BackupService` / `BackupSerializer`（第2段階。PR 11）
-mochimono-check の `BackupService` と同じ形（書き出しと、検証してからの全置き換え。1件でも不正なら何も変えない）。対象は学習記録（回答・ブックマーク）と設定だけ（3.7）。
+mochimono-check の `BackupService` と同じ形（書き出しと、検証してからの全置き換え。1件でも不正なら何も変えない）。対象は学習記録（回答・ブックマーク・「自信なし」の印）と設定だけ（3.7）。
 - `new BackupService(records, settings, clock, serializer, serial)`。`serial` はほかのサービスと共有する（実行中の回答・ブックマークの保存が、置き換えた後に書かれないように）。
-- `exportAll(): Promise<{ fileName, json, summary }>` … 回答・ブックマーク・設定（シャッフル・文字の大きさ・試験日）を JSON にする。ファイル名は `backupFileName(now)`（端末のローカルの日時）。
+- `exportAll(): Promise<{ fileName, json, summary }>` … 回答・ブックマーク・印・設定（シャッフル・文字の大きさ・試験日）を JSON にする。ファイル名は `backupFileName(now)`（端末のローカルの日時）。
 - `inspect(json): BackupSummary` … 読み込む前の確認（書き出した日時・回答の数・付いているブックマークの数）。何も変えない。
-- `importReplacingAll(json): Promise<BackupSummary>` … 検証してから `LearningRecordRepository.replaceAll` で回答とブックマークを置き換え、設定（シャッフル・文字の大きさ・試験日）を戻す。`lastBackupAt` は変えない（端末ごとのもの）。
+- `importReplacingAll(json): Promise<BackupSummary>` … 検証してから `LearningRecordRepository.replaceAll` で回答・ブックマーク・印を置き換え、設定（シャッフル・文字の大きさ・試験日）を戻す。`lastBackupAt` は変えない（端末ごとのもの）。
 - （PR 18）`recordExported(exportedAt)` … 書き出したファイルを渡せた（共有シート・ダウンロード）ときに、画面が呼んで設定の `lastBackupAt` に残す（共有シートを閉じたときは呼ばない）。`reminder(today): Promise<BackupReminder | null>` … ホームの知らせ（2.4。回答のいちばん古い・新しい日時と `lastBackupAt` から）。
 - 読めなければ `BackupImportError`（`UserFacingError`。`problem` は `'corrupt' | 'newer' | 'other-app'`）。画面にはそのまま出す決まった文（3.7）。
 - JSON の形式・移行・検証は `BackupSerializer`（インターフェース。実装は infrastructure の `JsonBackupSerializer`）の裏に置く（application から infrastructure を import しないため。mochimono-check の `ChecklistSerializer` と同じ）。
@@ -778,14 +788,18 @@ export interface LearningRecordRepository {
   /** すべての回答（時刻の順）。数千件の想定なので全件で扱う */
   findAnswers(): Promise<Answer[]>;
   findAnswersOf(id: QuestionId): Promise<Answer[]>;
-  /** 読み込めなかった（壊れた）回答・ブックマークのレコードの数を1回だけ報告する（以後は 0。3.3） */
+  /** 読み込めなかった（壊れた）回答・ブックマーク・印のレコードの数を1回だけ報告する（以後は 0。3.3） */
   takeSkippedCount(): Promise<number>;
   /** すべてのブックマーク（外したものも。問題 ID の順） */
   findBookmarks(): Promise<Bookmark[]>;
   /** 同じ問題のブックマークは置き換える（外すときも消さない） */
   saveBookmark(bookmark: Bookmark): Promise<void>;
-  /** バックアップの読み込み。回答とブックマークを1つのトランザクションで置き換える（途中で失敗したら元のまま） */
-  replaceAll(data: { answers: readonly Answer[]; bookmarks: readonly Bookmark[] }): Promise<void>;
+  /** （PR 20）すべての「自信なし」の印（外したものも） */
+  findAnswerMarks(): Promise<AnswerMark[]>;
+  /** （PR 20）同じ回答の印は置き換える（外すときも消さない） */
+  saveAnswerMark(mark: AnswerMark): Promise<void>;
+  /** バックアップの読み込み。回答・ブックマーク・印を1つのトランザクションで置き換える（途中で失敗したら元のまま） */
+  replaceAll(data: { answers: readonly Answer[]; bookmarks: readonly Bookmark[]; answerMarks: readonly AnswerMark[] }): Promise<void>;
   subscribe(listener: () => void): () => void;
 }
 ```
@@ -834,7 +848,7 @@ export class StorageUnavailableError extends Error {}
 ### 3.2 IndexedDB の構成
 
 - DB 名: **`g-kentei-study:main`**（同じドメインの mochimono-check と混ざらないよう、必ず `g-kentei-study:` で始める。3.6）
-- DB の版: `DB_VERSION = 1`（= 保存形式の `schemaVersion`。3.4）
+- DB の版: `DB_VERSION = 2`（= 保存形式の `schemaVersion`。3.4）。版2（PR 20）で `answerMarks` を足した
 
 | ストア | キー | インデックス | 中身 | 段階 |
 |---|---|---|---|---|
@@ -844,11 +858,12 @@ export class StorageUnavailableError extends Error {}
 | `sessions` | `id`（UUID） | `kind`・`updatedAt` | 演習のセッション（`kind: 'practice'`）と模試（`kind: 'mock'`。PR 13） | 1 |
 | `bookmarks` | `questionId` | — | ブックマーク | 2（ストアは版1で作っておく） |
 | `questionPacks` | `packId` | `code`（一意） | 取り込んだ追加問題ファイルの情報（記号 `T1`・名前・問題数・取り込んだ日時。4.8） | PR 17（ストアは版1で作ってある） |
+| `answerMarks` | `answerId` | — | 回答に付ける「自信なし」の印（2.4 `AnswerMark`） | PR 20（版2で足した） |
 
-- 教材の中身は `questions` だけにある。`answers`・`bookmarks` は問題 ID・記号・時刻・数値だけで、教材の文を持たない（バックアップをこの2つと設定から作れば教材が混ざらない）。`sessions` も問題の文は持たないが、学習診断から始めた演習の条件（`criteria.categories`）だけは大分類の名前を持つ（端末の中だけ。バックアップには入れない。PR 14）。
+- 教材の中身は `questions` だけにある。`answers`・`bookmarks`・`answerMarks` は問題 ID・回答 ID・記号・時刻・数値だけで、教材の文を持たない（バックアップをこの3つと設定から作れば教材が混ざらない）。`sessions` も問題の文は持たないが、学習診断から始めた演習の条件（`criteria.categories`）だけは大分類の名前を持つ（端末の中だけ。バックアップには入れない。PR 14）。
 - 第2段階・第3段階で使うストアも版1で作っておく（空のストアは場所を取らず、段階ごとに DB の版を上げずに済む）。
 
-### 3.3 レコードの形（版1）
+### 3.3 レコードの形（版2）
 
 例はすべて架空のもの。日時は UTC の ISO 8601 文字列、ID は `crypto.randomUUID()`（mochimono-check と同じ）。
 
@@ -939,6 +954,13 @@ export class StorageUnavailableError extends Error {}
 ```
 - 読み書きは `BookmarkMapper`。壊れたレコードは回答と同じく読み飛ばして数える（ログは問題 ID だけ。ID が読めなければ「（ID 不明）」）。
 
+`answerMarks`（PR 20。版2で足したストア）
+```json
+{ "answerId": "…", "questionId": "GK02-0003", "unsure": true, "updatedAt": "…" }
+```
+- 読み書きは `AnswerMarkMapper`。壊れたレコードはブックマークと同じく読み飛ばして数える（ログは問題 ID だけ）。
+- 版1 → 版2 はストアを足すだけで、ほかのストアのレコードの形は変えない（`RECORD_MIGRATIONS` は空のまま）。
+
 - 読み込みは mochimono-check の `fieldReaders`（`requireString` など）で1件ずつ確かめる。壊れたレコードは読み飛ばして `console.warn`（中身は出さない。回答・演習は ID だけ）し、画面に「読み込めない記録がありました」を1回出す（mochimono-check の `takeSkippedDataReport` と同じ考え方）。問題が壊れていたら、その科目を取り込み直すよう案内する。
   - 報告は `QuestionRepository.takeSkippedReport`（数と科目）・`LearningRecordRepository.takeSkippedCount`・`QuizSessionRepository.takeSkippedCount`・`MockExamRepository.takeSkippedCount`（数）。問題と回答はメモリに持つので1回の起動で1回だけ、演習は読むたびに読むので、まだ報告していないレコードの数（同じレコードは1回だけ数える）。
   - ホームは読み込みが終わってから `SkippedRecordsService.takeReport` を1回呼び、黄色の知らせを出す: 「読み込めない問題が2問ありました。GK02（機械学習）を取り込み直してください」（科目が分からなければ「教材を取り込み直してください」）・「読み込めない学習の記録が3件ありました。その記録は使わずに続けます」。
@@ -981,21 +1003,23 @@ mochimono-check と同じ `<user>.github.io` で公開するので、ブラウ�
 ### 3.7 （第2段階）バックアップの形式
 
 - 中身は学習記録と設定だけ。**問題の文・選択肢・解説・分類の名前は入れない**（問題は ID で参照する）。
-- `app` はいつも `"g-kentei-study"`（同じドメインの mochimono-check などのファイルを読まないように）。`schemaVersion` は IndexedDB の版（`DB_VERSION`）と同じ（回答・ブックマークは IndexedDB と同じレコードの形）。
+- `app` はいつも `"g-kentei-study"`（同じドメインの mochimono-check などのファイルを読まないように）。`schemaVersion` は IndexedDB の版（`DB_VERSION`）と同じ（回答・ブックマーク・印は IndexedDB と同じレコードの形）。
 - ファイル名: `g-kentei-study-backup-YYYYMMDD-HHmm.json`
 
 ```json
 {
   "app": "g-kentei-study",
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "exportedAt": "2026-12-16T12:00:00.000Z",
   "answers": [ { "id": "…", "questionId": "GK02-0003", "chosenKey": "b", "isCorrect": false, "answeredAt": "…", "elapsedMs": 41250, "mode": "practice", "sessionId": "…" } ],
   "bookmarks": [ { "questionId": "GK02-0003", "bookmarked": true, "updatedAt": "…" } ],
+  "answerMarks": [ { "answerId": "…", "questionId": "GK02-0003", "unsure": true, "updatedAt": "…" } ],
   "settings": { "shuffleChoices": true, "fontSize": "standard", "examDate": "2027-03-01" }
 }
 ```
 - 設定はシャッフル・文字の大きさ・試験日（`"YYYY-MM-DD"` か null）。前回の出題条件（`lastCriteria`）は入れない。試験日は PR 12 で足した（`schemaVersion` は同じ）ので、`examDate` の無いファイル（PR 11 の版で書き出したもの）は試験日なしとして読む。`examDate` があって日付として読めなければ `corrupt`。
-- 読み込みは全置き換え（確認ダイアログで「今の学習の記録（回答・ブックマーク）と設定は消え…」）。1件でも不正なら何も変えない。古い版のファイルは 3.4 のレコードの移行（`RECORD_MIGRATIONS` の `answers`・`bookmarks`・`settings`）で読む。途中のセッションは入れない（問題の順と位置だけなので、失っても困らない）。読み込んでも、この端末の演習（セッション）はそのまま残す。
+- `answerMarks` は版2（PR 20）で足した。版1のファイルには無く、印なし（すべて自信あり）として読む。版2のファイルで無ければ `corrupt`。印の回答 ID の重複も `corrupt`。
+- 読み込みは全置き換え（確認ダイアログで「今の学習の記録（回答・ブックマーク）と設定は消え…」）。1件でも不正なら何も変えない。古い版のファイルは 3.4 のレコードの移行（`RECORD_MIGRATIONS` の `answers`・`bookmarks`・`answerMarks`・`settings`）で読む。途中のセッションは入れない（問題の順と位置だけなので、失っても困らない）。読み込んでも、この端末の演習（セッション）はそのまま残す。
 - 読めないときの文言（理由ごとの決まった文。教材の文もファイルの中身も出さない）:
   - `other-app`（`app` が違う）: 「このアプリのバックアップファイルではありません」
   - `newer`（`schemaVersion` がアプリより新しい）: 「新しいバージョンのアプリで書き出したファイルです。アプリを再読み込みして新しくしてから、もう一度読み込んでください」
@@ -1374,12 +1398,13 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 │ ┌ ウ ……………………… ┐                 │ （誤タップを防ぐ）
 │ ┌ エ ……………………… ┐                 │
 ├──────────────────────────────────┤
-│ [ とばす ]                           │ 下部に固定（答える前）
+│ [ 自信なし ] [     とばす     ]       │ 下部に固定（答える前）
 └──────────────────────────────────┘
 ```
 - ヘッダーの「×」（読み上げでは「演習を中断してホームへ」）は履歴を1つ戻る（直接開いたときはホームへ）。見出しは「12 / 30」。
 - 右上の ☆（`BookmarkButton`。PR 10）はいまの問題のブックマーク。答える前でも後でも押せ、押すたびに付ける・外す。付いているときは塗りつぶした黄色の星（色だけでなく形と `aria-pressed` でも示す。読み上げは「ブックマーク」）。押した値をすぐに見せ、保存の通知で読み直す。保存に失敗したら元に戻し、読み上げの名前を「ブックマーク（保存できませんでした）」にする。問題が変わるたびに作り直す（前の問題の印を出さない）。今の問題が見つからないときは出さない。
 - 今の問題が見つからない（教材を削除した科目の問題）ときは「この問題は見つかりません（教材を削除した科目の問題です）。とばして次へ進めます。」と［とばす］。途中の演習が無いのに開いたら「途中の演習はありません。」と［ホームへ］。
+- （PR 20）下のバーの左の［自信なし］（`UnsureButton`）は押すたびに付ける・外す（`aria-pressed`。付いているときは ✓ と黄色の地で示す。色だけにしない）。答える前に押したら、答えたときに回答と一緒に印を保存する（`QuizService.answer(…, unsure)`）。答えた後も押せ、押すたびに印を保存する（`LearningService.setUnsure`。押した値をすぐに見せ、保存の通知で読み直す。保存に失敗したら元に戻し、問題の下にエラーを出す）。次の問題では付いていない（問題ごとに作り直す）。今の問題が見つからないときは出さない。模試（S10）には出さない。
 - 問題ごとに選択肢のボタンを作り直す（前の問題のボタンを次の問題に使い回さない。続けて押したときに前の問題のつもりで次の問題に答えないように）。保存に失敗したら、その問題の下にエラーを出し、もう一度押せる。
 
 #### S3 演習（答えた後。同じ画面のまま）
@@ -1398,7 +1423,7 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 │ イの解説 …… / エの解説 ……             │ ④ 残りの肢
 │ 対象：架空のシラバス 2099年版（小さく）  │
 ├──────────────────────────────────┤
-│ [ 次へ ]                             │ 下部に固定。解説を読み終えなくても押せる
+│ [ 自信なし ] [      次へ      ]       │ 下部に固定。解説を読み終えなくても押せる
 └──────────────────────────────────┘
 ```
 - タップした瞬間に採点し、選択肢は答えたあと押せなくする（答えは変えられない）。結果の行が見えるように少しだけ自動で送る（`prefers-reduced-motion` なら即座に）。読み上げでは結果の行にフォーカスを移し、「不正解。正解はウ」と読ませる。
@@ -1439,7 +1464,7 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 │ あなたの回答                             │
 │ ┌ 12/16 21:03  ✗ 不正解  アを選択・41秒 ┐ │ 新しい順
 ```
-- 読むだけ（押せる選択肢は無い）。選択肢と記号は教材のまま（演習でシャッフルしていても、履歴の「アを選択」は教材の記号）。
+- 読むだけ（押せる選択肢は無い）。選択肢と記号は教材のまま（演習でシャッフルしていても、履歴の「アを選択」は教材の記号）。「自信なし」の印を付けた回答は「○ 正解（自信なし）」のように結果に添える（PR 20）。
 - 解説は正解の肢 → 総合解説 → 残りの肢の順（`explanationsInReadingOrder` に正解の肢を「選んだ肢」として渡す。見出しは「イ（正解）の解説」）。
 - 回答が無ければ「まだ答えていません。」。［戻る］は履歴を1つ戻る（直接開いたときはホームへ）。
 - 右上に S3 と同じ ☆（PR 10）。
@@ -1453,7 +1478,7 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 │ │ 復習の日  │■間違いノート■│ ブックマーク │ │ 3つのタブ（下に数）
 │ │   4問    │   8問    │   3問    │ │
 │ └──────────┴──────────┴──────────┘ │
-│ 2回続けて正解すると外れます。         │ 外れる決まり（ブックマークには無し）
+│ 「自信なし」で答えた正解も…外れます。 │ 外れる決まり（ブックマークには無し）
 │ 科目 (✓全科目 8) (基礎・歴史 2) (機械学習 6)│ 2科目以上にあるときだけ
 │ ┌ GK02-0017               連続正解 1 / 2 ┐ │ タップで S5
 │ │ 架空の大分類A・標準                    │ │
@@ -1465,9 +1490,10 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
 - タブ（`?tab=due|mistakes|bookmarks`）と科目（`&subject=GK02`）は URL に入れる。問題の詳細から戻ったときに同じ表示に戻る。切り替えは履歴を増やさない（置き換え）。知らないタブ・タブが無いときは間違いノート、その一覧に無い科目は全科目として扱う。
 - タブは幅いっぱいの3つの切り替え（ラジオボタン。`SegmentedControl`。並びはホームの「今日の復習」の行と同じ）。選んだタブは色だけでなく下線でも示す。押した瞬間に切り替える（`flushSync`）。3つが同じ幅で、標準の文字の大きさでは iPhone の幅で折り返さない。文字が大きいときは「間違い／ノート」「ブック／マーク」の区切りでだけ折り返す（`<wbr>` と `word-break: keep-all`。読み上げの名前は変わらない）。
 - 一覧は科目 → 番号の順（`LearningRecords.notebook`・`dueForReview`）。行には問題 ID・分類・難易度だけを出す（問題文は出さない。S4 と同じ）。右には、復習の日は予定日（「予定日 今日」「予定日 2日前」）、間違いノートは「連続正解 1 / 2」、ブックマークは最後の回答（「○ 正解」「✗ 不正解」「未回答」。○✗ は S4 と同じ色）。
-- 復習の日のタブ（PR 15）は、予定日が今日以前の問題（2.4）。一覧の上に「間違えた問題は翌日に復習の日が来ます。予定日以降に正解するたびに 3・7・14・30日後へ延び、最後まで正解すると外れます。」（間隔は `REVIEW_INTERVALS_DAYS` から作る）に続けて「試験日を設定していれば、試験日以降になる予定日は試験日の前日に早めます。」（PR 18。2.4）。「今日」は `useNow`（ホームと同じく0時と前面に戻ったときに切り替える）。
+- 間違いノートのタブの一覧の上は「「自信なし」で答えた正解も、間違えたときと同じに扱います。「自信なし」を付けずに2回続けて正解すると外れます。」（PR 20）。
+- 復習の日のタブ（PR 15）は、予定日が今日以前の問題（2.4）。一覧の上に「間違えた問題は翌日に復習の日が来ます。予定日以降に正解するたびに 3・7・14・30日後へ延び、最後まで正解すると外れます。」（間隔は `REVIEW_INTERVALS_DAYS` から作る）、「「自信なし」で答えた正解も、間違えたときと同じに扱います。」（PR 20）に続けて「試験日を設定していれば、試験日以降になる予定日は試験日の前日に早めます。」（PR 18。2.4）。「今日」は `useNow`（ホームと同じく0時と前面に戻ったときに切り替える）。
 - ［n問を解く］は、表示している一覧（タブと科目で絞ったもの）を順番どおりにすべて出す演習を始める（条件は `{ subjects: 絞った科目, status: 'due' | 'mistakes' | 'bookmarked', order: 'sequential', limit: null }`。前回の条件 `lastCriteria` は変えない）。途中の演習があれば S2 と同じ確認ダイアログを出す。S2 と同じく、S3 は履歴のこの画面を置き換えて開く。
-- 空のとき: 復習の日は「今日復習する問題はありません」と上の決まり、間違いノートは「間違いノートは空です」「間違えた問題がここに入ります。2回続けて正解すると外れます。」、ブックマークは「ブックマークはありません」「演習や問題の詳細で ☆ を押すと、ここに入ります。」。
+- 空のとき: 復習の日は「今日復習する問題はありません」と上の決まり、間違いノートは「間違いノートは空です」「間違えた問題がここに入ります。」と上の決まり（PR 20）、ブックマークは「ブックマークはありません」「演習や問題の詳細で ☆ を押すと、ここに入ります。」。
 
 #### S6 教材の取り込み
 ```
@@ -1772,6 +1798,7 @@ mochimono-check は変更しない。必要なファイルを写して使う。�
 | 17 | 問題の追加 | 追加問題ファイルの形式・検証（`questionPack.ts`・`npm run check:pack`）・取り込み（S6）、`Question.source`・`reference`、出題条件の絞り込み、「追加」の印、`questionPacks` | 架空の追加問題ファイルを取り込んで解ける。記号の重なりを断れる |
 | 18 | 続けやすくする改善 | バックアップの知らせ（`BackupReminder`・設定の `lastBackupAt`）、今日のメニュー（`todayMenu`・`status: 'today'`）、「すぐに解く」の選び方（復習の日 → 学習診断の提案）、復習の予定日を試験日に合わせる（`ExamDateReviewPolicy`） | ホームから1回のタップで今日の分を解ける。7日書き出していないと知らせる。試験日を越える復習が前日に来る |
 | 19 | 学習カレンダー | `StudyCalendar`・`LearningService.calendar`、ホームのカード、S13 | 答えた日が続いた日数と日ごとの回答数に出る |
+| 20 | 「自信なし」の印 | `AnswerMark`・`answerMarks` ストア（DB の版2）・`LearningRecord` の自信ありの正解・バックアップの版2、S3 の［自信なし］、S5・S8 の表示 | 正解でも自信なしなら間違いノートと復習に入り、自信ありで2回続けて正解すると外れる |
 
 - PR 1〜2 は mochimono-check から写す量が多いので、写したことが分かるコミットにする。
 - PR 4 で実物が読めないと分かったら、PR 3 の定数・規則を直してから進む（設計と違う形式だったら、先に本書と要件を直す）。
@@ -1798,11 +1825,12 @@ mochimono-check は変更しない。必要なファイルを写して使う。�
   - 間隔をあけた復習（PR 15）: 12/10 に間違える → その日はホームの「復習の日が来た問題」が 0問 → 翌日に前面に戻ると（`focus`）1問 → 12/13 に S8 の復習の日のタブ（「予定日 2日前」と決まりの説明）→［1問を解く］（途中の演習の確認）→ 正解 → 0問で空（間違いノートには残る）→ 12/15 もまだ空 → 12/16 に「予定日 今日」。S2 の対象「復習の日が来た問題」は当日 0問・翌日は間違えた 2問だけ → 始める → ホームの「続きから」の見出しに「復習の日」。
   - 問題の追加（PR 17。`e2e/packs.spec.ts`）: 架空の追加問題ファイルはテストの中で作る（`src/testing/fictionalPack.ts`。ファイルにしない）。1冊と追加問題ファイル（6問）と読めないファイルを選ぶ → カード「T1 架空の教科書 T1」「6問中6問」・読めないファイルは「JSON として読めませんでした」で外す →「保存する（1冊・追加1件・156問）」→ ホームの知らせ → S2 の出どころ（すべて 156問・教材だけ 150問・追加だけ 6問）→ 始める → S3 の「追加」の印・答えると「もとにした箇所: …」→ S7 の一覧と「次に作るファイルの記号: T2」→ 削除（確認ダイアログ）→ 記録が残るので記号は T2 のまま → S2 に出どころが出ない。置き換えと重なり: 同じファイルの8問の版を取り込むと 8問に置き換わる → 別のファイル（別の packId）が T1 を使うと「記号 T1 は取り込み済みのほかのファイルが使っています…」で保存できない → 一度に選んだ2つが同じ記号 T2 ならどちらも保存しない・1つ外すと保存できる → 次の記号は T3。
   - 学習カレンダー（PR 19。`e2e/calendar.spec.ts`）: 答える前は「まだ記録がありません」→ 2問で「1日連続・今日 2問」→ 翌日に前面に戻ると「1日連続・今日はまだです」→ 続きから1問で「2日連続・今日 1問」→ S13 の見出し・最長・表のマスの読み上げの文（12/10 は 2問・12/11 は 1問・12/9 はなし）・期間のまとめ → 1日あくと「今日はまだ解いていません」（最長は残る）。
+  - 「自信なし」の印（PR 20。`e2e/unsure.spec.ts`）: 1問目は答える前に［自信なし］→ 正解しても押されたまま（再読み込みしても）→ 2問目は押されていない → 正解の後に押す・外す・また押す → 3問目は押さずに正解 → ホームの間違いノートは 2問（1問目・2問目。「連続正解 0 / 2」と決まりの説明）→ 問題の詳細の履歴に「正解（自信なし）」。
   - 続けやすくする改善（PR 18）: 今日のメニュー（`e2e/studyPlan.spec.ts`）: 試験日が無ければ出ない → 試験日 12/20 で「新しい問題 15問」→［今日の分を解く］で 15問 → 間違えて×→「続きから」が今日のメニューでカードは出ない → 翌朝に前面に戻ると「復習 1問＋新しい問題 17問」→ 昨日のメニューが途中なので確認ダイアログ → 18問で、昨日間違えた問題が先に出る。バックアップの知らせ（`e2e/backup.spec.ts`）: 答えた日は出ない → 7日後に「まだバックアップを書き出していません…」→ S7 の「前回の書き出し: まだありません」→ 書き出すと日時が出て、再読み込みしても残り、ホームの知らせが消える。
   - オフライン（PR 16。`preview` の project）: Service Worker がこのページを受け持つまで待つ → 架空の教材の PDF を本物の pdf.js で取り込む → 通信を切って（`context.setOffline`）再読み込み → ホームと問題数 → 「すぐに解く」で答える・次へ・×で「続きから」→ 遅れて読み込む画面（学習診断・設定）も開ける → 開き直しても記録が残る。通信が無いときは［PDF を選ぶ］で「取り込みにはインターネット接続が必要です（教材は送信しません）」、選べてしまっても冊に同じ理由が出る（読み込み直さない。5.5）。追加問題ファイルは通信が無くても取り込める（PR 17）。
   - アクセシビリティ（PR 16。`e2e/a11y.spec.ts`）: 次の画面を axe（`@axe-core/playwright`）で調べ、WCAG 2.2 の A・AA と axe のおすすめ（best-practice）の違反が無いことを、ライトとダークの両方で確かめる。動きは止める（`reducedMotion: 'reduce'`）。失敗の表示は規則の名前と場所（色の濃さは色と比）だけ。
     - ホーム（教材なし・あり）・取り込み（全問合格・問題のある冊・科目が分からない冊）
-    - 演習（答える前・不正解・正解とブックマーク）・結果・問題の詳細
+    - 演習（答える前・不正解・正解とブックマーク・［自信なし］を押したところと押して答えたところ（PR 20））・結果・問題の詳細
     - 出題条件・新しく始めるときの確認ダイアログ・復習の3つのタブ・学習診断（科目を開いたところ）・設定
     - 模試の準備・模試・問題の一覧・結果（問題を開いたところ）・見つからない画面
     - 追加問題（PR 17）: 取り込み（合格・読めない・記号が重なる追加問題ファイル）・出題条件の出どころ・演習（「追加」の印・もとにした箇所）・設定の追加問題の一覧と削除の確認ダイアログ

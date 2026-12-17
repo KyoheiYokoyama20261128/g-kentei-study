@@ -1,5 +1,6 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
+import { AnswerMark } from '../../domain/learning/AnswerMark';
 import { Bookmark } from '../../domain/learning/Bookmark';
 import { NewerDataVersionError } from '../../domain/shared/errors';
 import { answerTo } from '../../testing/answers';
@@ -7,6 +8,7 @@ import { FakeBroadcastBus } from '../../testing/FakeBroadcastBus';
 import { fictionalQuestionModel } from '../../testing/fictionalTextbook';
 import { describeLearningRecordRepositoryContract } from '../../testing/learningRecordRepositoryContract';
 import { answerToRecord } from '../serialization/AnswerMapper';
+import { answerMarkToRecord } from '../serialization/AnswerMarkMapper';
 import { bookmarkToRecord } from '../serialization/BookmarkMapper';
 import { BroadcastChangeChannel } from './changeChannel';
 import { DB_NAME, DB_VERSION, openAppDatabase, STORES } from './database';
@@ -51,6 +53,23 @@ describe('IndexedDbLearningRecordRepository', () => {
     expect(records).toEqual([bookmarkToRecord(bookmark)]);
     const reopened = new IndexedDbLearningRecordRepository(openAppDatabase(factory));
     expect((await reopened.findBookmarks()).map((b) => b.toSnapshot())).toEqual([bookmark.toSnapshot()]);
+  });
+
+  it('「自信なし」の印は開き直しても読める。レコードは設計どおりの形。壊れた印は読み飛ばして数える', async () => {
+    const factory = new IDBFactory();
+    const db = openAppDatabase(factory);
+    const mark = AnswerMark.create({ answerId: 'answer-uuid', questionId: question.id, unsure: true, now: new Date('2026-12-17T03:00:00.000Z') });
+    await new IndexedDbLearningRecordRepository(db).saveAnswerMark(mark);
+    const records = await db.run([STORES.answerMarks], 'readonly', (tx) => requestResult(tx.objectStore(STORES.answerMarks).getAll()));
+    expect(records).toEqual([answerMarkToRecord(mark)]);
+    await db.run([STORES.answerMarks], 'readwrite', async (tx) => {
+      tx.objectStore(STORES.answerMarks).put({ answerId: 'broken', questionId: 'GK03-0009', unsure: 'yes', updatedAt: '2026-12-17T03:00:00.000Z' });
+    });
+    const logger = { warn: vi.fn() };
+    const reopened = new IndexedDbLearningRecordRepository(openAppDatabase(factory), { logger });
+    expect((await reopened.findAnswerMarks()).map((m) => m.toSnapshot())).toEqual([mark.toSnapshot()]);
+    expect(await reopened.takeSkippedCount()).toBe(1);
+    expect(JSON.stringify(logger.warn.mock.calls)).toContain('GK03-0009');
   });
 
   it('壊れたブックマークのレコードも読み飛ばして数え、ID だけをログに出す', async () => {
@@ -117,7 +136,7 @@ describe('IndexedDbLearningRecordRepository', () => {
     const onB = vi.fn();
     tabB.subscribe(onB);
     const bookmark = Bookmark.create(question.id, true, new Date('2026-12-16T03:00:00.000Z'));
-    await tabA.replaceAll({ answers: [answerTo(question, { at: '2026-12-16T03:00:00.000Z', id: 'restored' })], bookmarks: [bookmark] });
+    await tabA.replaceAll({ answers: [answerTo(question, { at: '2026-12-16T03:00:00.000Z', id: 'restored' })], bookmarks: [bookmark], answerMarks: [] });
     expect(onB).toHaveBeenCalledTimes(1);
     expect((await tabB.findAnswers()).map((a) => a.id)).toEqual(['restored']);
     const reopened = new IndexedDbLearningRecordRepository(openAppDatabase(factory));
@@ -132,7 +151,7 @@ describe('IndexedDbLearningRecordRepository', () => {
     await repo.saveBookmark(Bookmark.create(question.id, true, new Date('2026-12-17T03:00:00.000Z')));
     // キー（問題 ID）の無いブックマークは保存できない（put が失敗してトランザクションが中止される）
     const broken = { questionId: undefined, bookmarked: true, updatedAt: new Date('2026-12-17T03:00:00.000Z') } as unknown as Bookmark;
-    await expect(repo.replaceAll({ answers: [], bookmarks: [broken] })).rejects.toThrow();
+    await expect(repo.replaceAll({ answers: [], bookmarks: [broken], answerMarks: [] })).rejects.toThrow();
     const reopened = new IndexedDbLearningRecordRepository(db);
     expect((await reopened.findAnswers()).map((a) => a.id)).toEqual(['kept']);
     expect(await reopened.findBookmarks()).toHaveLength(1);

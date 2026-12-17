@@ -1,12 +1,14 @@
 import { compareAnswers, type Answer } from '../../domain/learning/Answer';
+import type { AnswerMark } from '../../domain/learning/AnswerMark';
 import type { Bookmark } from '../../domain/learning/Bookmark';
-import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
+import type { LearningRecordData, LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
 import type { QuestionId } from '../../domain/question/QuestionId';
 
 /** メモリに持つ LearningRecordRepository（テスト・開発用。design.md 3.1） */
 export class InMemoryLearningRecordRepository implements LearningRecordRepository {
   private readonly answers = new Map<string, Answer>();
   private readonly bookmarks = new Map<string, Bookmark>();
+  private readonly marks = new Map<string, AnswerMark>();
   private readonly listeners = new Set<() => void>();
 
   async addAnswer(answer: Answer): Promise<void> {
@@ -37,11 +39,22 @@ export class InMemoryLearningRecordRepository implements LearningRecordRepositor
     for (const listener of [...this.listeners]) listener();
   }
 
-  async replaceAll(data: { readonly answers: readonly Answer[]; readonly bookmarks: readonly Bookmark[] }): Promise<void> {
+  async findAnswerMarks(): Promise<AnswerMark[]> {
+    return [...this.marks.values()];
+  }
+
+  async saveAnswerMark(mark: AnswerMark): Promise<void> {
+    this.marks.set(mark.answerId, mark);
+    for (const listener of [...this.listeners]) listener();
+  }
+
+  async replaceAll(data: LearningRecordData): Promise<void> {
     this.answers.clear();
     this.bookmarks.clear();
+    this.marks.clear();
     for (const answer of data.answers) this.answers.set(answer.id, answer);
     for (const bookmark of data.bookmarks) this.bookmarks.set(bookmark.questionId, bookmark);
+    for (const mark of data.answerMarks) this.marks.set(mark.answerId, mark);
     for (const listener of [...this.listeners]) listener();
   }
 

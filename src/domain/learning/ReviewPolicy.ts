@@ -14,7 +14,7 @@ export interface ReviewPolicy {
 }
 
 /**
- * 既定の方式: 間違えたら段階 0（intervals[0] 日後。既定は翌日）。予定日以降に正解したら次の段階
+ * 既定の方式: 間違えたら（「自信なし」の印を付けた正解も）段階 0（intervals[0] 日後。既定は翌日）。予定日以降に正解したら次の段階
  * （その日から intervals[段階] 日後）。予定日より前の正解は段階を変えない（ほかの演習でたまたま解いた分で先に進めない）。
  * 最後の段階を過ぎたら復習を終える（null）。また間違えたら段階 0 に戻る。
  * 対象は一度でも間違えた問題だけ（8.2 Q8）。日付は端末ローカルのタイムゾーンで数える
@@ -35,7 +35,8 @@ export class IntervalReviewPolicy implements ReviewPolicy {
     let due: LocalDate | null = null;
     for (const answer of record.answers) {
       const day = LocalDate.fromDate(answer.answeredAt);
-      if (!answer.isCorrect) {
+      // 「自信なし」の印を付けた正解は間違いと同じ（PR 20）
+      if (!record.isConfidentlyCorrect(answer)) {
         stage = 0;
         due = day.plusDays(this.intervals[0]!);
       } else if (due !== null && day.compareTo(due) >= 0) {
