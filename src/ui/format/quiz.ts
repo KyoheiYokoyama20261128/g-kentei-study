@@ -138,8 +138,11 @@ export function elapsedText(ms: number): string {
   return `${Math.floor(seconds / 60)}分${String(seconds % 60).padStart(2, '0')}秒`;
 }
 
-/** 回答の履歴の1行（端末の日時で「12/17 20:03」・記号・選んだ肢は教材の記号） */
-export function answerHistoryText(answer: Pick<Answer, 'answeredAt' | 'isCorrect' | 'chosenKey' | 'elapsedMs'>): {
+/** 回答に付ける「自信なし」の印の名前（演習の切り替えボタン・履歴。PR 20） */
+export const UNSURE_LABEL = '自信なし';
+
+/** 回答の履歴の1行（端末の日時で「12/17 20:03」・記号・選んだ肢は教材の記号。「自信なし」の印があれば結果に添える） */
+export function answerHistoryText(answer: Pick<Answer, 'answeredAt' | 'isCorrect' | 'chosenKey' | 'elapsedMs'>, unsure = false): {
   when: string;
   mark: string;
   result: string;
@@ -150,7 +153,7 @@ export function answerHistoryText(answer: Pick<Answer, 'answeredAt' | 'isCorrect
   return {
     when,
     mark: answer.isCorrect ? '○' : '✗',
-    result: answer.isCorrect ? '正解' : '不正解',
+    result: `${answer.isCorrect ? '正解' : '不正解'}${unsure ? `（${UNSURE_LABEL}）` : ''}`,
     detail: `${labelOfChoiceKey(answer.chosenKey)}を選択・${elapsedText(answer.elapsedMs)}`,
   };
 }

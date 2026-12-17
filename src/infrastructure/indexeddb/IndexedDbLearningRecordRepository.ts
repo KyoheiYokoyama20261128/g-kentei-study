@@ -1,8 +1,10 @@
 import { compareAnswers, type Answer } from '../../domain/learning/Answer';
+import type { AnswerMark } from '../../domain/learning/AnswerMark';
 import type { Bookmark } from '../../domain/learning/Bookmark';
-import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
+import type { LearningRecordData, LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
 import { QuestionId } from '../../domain/question/QuestionId';
 import { answerFromRecord, answerToRecord } from '../serialization/AnswerMapper';
+import { answerMarkFromRecord, answerMarkToRecord } from '../serialization/AnswerMarkMapper';
 import { bookmarkFromRecord, bookmarkToRecord } from '../serialization/BookmarkMapper';
 import type { ChangeChannel } from './changeChannel';
 import { STORES } from './database';
@@ -18,16 +20,17 @@ export interface IndexedDbLearningRecordRepositoryOptions {
 interface Loaded {
   readonly answers: Answer[];
   readonly bookmarks: Bookmark[];
+  readonly marks: AnswerMark[];
 }
 
-/** ブックマークのレコードのログに出す名前（問題 ID の形なら ID、それ以外は出さない） */
-function bookmarkLabel(raw: unknown): string {
+/** ブックマーク・印のレコードのログに出す名前（問題 ID の形なら ID、それ以外は出さない） */
+function questionIdLabel(raw: unknown): string {
   const id = typeof raw === 'object' && raw !== null ? (raw as { questionId?: unknown }).questionId : undefined;
   return typeof id === 'string' && QuestionId.isValid(id) ? id : '（ID 不明）';
 }
 
 /**
- * IndexedDB の answers・bookmarks ストアに保存する（design.md 3.1〜3.3）。回答は数千件の想定なので、一度読んだらメモリに持ち、
+ * IndexedDB の answers・bookmarks・answerMarks ストアに保存する（design.md 3.1〜3.3）。回答は数千件の想定なので、一度読んだらメモリに持ち、
  * 保存したとき・別のタブの変更の通知で読み直す。壊れたレコードは読み飛ばして console.warn（ID だけ）し、takeSkippedCount で1回だけ報告する
  */
 export class IndexedDbLearningRecordRepository implements LearningRecordRepository {
@@ -83,18 +86,33 @@ export class IndexedDbLearningRecordRepository implements LearningRecordReposito
     this.changed();
   }
 
-  async replaceAll(data: { readonly answers: readonly Answer[]; readonly bookmarks: readonly Bookmark[] }): Promise<void> {
+  async findAnswerMarks(): Promise<AnswerMark[]> {
+    return [...(await this.loaded()).marks];
+  }
+
+  async saveAnswerMark(mark: AnswerMark): Promise<void> {
+    await this.db.run([STORES.answerMarks], 'readwrite', async (tx) => {
+      tx.objectStore(STORES.answerMarks).put(answerMarkToRecord(mark));
+    });
+    this.changed();
+  }
+
+  async replaceAll(data: LearningRecordData): Promise<void> {
     // 記録を作り直してから1つのトランザクションで消して入れる（途中で失敗したら中止され、元のまま）
     const answers = data.answers.map(answerToRecord);
     const bookmarks = data.bookmarks.map(bookmarkToRecord);
-    await this.db.run([STORES.answers, STORES.bookmarks], 'readwrite', async (tx) => {
+    const marks = data.answerMarks.map(answerMarkToRecord);
+    await this.db.run([STORES.answers, STORES.bookmarks, STORES.answerMarks], 'readwrite', async (tx) => {
       const answerStore = tx.objectStore(STORES.answers);
       const bookmarkStore = tx.objectStore(STORES.bookmarks);
+      const markStore = tx.objectStore(STORES.answerMarks);
       // 消すのはこのアプリの DB の自分のストアだけ（design.md 3.6）
       answerStore.clear();
       bookmarkStore.clear();
+      markStore.clear();
       for (const record of answers) answerStore.put(record);
       for (const record of bookmarks) bookmarkStore.put(record);
+      for (const record of marks) markStore.put(record);
     });
     this.changed();
   }
@@ -131,8 +149,12 @@ export class IndexedDbLearningRecordRepository implements LearningRecordReposito
   }
 
   private async load(): Promise<Loaded> {
-    const [answerRecords, bookmarkRecords] = await this.db.run([STORES.answers, STORES.bookmarks], 'readonly', (tx) =>
-      Promise.all([requestResult(tx.objectStore(STORES.answers).getAll()), requestResult(tx.objectStore(STORES.bookmarks).getAll())]),
+    const [answerRecords, bookmarkRecords, markRecords] = await this.db.run([STORES.answers, STORES.bookmarks, STORES.answerMarks], 'readonly', (tx) =>
+      Promise.all([
+        requestResult(tx.objectStore(STORES.answers).getAll()),
+        requestResult(tx.objectStore(STORES.bookmarks).getAll()),
+        requestResult(tx.objectStore(STORES.answerMarks).getAll()),
+      ]),
     );
     let skipped = 0;
     const answers: Answer[] = [];
@@ -150,7 +172,16 @@ export class IndexedDbLearningRecordRepository implements LearningRecordReposito
         bookmarks.push(bookmarkFromRecord(raw));
       } catch (e) {
         skipped++;
-        this.logger.warn(`ブックマークのレコードを読み飛ばしました: ${bookmarkLabel(raw)}`, e instanceof Error ? e.message : '');
+        this.logger.warn(`ブックマークのレコードを読み飛ばしました: ${questionIdLabel(raw)}`, e instanceof Error ? e.message : '');
+      }
+    }
+    const marks: AnswerMark[] = [];
+    for (const raw of markRecords) {
+      try {
+        marks.push(answerMarkFromRecord(raw));
+      } catch (e) {
+        skipped++;
+        this.logger.warn(`自信なしの印のレコードを読み飛ばしました: ${questionIdLabel(raw)}`, e instanceof Error ? e.message : '');
       }
     }
     if (skipped > 0 && !this.reported) {
@@ -158,7 +189,7 @@ export class IndexedDbLearningRecordRepository implements LearningRecordReposito
       this.pendingSkipped = skipped;
     }
     // ブックマークのストアのキーは問題 ID なので、読んだ順が問題 ID の順
-    return { answers: answers.sort(compareAnswers), bookmarks };
+    return { answers: answers.sort(compareAnswers), bookmarks, marks };
   }
 
   private changed(): void {

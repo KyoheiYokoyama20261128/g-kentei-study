@@ -14,6 +14,7 @@ import { PageHeader } from '../components/PageHeader';
 import { QuestionMeta } from '../components/QuestionMeta';
 import { ProgressBar } from '../components/ProgressBar';
 import { StatusMessage } from '../components/StatusMessage';
+import { UnsureButton } from '../components/UnsureButton';
 import { errorMessage } from '../format/errorMessage';
 import { sourceLabelText } from '../format/quiz';
 import { useActiveQuiz } from '../hooks/useActiveQuiz';
@@ -25,6 +26,7 @@ const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.
 /**
  * S3 演習（design.md 5.3）。1つの画面の中で問題を切り替える（いまの問題はセッションにあり、URL には入れない）。
  * タップで即採点して解説を出し、［次へ］はいつでも押せる。答える前の下のボタンは［とばす］（記録しない）。
+ * 下のバーの［自信なし］は答える前にも後にも押せる（答える前に押したら回答と一緒に保存する。PR 20）。
  * 最後の問題を終えたら結果の画面へ。×でいつでもホームに戻る（答えた分も位置も保存済み）
  */
 export function QuizPage() {
@@ -36,6 +38,8 @@ export function QuizPage() {
   const [failure, setFailure] = useState<{ at: string | null; error: unknown } | null>(null);
   /** 答えた直後の位置（結果の行へフォーカスを移す） */
   const [answeredAt, setAnsweredAt] = useState<string | null>(null);
+  /** 答える前に押した［自信なし］と、そのときの位置（位置が変わったら押していないことにする） */
+  const [unsureDraft, setUnsureDraft] = useState<{ at: string | null; value: boolean }>({ at: null, value: false });
   const verdictRef = useRef<HTMLDivElement>(null);
 
   const view = state.status === 'ready' ? state.data : null;
@@ -73,11 +77,12 @@ export function QuizPage() {
     }
   };
 
+  const draft = unsureDraft.at !== null && unsureDraft.at === positionKey && unsureDraft.value;
   const choose = async (key: ChoiceKey) => {
     if (session === null) return;
     const at = positionKey;
     const ms = elapsed();
-    if ((await act((quiz) => quiz.answer(session.id, key, ms))) !== null) setAnsweredAt(at);
+    if ((await act((quiz) => quiz.answer(session.id, key, ms, draft))) !== null) setAnsweredAt(at);
   };
   const error = failure !== null && failure.at === positionKey ? failure.error : null;
 
@@ -160,12 +165,28 @@ export function QuizPage() {
         )}
       </main>
       <BottomActionBar>
+        {question !== null && (
+          <UnsureButton
+            // 回答ごとに作り直す（答える前 → 答えた後、次の問題で前の値を出さない）
+            key={answered ? result.answerId : `draft:${positionKey}`}
+            target={answered ? { answerId: result.answerId, questionId: question.id } : null}
+            draft={draft}
+            onDraftChange={(value) => setUnsureDraft({ at: positionKey, value })}
+            disabled={pending}
+            onError={(e) => setFailure({ at: positionKey, error: e })}
+          />
+        )}
         {answered ? (
-          <button type="button" className="button button--primary" disabled={pending} onClick={() => void act((quiz) => quiz.next(session.id))}>
+          <button type="button" className="button button--primary bottom-bar__main" disabled={pending} onClick={() => void act((quiz) => quiz.next(session.id))}>
             {nextLabel}
           </button>
         ) : (
-          <button type="button" className="button button--secondary" disabled={pending} onClick={() => void act((quiz) => quiz.skip(session.id))}>
+          <button
+            type="button"
+            className="button button--secondary bottom-bar__main"
+            disabled={pending}
+            onClick={() => void act((quiz) => quiz.skip(session.id))}
+          >
             とばす
           </button>
         )}

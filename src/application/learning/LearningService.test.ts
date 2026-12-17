@@ -137,6 +137,23 @@ describe('LearningService', () => {
     ]);
   });
 
+  it('setUnsure: 答えた後に「自信なし」の印を付ける・外す（いまの時刻で。外しても残す）。間違いノートに出入りする（PR 20）', async () => {
+    const { service, records, book, clock } = await setup();
+    const question = book.questions[0]!;
+    await records.addAnswer(answerTo(question, { at: '2026-12-17T02:00:00.000Z', id: 'a-1', correct: true }));
+    expect((await service.notebook()).mistakes).toEqual([]);
+    await service.setUnsure('a-1', question.id, true);
+    expect((await service.recordOf(question.id)).isUnsure('a-1')).toBe(true);
+    expect((await service.notebook()).mistakes.map((e) => e.question.id)).toEqual([question.id]);
+    expect((await service.stats()).total.mistakeCount).toBe(1);
+    clock.advanceMinutes(5);
+    await service.setUnsure('a-1', question.id, false);
+    expect((await service.notebook()).mistakes).toEqual([]);
+    expect((await records.findAnswerMarks()).map((m) => m.toSnapshot())).toEqual([
+      { answerId: 'a-1', questionId: question.id, unsure: false, updatedAt: new Date('2026-12-17T03:05:00.000Z') },
+    ]);
+  });
+
   it('notebook: 間違いノートとブックマーク（いまある問題だけ、番号の順）', async () => {
     const { service, records, book } = await setup();
     const [q1, q2, q3] = book.questions;

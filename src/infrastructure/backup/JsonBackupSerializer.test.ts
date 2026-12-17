@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BackupImportError, type BackupContents, type BackupProblem } from '../../application/backup/BackupSerializer';
+import { AnswerMark } from '../../domain/learning/AnswerMark';
 import { Bookmark } from '../../domain/learning/Bookmark';
 import { LocalDate } from '../../domain/shared/LocalDate';
 import { answerTo } from '../../testing/answers';
@@ -17,6 +18,7 @@ function contents(): BackupContents {
       answerTo(q2, { at: '2026-12-17T03:00:00.000Z', id: 'a-2', mode: 'mock' }),
     ],
     bookmarks: [Bookmark.create(q1.id, true, new Date('2026-12-16T04:00:00.000Z')), Bookmark.create(q2.id, false, new Date('2026-12-17T04:00:00.000Z'))],
+    answerMarks: [AnswerMark.create({ answerId: 'a-2', questionId: q2.id, unsure: true, now: new Date('2026-12-17T03:01:00.000Z') })],
     settings: { shuffleChoices: false, fontSize: 'xlarge', examDate: LocalDate.of(2027, 3, 1) },
   };
 }
@@ -25,6 +27,7 @@ const serializer = new JsonBackupSerializer();
 const exported = () => JSON.parse(serializer.serialize(contents(), EXPORTED_AT)) as Record<string, unknown> & {
   answers: Record<string, unknown>[];
   bookmarks: Record<string, unknown>[];
+  answerMarks: Record<string, unknown>[];
   settings: Record<string, unknown>;
 };
 
@@ -46,11 +49,11 @@ function problemOf(json: string): BackupProblem | 'none' {
 }
 
 describe('JsonBackupSerializer', () => {
-  it('書き出しは設計どおりの形（app・schemaVersion・exportedAt・回答・ブックマーク・設定）', () => {
+  it('書き出しは設計どおりの形（app・schemaVersion・exportedAt・回答・ブックマーク・印・設定）', () => {
     const root = exported();
-    expect(Object.keys(root).sort()).toEqual(['answers', 'app', 'bookmarks', 'exportedAt', 'schemaVersion', 'settings']);
+    expect(Object.keys(root).sort()).toEqual(['answerMarks', 'answers', 'app', 'bookmarks', 'exportedAt', 'schemaVersion', 'settings']);
     expect(root.app).toBe(BACKUP_APP);
-    expect(root.schemaVersion).toBe(1);
+    expect(root.schemaVersion).toBe(2);
     expect(root.exportedAt).toBe('2026-12-17T12:00:00.000Z');
     expect(root.answers[0]).toEqual({
       id: 'a-1',
@@ -63,6 +66,7 @@ describe('JsonBackupSerializer', () => {
       sessionId: 's-1',
     });
     expect(root.bookmarks[1]).toEqual({ questionId: 'GK04-0012', bookmarked: false, updatedAt: '2026-12-17T04:00:00.000Z' });
+    expect(root.answerMarks).toEqual([{ answerId: 'a-2', questionId: 'GK04-0012', unsure: true, updatedAt: '2026-12-17T03:01:00.000Z' }]);
     expect(root.settings).toEqual({ shuffleChoices: false, fontSize: 'xlarge', examDate: '2027-03-01' });
   });
 
@@ -86,7 +90,15 @@ describe('JsonBackupSerializer', () => {
     expect(file.exportedAt).toEqual(EXPORTED_AT);
     expect(file.answers.map((a) => a.toSnapshot())).toEqual(original.answers.map((a) => a.toSnapshot()));
     expect(file.bookmarks.map((b) => b.toSnapshot())).toEqual(original.bookmarks.map((b) => b.toSnapshot()));
+    expect(file.answerMarks.map((m) => m.toSnapshot())).toEqual(original.answerMarks.map((m) => m.toSnapshot()));
     expect(file.settings).toEqual(original.settings);
+  });
+
+  it('版1のファイル（PR 20 より前に書き出したもの。印が無い）は、印なしとして読む', () => {
+    const root = exported();
+    const file = serializer.deserialize(JSON.stringify({ ...without(root, 'answerMarks'), schemaVersion: 1 }));
+    expect(file.answers).toHaveLength(2);
+    expect(file.answerMarks).toEqual([]);
   });
 
   it('試験日なしも往復する', () => {
@@ -101,7 +113,7 @@ describe('JsonBackupSerializer', () => {
   });
 
   it('回答もブックマークも無いファイルも読める', () => {
-    const file = serializer.deserialize(serializer.serialize({ ...contents(), answers: [], bookmarks: [] }, EXPORTED_AT));
+    const file = serializer.deserialize(serializer.serialize({ ...contents(), answers: [], bookmarks: [], answerMarks: [] }, EXPORTED_AT));
     expect(file.answers).toEqual([]);
     expect(file.bookmarks).toEqual([]);
   });
@@ -112,7 +124,7 @@ describe('JsonBackupSerializer', () => {
   });
 
   it('アプリより新しい版のファイルは「新しいバージョン」', () => {
-    expect(problemOf(JSON.stringify({ ...exported(), schemaVersion: 2 }))).toBe('newer');
+    expect(problemOf(JSON.stringify({ ...exported(), schemaVersion: 3 }))).toBe('newer');
   });
 
   const corrupt: [string, (root: ReturnType<typeof exported>) => unknown][] = [
@@ -126,6 +138,9 @@ describe('JsonBackupSerializer', () => {
     ['bookmarks が配列でない', (root) => ({ ...root, bookmarks: {} })],
     ['ブックマークの真偽が無い', (root) => ({ ...root, bookmarks: [{ ...root.bookmarks[0], bookmarked: 'yes' }] })],
     ['ブックマークの問題が重複', (root) => ({ ...root, bookmarks: [root.bookmarks[0], root.bookmarks[0]] })],
+    ['版2なのに answerMarks が無い', (root) => without(root, 'answerMarks')],
+    ['印の真偽が無い', (root) => ({ ...root, answerMarks: [{ ...root.answerMarks[0], unsure: 'yes' }] })],
+    ['印の回答が重複', (root) => ({ ...root, answerMarks: [root.answerMarks[0], root.answerMarks[0]] })],
     ['settings が無い', (root) => without(root, 'settings')],
     ['文字の大きさが違う', (root) => ({ ...root, settings: { ...root.settings, fontSize: 'huge' } })],
     ['試験日が無い日付', (root) => ({ ...root, settings: { ...root.settings, examDate: '2027-02-30' } })],
@@ -156,17 +171,17 @@ describe('JsonBackupSerializer', () => {
   });
 
   it('古い版のファイルは、IndexedDB と同じレコードの移行で今の形にしてから読む', () => {
-    // 版1 → 版2 で回答の chosen を chosenKey に改めた、という架空の移行
-    const v2 = new JsonBackupSerializer(2, {
+    // 版2 → 版3 で回答の chosen を chosenKey に改めた、という架空の移行
+    const v3 = new JsonBackupSerializer(3, {
       answers: {
-        1: ({ chosen, ...rest }) => ({ ...rest, chosenKey: chosen }),
+        2: ({ chosen, ...rest }) => ({ ...rest, chosenKey: chosen }),
       },
     });
     const root = exported();
     const oldAnswers = root.answers.map(({ chosenKey, ...rest }) => ({ ...rest, chosen: chosenKey }));
-    const file = v2.deserialize(JSON.stringify({ ...root, schemaVersion: 1, answers: oldAnswers }));
+    const file = v3.deserialize(JSON.stringify({ ...root, schemaVersion: 2, answers: oldAnswers }));
     expect(file.answers.map((a) => a.chosenKey)).toEqual(contents().answers.map((a) => a.chosenKey));
     // 書き出すときは今の版
-    expect(JSON.parse(v2.serialize(contents(), EXPORTED_AT)).schemaVersion).toBe(2);
+    expect(JSON.parse(v3.serialize(contents(), EXPORTED_AT)).schemaVersion).toBe(3);
   });
 });

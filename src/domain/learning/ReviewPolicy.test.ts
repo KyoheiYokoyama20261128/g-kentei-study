@@ -3,6 +3,7 @@ import { answerTo } from '../../testing/answers';
 import { fictionalQuestionModel } from '../../testing/fictionalTextbook';
 import { ValidationError } from '../shared/errors';
 import { LocalDate } from '../shared/LocalDate';
+import { AnswerMark } from './AnswerMark';
 import { LearningRecord } from './LearningRecord';
 import { LearningRecords } from './LearningRecords';
 import { dueForReview, ExamDateReviewPolicy, IntervalReviewPolicy, isDueForReview, reviewContextFor } from './ReviewPolicy';
@@ -71,6 +72,18 @@ describe('IntervalReviewPolicy', () => {
 
   it.each([[[]], [[0]], [[1, 2.5]], [[3, -1]]])('間隔 %j は ValidationError', (intervals) => {
     expect(() => new IntervalReviewPolicy(intervals)).toThrow(ValidationError);
+  });
+});
+
+describe('IntervalReviewPolicy: 「自信なし」の印（PR 20）', () => {
+  it('自信なしの正解は間違いと同じに数える（翌日から。進んでいた段階も戻る）。印を外せば普通の正解', () => {
+    const unsure = (answerId: string, value: boolean) =>
+      AnswerMark.create({ answerId, questionId: question.id, unsure: value, now: new Date('2026-12-20T00:00:00Z') });
+    const base = recordOf(['2026-12-01T10:00:00', false], ['2026-12-02T08:00:00', true], ['2026-12-05T08:00:00', true]);
+    expect(due(base)).toBe('2026-12-12');
+    expect(due(base.withMark(unsure('a-2', true)))).toBe('2026-12-06');
+    expect(due(base.withMark(unsure('a-2', true)).withMark(unsure('a-2', false)))).toBe('2026-12-12');
+    expect(due(recordOf(['2026-12-01T10:00:00', true]).withMark(unsure('a-0', true)))).toBe('2026-12-02');
   });
 });
 

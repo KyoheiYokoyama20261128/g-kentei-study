@@ -102,6 +102,13 @@ describe('結果・履歴', () => {
     const answer = answerTo(question, { at: '2026-12-17T11:03:00.000Z', chosenKey: 'b', elapsedMs: 41_000 });
     expect(answerHistoryText(answer)).toEqual({ when: '12/17 20:03', mark: '✗', result: '不正解', detail: 'イを選択・41秒' });
   });
+
+  it('「自信なし」の印を付けた回答は、結果に添える', () => {
+    const question = fictionalQuestionModel('GK02', 4);
+    const answer = answerTo(question, { at: '2026-12-17T11:03:00.000Z', correct: true });
+    expect(answerHistoryText(answer, true)).toMatchObject({ mark: '○', result: '正解（自信なし）' });
+    expect(answerHistoryText(answer, false).result).toBe('正解');
+  });
 });
 
 describe('出題条件', () => {
