@@ -1,7 +1,7 @@
 import type { QuizSession } from './QuizSession';
 
 /**
- * 演習のセッションの保存（design.md 3.1）。模試（第3段階）は MockExam を足すときに広げる。
+ * 演習のセッションの保存（design.md 3.1）。模試は MockExamRepository（同じ保存場所に種類を分けて置く）。
  * 保存データがアプリより新しい形式なら NewerDataVersionError、保存領域が使えなければ StorageUnavailableError
  */
 export interface QuizSessionRepository {

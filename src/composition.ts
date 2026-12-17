@@ -1,4 +1,5 @@
 import { BackupService } from './application/backup/BackupService';
+import { MockExamService } from './application/exam/MockExamService';
 import type { PdfReader } from './application/import/PdfReader';
 import { TextbookImportService } from './application/import/TextbookImportService';
 import { LearningService } from './application/learning/LearningService';
@@ -6,6 +7,7 @@ import { SkippedRecordsService } from './application/learning/SkippedRecordsServ
 import { QuizService } from './application/quiz/QuizService';
 import { SerialExecutor } from './application/SerialExecutor';
 import type { SettingsStore } from './application/settings/SettingsStore';
+import type { MockExamRepository } from './domain/exam/MockExamRepository';
 import type { LearningRecordRepository } from './domain/learning/LearningRecordRepository';
 import type { QuestionRepository } from './domain/question/QuestionRepository';
 import type { QuizSessionRepository } from './domain/quiz/QuizSessionRepository';
@@ -18,6 +20,7 @@ import { BroadcastChangeChannel, browserBroadcastChannel, type BroadcastChannelL
 import { openAppDatabase } from './infrastructure/indexeddb/database';
 import type { Database } from './infrastructure/indexeddb/idb';
 import { IndexedDbLearningRecordRepository } from './infrastructure/indexeddb/IndexedDbLearningRecordRepository';
+import { IndexedDbMockExamRepository } from './infrastructure/indexeddb/IndexedDbMockExamRepository';
 import { IndexedDbQuestionRepository } from './infrastructure/indexeddb/IndexedDbQuestionRepository';
 import { IndexedDbQuizSessionRepository } from './infrastructure/indexeddb/IndexedDbQuizSessionRepository';
 import { MathRandom } from './infrastructure/MathRandom';
@@ -29,6 +32,8 @@ import { UuidGenerator } from './infrastructure/UuidGenerator';
 export interface Services {
   textbookImport: TextbookImportService;
   quiz: QuizService;
+  /** 模試（design.md 2.6・2.8） */
+  mockExam: MockExamService;
   learning: LearningService;
   /** 読み込めなかった（壊れた）レコードの報告（ホームに1回出す。design.md 3.3） */
   skippedRecords: SkippedRecordsService;
@@ -54,12 +59,14 @@ export interface DataVersionStatus {
 export interface CreateServicesOptions {
   /** 既定は PdfJsReader（開発・通しのテストでは main.tsx が FakePdfReader を渡す） */
   pdfReader?: PdfReader;
-  /** 既定は IndexedDbQuestionRepository（indexedDB の DB `g-kentei-study:main`。3つのリポジトリで1つの接続を共有する） */
+  /** 既定は IndexedDbQuestionRepository（indexedDB の DB `g-kentei-study:main`。4つのリポジトリで1つの接続を共有する） */
   questions?: QuestionRepository;
   /** 既定は IndexedDbLearningRecordRepository */
   learningRecords?: LearningRecordRepository;
   /** 既定は IndexedDbQuizSessionRepository */
   sessions?: QuizSessionRepository;
+  /** 既定は IndexedDbMockExamRepository（演習と同じ sessions ストアに種類を分けて置く） */
+  mockExams?: MockExamRepository;
   /** 既定は window.indexedDB（リポジトリをすべて渡したときは使わない） */
   indexedDB?: IDBFactory;
   /** 既定は BroadcastChannel（ほかのタブへの変更の通知） */
@@ -88,8 +95,9 @@ export function createServices(options: CreateServicesOptions = {}): Services {
   const questions = options.questions ?? new IndexedDbQuestionRepository(storage().db, { channel: storage().channel });
   const learningRecords = options.learningRecords ?? new IndexedDbLearningRecordRepository(storage().db, { channel: storage().channel });
   const sessions = options.sessions ?? new IndexedDbQuizSessionRepository(storage().db, { channel: storage().channel });
+  const mockExams = options.mockExams ?? new IndexedDbMockExamRepository(storage().db, { channel: storage().channel });
   const settings = options.settings ?? new LocalSettingsStore(browserLocalStorage(), clock, { events: typeof window === 'undefined' ? undefined : window });
-  // 変更操作（取り込み・回答・ブックマーク・バックアップの読み込み）はサービスをまたいで1つずつ実行する（design.md 2.8）
+  // 変更操作（取り込み・回答・模試・ブックマーク・バックアップの読み込み）はサービスをまたいで1つずつ実行する（design.md 2.8）
   const serial = new SerialExecutor();
   const reader = options.pdfReader ?? new PdfJsReader(PDFJS_ASSETS_BASE);
   const ids = options.ids ?? new UuidGenerator();
@@ -97,8 +105,9 @@ export function createServices(options: CreateServicesOptions = {}): Services {
   return {
     textbookImport: new TextbookImportService(reader, questions, clock, serial),
     quiz: new QuizService(questions, learningRecords, sessions, settings, clock, ids, random, serial),
+    mockExam: new MockExamService(questions, learningRecords, mockExams, settings, clock, ids, random, serial),
     learning: new LearningService(questions, learningRecords, clock, serial),
-    skippedRecords: new SkippedRecordsService(questions, learningRecords, sessions),
+    skippedRecords: new SkippedRecordsService(questions, learningRecords, sessions, mockExams),
     settings,
     backup: new BackupService(learningRecords, settings, clock, new JsonBackupSerializer(), serial),
     backupFiles: options.backupFiles ?? new BrowserBackupFileGateway(),

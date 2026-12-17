@@ -133,7 +133,7 @@ g-kentei-study/
     ├── config/                   # 調整できる定数（画面・出題の既定値など）
     │   ├── subjects.ts           # 科目コードと科目名（GK01〜GK06。要件の一覧）・狭い場所に出す短い名前
     │   ├── quiz.ts               # 終わった演習を残す数・「すぐに解く」の問題数・出題条件の問題数の選択肢と既定の数
-    │   ├── (第3段階) mockExamPresets.ts   # 145問100分・58問40分・29問20分
+    │   ├── mockExam.ts           # （第3段階）模試の長さ（145問100分・58問40分・29問20分）・残り5分の知らせ
     │   ├── (第3段階) reviewIntervals.ts   # 1・3・7・14・30日
     │   └── (第3段階) diagnosisRules.ts    # 提案のしきい値
     │
@@ -177,9 +177,10 @@ g-kentei-study/
     │   │   ├── QuestionSelector.ts # 条件から問題を選ぶ（乱数は注入）
     │   │   ├── QuizSession.ts    # 出題順・現在位置・結果（再開）
     │   │   └── QuizSessionRepository.ts
-    │   └── (第3段階) exam/
-    │       ├── MockExam.ts       # 制限時間・選んだ肢・採点
-    │       └── mockExamSelection.ts # 6科目から均等に選ぶ
+    │   └── exam/                 # （第3段階）模試
+    │       ├── MockExam.ts       # 制限時間・選んだ肢・見直すの印・採点（終わったときに結果を決めて持つ）
+    │       ├── selectForMockExam.ts # 6科目から均等に選ぶ・出せる問題の数（mockExamPool）
+    │       └── MockExamRepository.ts
     │
     ├── application/              # アプリケーション層（段取りだけ）
     │   ├── errors.ts             # UserFacingError（画面にそのまま出してよいエラー）
@@ -193,7 +194,7 @@ g-kentei-study/
     │   ├── learning/LearningService.ts # ホームの集計・問題の詳細・（第2段階）ブックマーク・間違いノート
     │   ├── learning/SkippedRecordsService.ts # 読み込めなかった（壊れた）レコードの報告をまとめる（3.3）
     │   ├── backup/BackupService.ts / BackupSerializer.ts # 書き出し・検証してからの全置き換え（形式は BackupSerializer の実装に任せる）
-    │   └── (第3段階) MockExamService.ts
+    │   └── exam/MockExamService.ts # （第3段階）模試の始める・選ぶ・移る・終了して採点（回答を学習記録へ）
     │
     ├── infrastructure/
     │   ├── pdf/
@@ -207,10 +208,11 @@ g-kentei-study/
     │   │   ├── IndexedDbQuestionRepository.ts
     │   │   ├── IndexedDbLearningRecordRepository.ts
     │   │   ├── IndexedDbQuizSessionRepository.ts
+    │   │   ├── IndexedDbMockExamRepository.ts # sessions ストアの kind: 'mock'
     │   │   ├── recordLabel.ts    # 壊れたレコードのログに出す名前（ID だけ）
     │   │   └── changeChannel.ts  # 別タブへの変更通知（BroadcastChannel）
     │   ├── repository/           # InMemory*Repository（テスト・開発用）・並び順と保存の前の確かめ（questionOrder.ts・sessionOrder.ts）
-    │   ├── serialization/        # Mapper（QuestionMapper・AnswerMapper・QuizSessionMapper・BookmarkMapper）・migrations・fieldReaders・errors
+    │   ├── serialization/        # Mapper（QuestionMapper・AnswerMapper・QuizSessionMapper・MockExamMapper・BookmarkMapper）・migrations・fieldReaders・errors
     │   ├── settings/LocalSettingsStore.ts   # localStorage の1キー
     │   ├── backup/BackupFileGateway.ts    # 共有シート・ダウンロード・ファイルの選択（mochimono-check からそのまま）
     │   ├── backup/JsonBackupSerializer.ts # バックアップの JSON（IndexedDB と同じレコードの形・同じ移行。3.7）
@@ -227,8 +229,8 @@ g-kentei-study/
     │   ├── SeededRandom.ts       # 決まった乱数
     │   ├── fakes.ts              # 固定の Clock・IdGenerator など
     │   ├── FakeBroadcastBus.ts   # BroadcastChannel の偽物（ほかのタブへの通知のテスト）
-    │   ├── answers.ts / quizSessions.ts / InMemorySettingsStore.ts # 架空の問題への回答・演習・設定
-    │   └── *RepositoryContract.ts # リポジトリの約束のテスト（問題・学習記録・演習。IndexedDb・InMemory の両方で動かす）
+    │   ├── answers.ts / quizSessions.ts / mockExams.ts / InMemorySettingsStore.ts # 架空の問題への回答・演習・模試・設定
+    │   └── *RepositoryContract.ts # リポジトリの約束のテスト（問題・学習記録・演習・模試。IndexedDb・InMemory の両方で動かす）
     │
     └── ui/
         ├── pages/
@@ -241,20 +243,24 @@ g-kentei-study/
         │   ├── SettingsPage.tsx      # S7（開いたときに読み込む）
         │   ├── NotebookPage.tsx      # S8 間違いノート・ブックマーク（タブと科目は URL に入れる）
         │   ├── NotFoundPage.tsx
-        │   └── (第3段階) MockExamSetupPage / MockExamPage / MockExamResultPage / StatsPage
+        │   ├── MockExamSetupPage.tsx # S9（第3段階。ここから3つは開いたときに読み込む）
+        │   ├── MockExamPage.tsx      # S10（1つの画面の中で問題を切り替える。問題の一覧は D2 の MockExamGridSheet）
+        │   ├── MockExamResultPage.tsx# S11
+        │   └── (第3段階) StatsPage
         ├── components/
-        │   ├── ChoiceButton.tsx      # 選択肢の行（行全体がボタン。答えた後は ○ 正解・✗ あなたの回答・教材の記号）
+        │   ├── ChoiceButton.tsx      # 選択肢の行（行全体がボタン。答えた後は ○ 正解・✗ あなたの回答・教材の記号。模試では ✓ 選んだ答え）
         │   ├── AnswerVerdict.tsx     # ○ 正解 / ✗ 不正解（色・記号・文字。読み上げの文）
         │   ├── ExplanationList.tsx   # 肢ごとの解説・総合解説（読む順。5.3 S3）
-        │   ├── ContinueCard.tsx / QuickStartCard.tsx / ReviewCard.tsx（今日の復習）/ StudyGoalCard.tsx（試験までの日数と今日の目標）/ SubjectCard.tsx / ProgressBar.tsx
+        │   ├── ContinueCard.tsx / QuickStartCard.tsx / ReviewCard.tsx（今日の復習）/ StudyGoalCard.tsx（試験までの日数と今日の目標）/ MockExamCard.tsx（模試）/ SubjectCard.tsx / ProgressBar.tsx
+        │   ├── MockExamGridSheet.tsx # D2 問題の一覧（番号の格子）
         │   ├── BookmarkButton.tsx    # ヘッダーの ☆（S3・S5。押した値をすぐ見せ、保存の通知で読み直す）
         │   ├── Chips.tsx             # 複数選べるチップ（ToggleChips）・1つを選ぶチップ（ChoiceChips。ラジオボタン）・画面の中のタブ（SegmentedControl）
         │   ├── ImportReportView.tsx  # 取り込みの冊ごとの結果（✓ ⚠ ？ ✗・番号と理由・科目の選択・同じ科目）
         │   ├── LoadError.tsx / DataVersionScreen.tsx # 読み込めない（新しい版のデータ・保存できない）・ほかのタブが新しい版で開いた
         │   ├── Modal.tsx / ConfirmDialog.tsx / BottomActionBar.tsx / PageHeader.tsx
         │   ├── ErrorBoundary.tsx / ErrorDetails.tsx / StatusMessage.tsx / icons.tsx
-        ├── format/                   # 表示専用の整形（割合・時間・問題点の文言・難易度の名前など。演習・結果・詳細・出題条件の文言は quiz.ts、ホームは home.ts、間違いノート・ブックマークは notebook.ts、バックアップは backup.ts、試験日と今日の目標は studyPlan.ts）
-        ├── hooks/                    # useActiveQuiz（途中の演習と今の問題）・useLoad（読み込みと変更の通知での読み直し）・useTextbooks・useElapsed（elapsedTimer.ts）・useFontSizeSetting（文字の大きさを html に）・useNow（0時と前面に戻ったときに「今日」を切り替える。msUntilNextLocalMidnight.ts）など。importBooks.ts（取り込みの画面の状態）・quizSetup.ts（出題条件の初期値）
+        ├── format/                   # 表示専用の整形（割合・時間・問題点の文言・難易度の名前など。演習・結果・詳細・出題条件の文言は quiz.ts、ホームは home.ts、間違いノート・ブックマークは notebook.ts、バックアップは backup.ts、試験日と今日の目標は studyPlan.ts、模試は mockExam.ts）
+        ├── hooks/                    # useActiveQuiz（途中の演習と今の問題）・useActiveMockExam（途中の模試と問題）・useRemainingMs（模試の残り時間。1秒ごとと前面に戻ったとき）・useLoad（読み込みと変更の通知での読み直し）・useTextbooks・useElapsed（elapsedTimer.ts）・useFontSizeSetting（文字の大きさを html に）・useNow（0時と前面に戻ったときに「今日」を切り替える。msUntilNextLocalMidnight.ts）など。importBooks.ts（取り込みの画面の状態）・quizSetup.ts（出題条件の初期値）
         ├── staleVersion.ts           # 新しい版の公開後に一度だけ読み込み直す
         ├── ServiceContext.tsx
         └── styles/                   # tokens.css（色・文字の大きさ・ダークモード）・base.css・components.css
@@ -522,28 +528,33 @@ export function shuffle<T>(items: readonly T[], random: Random): T[];  // Fisher
 | プロパティ | 型 | 説明 |
 |---|---|---|
 | `id` | `string` | |
-| `preset` | `{ questionCount: 145 \| 58 \| 29; timeLimitMs: number }` | 100分・40分・20分（1問あたり約41秒でそろえる。`src/config/mockExamPresets.ts`） |
-| `questionIds` / `choiceOrders` | | 始めたときに決める |
-| `selections` | `readonly (ChoiceKey \| null)[]` | 選んだ肢（終了までは変えられる。採点しない） |
+| `preset` | `{ questionCount: number; timeLimitMs: number }` | 145問100分・58問40分・29問20分（1問あたり約41秒でそろえる。選べるものは `src/config/mockExam.ts`） |
+| `questionIds` / `choiceOrders` | | 始めたときに決める（選択肢の表示の順は演習と同じく設定のシャッフルで決める） |
+| `selections` | `readonly (ChoiceKey \| null)[]` | 選んだ肢（教材の記号。終了までは選び直せる。採点しない） |
 | `flagged` | `readonly boolean[]` | 「見直す」の印 |
-| `timeSpentMs` | `readonly number[]` | 問題ごとに表示していた時間の合計 |
-| `position` | `number` | |
-| `startedAt` | `Date` | |
+| `timeSpentMs` | `readonly number[]` | 問題ごとに表示していた時間の合計（画面で測った分。裏に回っていた時間は除く） |
+| `position` | `number` | いまの問題 |
+| `startedAt` / `updatedAt` | `Date` | |
 | `finishedAt` | `Date \| null` | |
+| `outcomes` | `readonly ('correct' \| 'wrong' \| 'unanswered')[] \| null` | 採点の結果。終わったときに決めて持つ（後で教材を取り込み直しても、そのときの得点が変わらない）。途中は null |
 
 | メソッド | 説明 |
 |---|---|
-| `static start({ id, preset, questionIds, choiceOrders, now })` | |
+| `static start({ id, preset, questionIds, choiceOrders, now })` / `static restore(snapshot)` | 0問・同じ問題が2回・数の合わない欄などは ValidationError |
 | `deadline()` / `remainingMs(now)` / `isTimeUp(now)` | 時計は止めない（閉じても進む。本番と同じ。8.2 Q9） |
-| `select(index, key, now)` / `clear(index, now)` / `toggleFlag(index)` / `moveTo(index, now)` | `moveTo` で離れる問題の表示時間を足す |
-| `finish(now)` | `finishedAt = min(now, deadline)`。開き直したときに時間切れなら、締め切りの時刻で終わらせる |
-| `result(questions): MockExamResult` | 正解数・未回答・科目ごとの正答率・使った時間。未回答は不正解として数える |
-| `toAnswers(questions, ids): Answer[]` | 選んだ問題だけを `mode: 'mock'` の回答にする（学習記録に入れる） |
+| `select(key, now)` / `toggleFlag(now)` | いまの問題に。終わった・締め切りを過ぎた模試は DomainError。選んだ肢を外す操作は持たない（未回答も不正解として数えるので、外す意味が無い） |
+| `moveTo(index, elapsedMs, now)` | ほかの問題へ。離れる問題の表示時間（画面で測った分）を足す |
+| `finish(now, elapsedMs, questions)` | `finishedAt = min(now, deadline)`（開き直したときに時間切れなら、締め切りの時刻）。いまの問題の表示時間を足し、採点して `outcomes` を決める。`questions` に無い問題（取り込みを消した科目）は未回答と同じ。終わっていればそのまま |
+| `result(): MockExamResult` | 正解・不正解・未回答の数、科目ごとの得点（出した科目だけ・科目の順）、使った時間（`finishedAt - startedAt`）。未回答は不正解として数える |
+| `toAnswers(questions): Answer[]` | 選んだ問題だけを `mode: 'mock'`・`sessionId` = 模試の ID の回答にする（答えた日時は終わった時刻、所要時間は表示していた時間。10分で頭打ち）。回答の ID は `<模試の ID>:<番号>`（`mockAnswerId`）で、終了の保存をやり直しても2重にならない |
 
 #### `selectForMockExam(questions, preset, random)`
 - 6科目から均等に選ぶ。割り切れない分（145問なら1問）は乱数で選んだ科目に1問ずつ足す（145 → 25・24・24・24・24・24、58 → 10・10・10・10・9・9、29 → 5・5・5・5・5・4）。
 - 模試は教材の PDF の問題（`source: 'textbook'`）からだけ選ぶ（追加した問題は Claude が作ったもので、本番の形に近いとは限らないため。4.8）。
 - 科目の中はランダムに選ぶ。難易度の割合はそろえず、未回答の問題も優先しない（8.2 Q10。使ってみて足りなければ直す）。取り込んでいない科目があるときは、取り込んだ科目だけで均等にし、画面で知らせる。
+- 科目の問題が足りなければほかの科目から足し、全部で足りなければある分だけ出す（時間は選んだ長さのまま。画面で知らせる）。
+- 並びは科目の順（本番に近く、科目ごとの得点と見比べやすい）。科目の中は選んだ順（ランダム）。
+- `mockExamPool(questions)` は科目ごとの出せる問題の数（準備の画面の知らせに使う）。
 
 ### 2.7 共通（`domain/shared/`）
 - `Clock`・`IdGenerator`・`LocalDate` は mochimono-check と同じ（6章）。
@@ -629,7 +640,19 @@ mochimono-check の `BackupService` と同じ形（書き出しと、検証し�
 - JSON の形式・移行・検証は `BackupSerializer`（インターフェース。実装は infrastructure の `JsonBackupSerializer`）の裏に置く（application から infrastructure を import しないため。mochimono-check の `ChecklistSerializer` と同じ）。
 
 #### （第3段階）`MockExamService`
-`start(preset)`・`active()`（時間切れなら締め切りで終わらせる）・`select`・`moveTo`・`toggleFlag`・`finish`（回答を学習記録に入れる）・`history()`。
+```ts
+export class MockExamService {
+  constructor(questions: QuestionRepository, records: LearningRecordRepository, exams: MockExamRepository,
+    settings: SettingsStore, clock: Clock, ids: IdGenerator, random: Random, serial: SerialExecutor) {}
+}
+```
+- `pool()` … 科目ごとの出せる問題の数。
+- `start(preset)` … 選んで始める（出せる問題が無ければ ValidationError）。途中の模試があれば、先に終わらせて採点する。
+- `active()` … ホーム・準備の画面の「続きから」。締め切りを過ぎていれば締め切りで終わらせて null。
+- `current()` … 模試の画面が読む途中の模試（読むだけ。締め切りを過ぎていれば画面が `finish` を呼んで結果へ移る。読み込みの中で保存すると、その通知での読み直しと行き違うため）。
+- `select(id, key)`・`toggleFlag(id)`・`moveTo(id, index, elapsedMs)` … 締め切りを過ぎていれば操作せずに終わらせた模試を返す（画面は結果へ）。
+- `finish(id, elapsedMs)` … 採点して、回答を先に学習記録へ入れ（`addAnswers`。1つのトランザクション・通知は1回）、次に模試を保存する。間で閉じても、次に終わらせるときに同じ ID の回答で入れ直す。終わっていればそのまま。
+- `exam(id)`・`history()`（終わった模試の新しい順）・`questionsOf(ids)`・`subscribe`（模試と問題の変更）。
 
 ---
 
@@ -661,6 +684,8 @@ export interface QuestionRepository {
 ```ts
 export interface LearningRecordRepository {
   addAnswer(answer: Answer): Promise<void>;
+  /** （PR 13）まとめて足す（模試の終わり。1つのトランザクションで、知らせるのも1回。同じ ID は置き換え） */
+  addAnswers(answers: readonly Answer[]): Promise<void>;
   /** すべての回答（時刻の順）。数千件の想定なので全件で扱う */
   findAnswers(): Promise<Answer[]>;
   findAnswersOf(id: QuestionId): Promise<Answer[]>;
@@ -677,16 +702,26 @@ export interface LearningRecordRepository {
 ```
 - 回答とブックマークは1つの読み取りのトランザクションで一緒に読んでメモリに持ち、足したとき・ほかのタブの通知で読み直す（`IndexedDbQuestionRepository` と同じ）。同じ ID の回答を2回足しても1つ（`put`）。
 
-`src/domain/quiz/QuizSessionRepository.ts`
-第1段階は演習（`QuizSession`）だけを扱う形（`findActive(): Promise<QuizSession | null>`）にし、模試（PR 13）で `kind` と `MockExam` を足す。`sessions` ストアの `kind` が `'practice'` 以外のレコードは読まない（整理でも消さない）。
+`src/domain/quiz/QuizSessionRepository.ts`（演習）と `src/domain/exam/MockExamRepository.ts`（模試。PR 13）
+演習と模試は同じ `sessions` ストアに `kind`（`'practice'`・`'mock'`）で分けて置き、リポジトリは種類ごとに分ける（型を混ぜると、どの画面も種類で分けて扱うことになるため）。どちらも相手の種類のレコードは読まない（無いものとし、壊れたとは数えない。整理でも消さない）。
 ```ts
 export interface QuizSessionRepository {
-  findActive(kind: 'practice' | 'mock'): Promise<QuizSession | MockExam | null>;  // 途中のもの（最大1つずつ。複数あれば最後に更新したもの）
-  findById(id: string): Promise<QuizSession | MockExam | null>;
-  save(session: QuizSession | MockExam): Promise<void>;
-  /** 終わった演習を新しい順に keep 件だけ残す（模試は消さない） */
+  findActive(): Promise<QuizSession | null>;  // 途中の演習（最大1つ。複数あれば最後に更新したもの）
+  findById(id: string): Promise<QuizSession | null>;
+  save(session: QuizSession): Promise<void>;
+  /** 終わった演習を新しい順に keep 件だけ残す（途中の演習は消さない） */
   prune(keep: number): Promise<void>;
   /** 読み込めなかった（壊れた）演習のレコードのうち、まだ報告していないものの数（同じレコードは1回だけ数える。3.3） */
+  takeSkippedCount(): Promise<number>;
+  subscribe(listener: () => void): () => void;
+}
+
+export interface MockExamRepository {
+  findActive(): Promise<MockExam | null>;  // 途中の模試（最大1つ。複数あれば最後に更新したもの）
+  findById(id: string): Promise<MockExam | null>;
+  /** 終わった模試（終わった日時の新しい順。結果の一覧に使うので消さない。1回で数 KB） */
+  findFinished(): Promise<MockExam[]>;
+  save(exam: MockExam): Promise<void>;
   takeSkippedCount(): Promise<number>;
   subscribe(listener: () => void): () => void;
 }
@@ -717,7 +752,7 @@ export class StorageUnavailableError extends Error {}
 | `questions` | `id`（`GK02-0003`） | `subject` | 問題（3.3） | 1 |
 | `textbooks` | `subject` | — | 取り込んだ冊の情報 | 1 |
 | `answers` | `id`（UUID） | `questionId`・`answeredAt` | 回答 | 1 |
-| `sessions` | `id`（UUID） | `kind`・`updatedAt` | 演習のセッション（第3段階で模試も） | 1 |
+| `sessions` | `id`（UUID） | `kind`・`updatedAt` | 演習のセッション（`kind: 'practice'`）と模試（`kind: 'mock'`。PR 13） | 1 |
 | `bookmarks` | `questionId` | — | ブックマーク | 2（ストアは版1で作っておく） |
 | `questionPacks` | `packId` | `code`（一意） | 取り込んだ追加問題ファイルの情報（記号 `T1`・名前・問題数・取り込んだ日時。4.8） | 予定（ストアは版1で作っておく） |
 
@@ -779,6 +814,24 @@ export class StorageUnavailableError extends Error {}
 ```
 - `retryOf` は結果の画面からのやり直しなら `{ "sessionId": "…", "which": "wrong" }`（`"skipped"` も）。PR 8 で足した項目で、項目が無いレコード（PR 7 の版で保存したもの）は `null` として読む。読み方を広げただけなので DB の版は上げない。
 
+`sessions`（模試。第3段階。PR 13 で使い始めた。版1のストアに新しい `kind` を足しただけなので DB の版は上げない）
+```json
+{
+  "id": "4d2a…", "kind": "mock",
+  "preset": { "questionCount": 29, "timeLimitMs": 1200000 },
+  "questionIds": ["GK01-0012", "GK01-0140", "…"],
+  "choiceOrders": ["cabd", "abcd", "…"],
+  "selections": ["b", null, "…"],
+  "flagged": [true, false, "…"],
+  "timeSpentMs": [45000, 0, "…"],
+  "position": 1,
+  "startedAt": "…", "updatedAt": "…", "finishedAt": null,
+  "outcomes": null
+}
+```
+- `outcomes` は終わったときの採点の結果（`"correct"`・`"wrong"`・`"unanswered"`）。途中は `null`。読み書きは `MockExamMapper`。壊れたレコードは演習と同じく読み飛ばして数える（`SkippedRecordsService` は模試の数も足す）。
+- バックアップには入れない（学習記録は模試で答えた回答 `mode: 'mock'` として入る）。
+
 `bookmarks`（第2段階。PR 10 で使い始めた。ストアは版1で作ってあるので DB の版は上げない）
 ```json
 { "questionId": "GK02-0003", "bookmarked": true, "updatedAt": "…" }
@@ -786,7 +839,7 @@ export class StorageUnavailableError extends Error {}
 - 読み書きは `BookmarkMapper`。壊れたレコードは回答と同じく読み飛ばして数える（ログは問題 ID だけ。ID が読めなければ「（ID 不明）」）。
 
 - 読み込みは mochimono-check の `fieldReaders`（`requireString` など）で1件ずつ確かめる。壊れたレコードは読み飛ばして `console.warn`（中身は出さない。回答・演習は ID だけ）し、画面に「読み込めない記録がありました」を1回出す（mochimono-check の `takeSkippedDataReport` と同じ考え方）。問題が壊れていたら、その科目を取り込み直すよう案内する。
-  - 報告は `QuestionRepository.takeSkippedReport`（数と科目）・`LearningRecordRepository.takeSkippedCount`・`QuizSessionRepository.takeSkippedCount`（数）。問題と回答はメモリに持つので1回の起動で1回だけ、演習は読むたびに読むので、まだ報告していないレコードの数（同じレコードは1回だけ数える）。
+  - 報告は `QuestionRepository.takeSkippedReport`（数と科目）・`LearningRecordRepository.takeSkippedCount`・`QuizSessionRepository.takeSkippedCount`・`MockExamRepository.takeSkippedCount`（数）。問題と回答はメモリに持つので1回の起動で1回だけ、演習は読むたびに読むので、まだ報告していないレコードの数（同じレコードは1回だけ数える）。
   - ホームは読み込みが終わってから `SkippedRecordsService.takeReport` を1回呼び、黄色の知らせを出す: 「読み込めない問題が2問ありました。GK02（機械学習）を取り込み直してください」（科目が分からなければ「教材を取り込み直してください」）・「読み込めない学習の記録が3件ありました。その記録は使わずに続けます」。
 
 ### 3.4 版と移行
@@ -1153,6 +1206,7 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
   - 「今日」は端末ローカルの日付（`useNow`）。次の0時（の1秒後）と、アプリが前面に戻ったとき（`visibilitychange`・`pageshow`・`focus`）に取り直し、日付が変わっていれば読み直す（ホームを開いたまま日をまたいでも、翌朝に開き直しても、昨日の分が「済」に残らない）。
 - 下部の［問題を解く］は教材が1冊以上あるときだけ出し、前回の条件の S2 を開く。
 - 読み込めない（壊れた）レコードを読み飛ばしていたら、一番上に黄色の知らせを1回出す（3.3）。
+- 模試のカード（PR 13）は試験までの日数のカードのすぐ下（教材が1冊以上あるとき）。「模試」「本番と同じ形式で、時間を計って解く（29問・20分から）」で S9 へ。途中の模試があれば「途中の模試があります」「3 / 29問目・締め切り 21:25」で S10 へ。締め切りを過ぎた途中の模試は、読み込んだときに締め切りで終わらせる。
 
 #### S2 出題条件
 ```
@@ -1330,16 +1384,67 @@ Claude: 4択の問題を作り、追加問題ファイル（private/<記号>.gkq
   - ［書き出す］は共有シート（iPhone では「“ファイル”に保存」）、使えなければダウンロード。書き出したら「「g-kentei-study-backup-20261217-2105.json」を書き出しました（回答 120件・ブックマーク 5件）」。共有シートを閉じたときは何も出さない。
   - ［読み込む］はファイルを選ぶ（種類で絞らない。iOS で JSON が選べなくなるため）。選んだらまず中身を確かめ（`inspect`）、読めなければ確認を出さずに理由（3.7）を赤い文字で出す。読めたら確認ダイアログ「バックアップを読み込みますか？」（書き出した日時と中身の数。［読み込む］は赤）。読み込んだら「バックアップを読み込みました（回答 120件・ブックマーク 5件）」。
 
+#### S9 模試の準備（第3段階）
+```
+│ ‹ ホーム        模試                     │
+│ ┌ 途中の模試 ─────────────────────┐ │ ← 途中があるとき。カード全体が S10
+│ │ 29問・20分  3 / 29問目・締め切り 21:25 │ │
+│ └──────────────────────────────┘ │
+│ 長さ [29問 20分][58問 40分][145問 100分] │
+│ ・本番（145問・100分）と同じく1問あたり約41秒 │
+│ ・6科目から均等に、教材の PDF の問題だけで  │
+│ ・時間は止まりません（閉じても進みます）    │
+│ ・選ぶだけで、正解と解説は終わってから      │
+│ これまでの結果                           │
+│ 12/17 21:05  29問・20分   20 / 29問（69%）›│
+├──────────────────────────────────┤
+│ [ 29問・20分で始める ]                    │
+```
+- 長さは画面の中のタブ（`SegmentedControl`）。既定は 29問・20分（`DEFAULT_MOCK_EXAM_PRESET`）。
+- 取り込んでいない科目があれば「取り込んだ 2科目（GK02・GK05）だけから出します。」、出せる問題が足りなければ「出せる問題が 10問なので、10問で出します（時間は 20分のまま）。」を黄色の文字で添える。出せる問題が1問も無ければ［教材を取り込む］の案内だけ。
+- 途中の模試があるときに始めると確認ダイアログ「新しく始めますか？」「途中の模試（3 / 29問目・締め切り 21:25）は終了して採点します。選んだ答えは記録に残ります。」。
+- 始めたら S9 を置き換えて S10 を開く（S10 の×・戻るでホームへ）。
+- 開いたとき（`active()`）に締め切りを過ぎた途中の模試があれば、締め切りで終わらせて「これまでの結果」に入れる。ホームの模試のカードも同じ。
+
 #### S10 模試（第3段階）
 ```
-│ 模試  残り 38:12            12 / 58     │ 残り5分で色を変える
+│ ×            12 / 58          残り 38:12 │ 残り5分から「残りわずか」と色・枠
+│ ▓▓▓▓░░░░░░（答えた数）                    │
+│ GK02・大分類・標準                         │
 │ 問題文 ……                              │
-│ ア／イ／ウ／エ（選ぶだけ。正誤は出さない）  │
-│ [ 見直す ☐ ]                            │
+│ ア／イ／ウ／エ（選ぶだけ。正誤は出さない）  │ 選んだ肢は ✓「選んだ答え」と太い枠
+│ [ ⚑ 見直す ]                              │
 ├──────────────────────────────────┤
 │ [‹ 前] [ 問題一覧 ] [次 ›]               │
 │ [ 終了して採点 ]（確認ダイアログ）         │
 ```
+- 選ぶだけで採点しない。選び直せる（外すことはできない）。選んだ肢は `aria-pressed`。
+- 残り時間は `role="timer"`（自動では読み上げない）。1秒ごとと、アプリが前面に戻ったときに取り直す（`useRemainingMs`）。時計は止めない。
+- 残り時間が 0 になったら（開き直したときに過ぎていたら）その場で締め切りの時刻で終わらせて S11 へ（確認は出さない）。
+- ［終了して採点］の確認ダイアログ「終了して採点しますか？」「未回答が 3問、見直すの印が 2問あります。終了すると採点して、正解と解説を出します（未回答は不正解として数えます）。」［採点する］。
+- 問題ごとの表示時間は演習と同じく画面で測り（裏に回っていた時間は除く）、移る・終えるときに足す。回答の所要時間になる。
+- ×はいつでもホームへ（選んだ答え・位置は保存済み。時間は進む）。ホームの模試のカードは「途中の模試があります」「12 / 58問目・締め切り 21:25」で、押すと S10。
+
+#### D2 問題の一覧（第3段階。S10 の上の下からのシート）
+- 「答えた 12問・未回答 46問・見直す 2問」と、番号の格子（48pt 以上）。答えた番号は ✓ と塗り、見直すは ⚑ と黄色の枠、未回答は点線の枠、いまの問題は太い外枠（色だけで示さない）。読み上げは「12問目・答えた・見直す」。番号を押すとその問題へ移って閉じる。
+
+#### S11 模試の結果（第3段階）
+```
+│ ‹ 模試        模試の結果                 │
+│ 12/17 21:05・29問・20分                   │
+│ 29問中 20問 正解（69%）                   │
+│ 不正解 6問・未回答 3問                     │
+│ 使った時間 18分05秒（制限 20分）           │ 時間切れなら「時間切れ（制限 20分）」
+│ 科目ごと  GK01 基礎・歴史  4 / 5問（80%）▓▓▓░ │
+│ 問題ごと [すべて 29問][間違い・未回答 9問]  │
+│ ○ 1. GK01-0012  大分類・標準       正解 ▸ │ ← 開くと問題・正解・解説
+│ ✗ 2. GK01-0140 ⚑ 見直す            不正解 ▸│
+├──────────────────────────────────┤
+│ [ ホームへ ]  [ 模試へ ]                  │
+```
+- 得点は終わったときの採点の結果（`outcomes`）から出す。科目ごとは出した科目だけ。
+- 問題ごとの行は `<details>`。開いたときだけ中身（問題文・選択肢に「○ 正解」「✗ あなたの回答」・採点の結果・解説・問題の詳細へのリンク）を描く（145問をまとめて描かない）。選択肢の記号は模試で出した順（シャッフルした記号）。解説の並びは演習と同じ。未回答は「− 未回答 正解は ウ」と、正解の肢の解説から。
+- S10 から開いたときの「‹ 模試」は S9 に置き換え（S9 の「‹ ホーム」でホームへ）、S9 の結果の一覧から開いたときは履歴を戻る。
 
 #### S12 学習診断（第3段階）
 ```
@@ -1485,7 +1590,7 @@ mochimono-check は変更しない。必要なファイルを写して使う。�
 ### 7.1 通しのテスト（Playwright）
 
 - 実行: `npm run e2e`。開発サーバーを `VITE_FAKE_PDF=1` で立ち上げ、PDF の読み取りを `FakePdfReader`（どのファイルを選んでも架空の教材の断片を返す）に差し替える。選ぶファイルはテストの中でその場で作る（リポジトリには置かない）。ファイルの中身の文字で冊の形を選ぶ: `fake:GK01`（その科目の全問合格の冊）・`fake:GK02:problems`（0041・0107 が不合格）・`fake:GK06:noanswer`（`正答：` の行が無い。調査用の情報が出る）・`fake:empty`（問題が無い）・`fake:broken`（開けない）。それ以外（空など）は見出しに科目の無い冊（科目はファイル名から探す）。
-- 画面は iPhone の大きさ・日本時間・Chromium（mochimono-check と同じ）。時刻は固定する。外部への通信はすべて止める。
+- 画面は iPhone の大きさ・日本時間・Chromium（mochimono-check と同じ）。時刻は固定する（時計が進むことを確かめるテストは `clock.install` で進められるようにする）。外部への通信はすべて止める。
 - 確かめる流れ:
   - 取り込み: 架空の教材（全問合格の冊と、問題のある冊）を選ぶ → 結果が出る → 保存 → ホームに問題数。
   - 演習: 始める → 正解をタップ → ○と解説 → 次へ → 不正解 → ✗と正解の肢 → ×で閉じる → ホームの「続きから」→ 同じ問題 → 再読み込みしても同じ問題。
@@ -1496,6 +1601,7 @@ mochimono-check は変更しない。必要なファイルを写して使う。�
   - バックアップ（PR 11・12）: 答えて ☆ を付け、文字の大きさと試験日を変える → 書き出す（ダウンロード）→ ファイルに教材の文・問題の項目が無い → 記録と設定を変える → 読み込む（確認ダイアログに日時と数）→ 書き出したときに戻る（再読み込みしても）。まっさらな端末（別のブラウザの保存領域）で読み込み、教材を取り込むと記録が結びつく。ほかのアプリ・壊れた・新しい版のファイルは確認を出さずに理由を出し、何も変えない。
   - 試験日と今日の目標（PR 12）: ホームの案内 → S7 で試験日（今日より前は選べない）→ ホームに「試験まで 10日・今日の目標 15問（済 0）」→ 答えると済が増える（再読み込みしても）→ 試験日を消すと案内に戻る。目標に届くと「達成」。翌朝に前面に戻ると（`focus`）昨日答えた分を除いて出し直し、試験日の当日・過ぎた後（S7 へのリンク）も確かめる。ホームを開いたまま0時を過ぎる場合は、時計を進められるようにして（`clock.install`・`fastForward`）0時の予約で読み直すことを確かめる。
   - ブックマーク（PR 10）: S3 の ☆ → 次の問題では付いていない → 再読み込みしても残る → S8 のブックマークのタブ（最後の回答）→ タブの切り替えで URL が変わる → S2 の対象「ブックマーク」で「該当 1問」→ S5 で ☆ を外す → 戻ると空。2冊で科目のチップで絞る → URL に入り、S5 から戻っても同じ →［n問を解く］はその科目だけ。
+  - 模試（PR 13）: 6冊を取り込む → ホームの模試のカード → S9（既定は 29問・20分）→ 始める → 選ぶだけで採点が出ない・見直すの印 → 26問に答えて3問を残す → D2 で「答えた 26問・未回答 3問・見直す 1問」と番号から移る → 時間が進む → ×でホームに戻ると「途中の模試があります」と締め切りの時刻 → 続きから → 終了して採点（確認に未回答・見直すの数）→ S11 の得点・科目ごと（5・5・5・5・5・4）・開くと解説・間違い・未回答だけに絞る → 戻ると S9 の結果の一覧 → ホームの間違いノートに模試で間違えた数。時間（時計を進められるようにして `fastForward`）: 1冊だけなら取り込んだ科目だけの知らせ → 閉じている間に進む（開き直すと残りが減っている）→ 残り5分から「残りわずか」→ 開いたまま 0 になると時間切れで結果へ。閉じている間に締め切りを過ぎた模試は、ホームでは途中の模試にならず結果の一覧に入る。
   - オフライン（PR 16）: 本番ビルドで取り込んだ後、通信を切って再読み込みし、演習できる。
 - 失敗したら `test-results/`（スクリーンショット）を CI に残す。中身は架空の問題だけ。
 

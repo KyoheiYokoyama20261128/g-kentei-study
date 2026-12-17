@@ -36,13 +36,17 @@ function RootLayout() {
 // 起動を軽くする。PWA のプリキャッシュに入るのでオフラインでも開ける。pdf.js は「PDF を選ぶ」の後に読み込む）
 const importPage = () => import('./ui/pages/ImportPage');
 const settingsPage = () => import('./ui/pages/SettingsPage');
+// 模試（第3段階）も開いたときに読み込む（design.md 5.1）
+const mockExamSetupPage = () => import('./ui/pages/MockExamSetupPage');
+const mockExamPage = () => import('./ui/pages/MockExamPage');
+const mockExamResultPage = () => import('./ui/pages/MockExamResultPage');
 
 // GitHub Pages のサブパスで 404 にならないよう HashRouter（#/quiz など。画面の一覧は design.md 5.1）
 const router = createHashRouter([
   {
     element: <RootLayout />,
     errorElement: <NotFoundPage />,
-    // 取り込み・設定の画面を直接開いた（再読み込みした）ときの、最初の読み込みの間の表示
+    // 取り込み・設定・模試の画面を直接開いた（再読み込みした）ときの、最初の読み込みの間の表示
     hydrateFallbackElement: <div className="page" aria-busy="true" />,
     children: [
       { index: true, element: <HomePage /> },
@@ -54,6 +58,9 @@ const router = createHashRouter([
       { path: '/notebook', element: <NotebookPage /> },
       { path: '/import', lazy: async () => ({ Component: (await importPage()).ImportPage }) },
       { path: '/settings', lazy: async () => ({ Component: (await settingsPage()).SettingsPage }) },
+      { path: '/exam', lazy: async () => ({ Component: (await mockExamSetupPage()).MockExamSetupPage }) },
+      { path: '/exam/run', lazy: async () => ({ Component: (await mockExamPage()).MockExamPage }) },
+      { path: '/exam/result/:id', lazy: async () => ({ Component: (await mockExamResultPage()).MockExamResultPage }) },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

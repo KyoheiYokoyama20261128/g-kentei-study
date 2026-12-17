@@ -9,6 +9,7 @@ import { BottomActionBar } from '../components/BottomActionBar';
 import { ContinueCard } from '../components/ContinueCard';
 import { GearIcon } from '../components/icons';
 import { LoadError } from '../components/LoadError';
+import { MockExamCard } from '../components/MockExamCard';
 import { PageHeader } from '../components/PageHeader';
 import { QuickStartCard } from '../components/QuickStartCard';
 import { ReviewCard } from '../components/ReviewCard';
@@ -26,12 +27,12 @@ const UNANSWERED = quizCriteria({ subjects: [], difficulties: [], status: 'unans
 
 /**
  * S1 ホーム（design.md 5.3）。一番上に「続きから」（途中の演習が無ければ「すぐに解く」）、その下に今日の復習（間違いノート・ブックマーク）、
- * 試験までの日数と今日の目標（「今日」は端末ローカルの0時と、アプリが前面に戻ったときに切り替える）、科目ごとの進み具合と正答率。
+ * 試験までの日数と今日の目標（「今日」は端末ローカルの0時と、アプリが前面に戻ったときに切り替える）、模試、科目ごとの進み具合と正答率。
  * 下部の［問題を解く］と科目のカードから出題条件（S2）へ
  */
 export function HomePage() {
   const state = useTextbooks();
-  const { quiz, learning, skippedRecords, settings } = useServices();
+  const { quiz, learning, mockExam, skippedRecords, settings } = useServices();
   const examDate = useSyncExternalStore(
     (listener) => settings.subscribe(listener),
     () => settings.get().examDate,
@@ -40,6 +41,8 @@ export function HomePage() {
   const today = LocalDate.fromDate(useNow()).toString();
   const quizState = useLoad(
     async () => {
+      // 途中の模試を先に確かめる（締め切りを過ぎていれば終わらせて回答を記録するので、その後で記録を読む）
+      const activeExam = await mockExam.active();
       const [active, unanswered, overview, notebook, goal] = await Promise.all([
         quiz.activeSession(),
         quiz.countMatching(UNANSWERED),
@@ -49,6 +52,7 @@ export function HomePage() {
       ]);
       return {
         active,
+        activeExam,
         quickStart: quickStartCriteria(unanswered, QUICK_START_LIMIT),
         overview,
         review: { mistakes: notebook.mistakes.length, bookmarks: notebook.bookmarks.length },
@@ -56,12 +60,12 @@ export function HomePage() {
       };
     },
     (listener) => {
-      const unsubscribes = [quiz.subscribe(listener), learning.subscribe(listener)];
+      const unsubscribes = [quiz.subscribe(listener), learning.subscribe(listener), mockExam.subscribe(listener)];
       return () => {
         for (const unsubscribe of unsubscribes) unsubscribe();
       };
     },
-    [quiz, learning, examDate, today],
+    [quiz, learning, mockExam, examDate, today],
   );
   const hasBooks = state.status === 'ready' && state.data.length > 0;
   // カードと科目の一覧は、両方を読み終えてから出す（後からカードが出て一覧が下にずれないように）
@@ -130,6 +134,7 @@ export function HomePage() {
           <>
             <ReviewCard counts={quizState.data.review} />
             <StudyGoalCard goal={quizState.data.goal} />
+            <MockExamCard active={quizState.data.activeExam} />
           </>
         )}
         {state.status === 'ready' && ready && (

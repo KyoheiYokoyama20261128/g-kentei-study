@@ -1,6 +1,7 @@
 import type { QuizSession } from '../../domain/quiz/QuizSession';
 import type { QuizSessionRepository } from '../../domain/quiz/QuizSessionRepository';
 import { latestActive, sessionsToPrune } from '../repository/sessionOrder';
+import { isRecord } from '../serialization/fieldReaders';
 import { PRACTICE_KIND, sessionFromRecord, sessionToRecord } from '../serialization/QuizSessionMapper';
 import type { ChangeChannel } from './changeChannel';
 import { STORES } from './database';
@@ -14,7 +15,7 @@ export interface IndexedDbQuizSessionRepositoryOptions {
 }
 
 /**
- * IndexedDB の sessions ストアに保存する（design.md 3.1〜3.3）。演習（kind: 'practice'）だけを扱う（模試は第3段階）。
+ * IndexedDB の sessions ストアに保存する（design.md 3.1〜3.3）。演習（kind: 'practice'）だけを扱う（模試は IndexedDbMockExamRepository）。
  * 件数が少ない（途中の1つと終わった数十件）のでメモリには持たない。壊れたレコードは読み飛ばして console.warn（ID だけ・1件につき1回）し、
  * takeSkippedCount で報告する（同じレコードは1回だけ数える）
  */
@@ -42,8 +43,9 @@ export class IndexedDbQuizSessionRepository implements QuizSessionRepository {
   }
 
   async findById(id: string): Promise<QuizSession | null> {
-    const raw = await this.db.run([STORES.sessions], 'readonly', (tx) => requestResult(tx.objectStore(STORES.sessions).get(id)));
-    if (raw === undefined) return null;
+    const raw: unknown = await this.db.run([STORES.sessions], 'readonly', (tx) => requestResult(tx.objectStore(STORES.sessions).get(id)));
+    // 模試のレコード（kind: 'mock'）は演習ではないので、無いものとする（壊れたとは数えない）
+    if (raw === undefined || (isRecord(raw) && raw.kind !== PRACTICE_KIND)) return null;
     return this.parse([raw])[0] ?? null;
   }
 

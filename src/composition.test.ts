@@ -39,5 +39,11 @@ describe('createServices', () => {
     expect(resumed?.currentId()).toBe('GK04-0002');
     expect((await reopened.learning.overview()).total.answeredCount).toBe(1);
     expect(new Set(bus.names)).toEqual(new Set(['g-kentei-study:changes']));
+
+    // 模試も同じ DB に置き、演習とは混ざらない（ID は最初のサービスの続きの番号にする）
+    const exam = await services.mockExam.start({ questionCount: 3, timeLimitMs: 60_000 });
+    await services.mockExam.select(exam.id, 'a');
+    expect((await open().mockExam.current())?.selections[0]).toBe('a');
+    expect((await open().quiz.activeSession())?.id).toBe(session.id);
   });
 });

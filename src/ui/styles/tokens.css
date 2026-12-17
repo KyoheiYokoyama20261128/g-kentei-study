@@ -52,6 +52,8 @@
   --space-4: 16px;
   --space-5: 24px;
   --bar-height: 80px;
+  /* 2段のバー（模試の画面: 48 + 8 + 48 + 上下の余白） */
+  --bar-height-tall: 136px;
 
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);

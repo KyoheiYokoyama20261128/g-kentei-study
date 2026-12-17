@@ -11,6 +11,11 @@ interface Props {
   answered: boolean;
   disabled: boolean;
   onChoose: () => void;
+  /**
+   * 模試（採点しない）で選んでいる肢なら true（✓ と「選んだ答え」で示し、aria-pressed を付ける）。
+   * 演習では渡さない（押したらすぐ採点する）
+   */
+  selected?: boolean;
 }
 
 const MARK_TEXT: Readonly<Record<Exclude<ChoiceMark, 'none'>, { symbol: string; text: string }>> = {
@@ -18,18 +23,21 @@ const MARK_TEXT: Readonly<Record<Exclude<ChoiceMark, 'none'>, { symbol: string; 
   'chosen-wrong': { symbol: '✗', text: 'あなたの回答' },
 };
 
+const SELECTED = { symbol: '✓', text: '選んだ答え' };
+
 /**
  * 選択肢の行（行全体がボタン。高さ 56pt 以上。design.md 5.4）。
  * 答えた後は押せなくし（答えは変えられない）、正解・選んだ不正解の肢に記号と文字を付ける
  */
-export function ChoiceButton({ label, text, mark, sourceLabel, answered, disabled, onChoose }: Props) {
-  const badge = mark === 'none' ? null : MARK_TEXT[mark];
+export function ChoiceButton({ label, text, mark, sourceLabel, answered, disabled, onChoose, selected }: Props) {
+  const badge = mark === 'none' ? (selected === true ? SELECTED : null) : MARK_TEXT[mark];
   return (
     <button
       type="button"
-      className={`choice choice--${mark}${answered ? ' choice--answered' : ''}`}
+      className={`choice choice--${mark}${answered ? ' choice--answered' : ''}${selected === true ? ' choice--selected' : ''}`}
       onClick={onChoose}
       disabled={disabled || answered}
+      aria-pressed={selected}
     >
       <span className="choice__label">{label}</span>
       <span className="choice__body">

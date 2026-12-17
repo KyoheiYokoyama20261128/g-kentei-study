@@ -1486,3 +1486,357 @@ a.result-row:active {
 .date-input::-webkit-date-and-time-value {
   text-align: left;
 }
+
+/* ---- 模試（design.md 5.3 S9〜S11・D2） ---- */
+/* 下部のバーが2段（模試の画面） */
+.page--with-tall-bar {
+  padding-bottom: calc(var(--bar-height-tall) + var(--safe-bottom));
+}
+
+.bottom-bar__inner--stacked {
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.bottom-bar__row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.bottom-bar__row > * {
+  flex: 1;
+}
+
+/* ヘッダーの残り時間（数字の幅をそろえて、毎秒の更新で揺れないように） */
+.exam-timer {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-small);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.exam-timer__label {
+  font-size: 0.8rem;
+}
+
+.exam-timer__time {
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 残り5分から（色に加えて「残りわずか」の文字と枠でも示す） */
+.exam-timer--low {
+  border: 2px solid var(--color-warning);
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+/* 模試で選んでいる肢（採点しないので、正誤の色は使わない。✓ と「選んだ答え」でも示す） */
+.choice--selected {
+  border: 3px solid var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.choice--selected .choice__badge {
+  color: var(--color-accent-strong);
+}
+
+/* 背景と同じ色の丸にならないよう、選んだ肢の記号は塗りつぶす */
+.choice--selected .choice__label {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+/* 見直すの印（押すたびに付ける・外す。aria-pressed） */
+.flag-toggle {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap-min);
+  padding: 0 var(--space-4) 0 var(--space-3);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 700;
+}
+
+.flag-toggle:active:not(:disabled) {
+  background: var(--color-surface-pressed);
+}
+
+.flag-toggle__box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.4em;
+  height: 1.4em;
+  border: 2px solid var(--color-text-muted);
+  border-radius: 4px;
+  line-height: 1;
+}
+
+.flag-toggle--on {
+  border: 2px solid var(--color-warning);
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.flag-toggle--on .flag-toggle__box {
+  border-color: var(--color-warning);
+}
+
+/* D2 問題の一覧（番号の格子） */
+.exam-grid__summary {
+  font-weight: 700;
+}
+
+.exam-grid__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+.exam-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--tap-min), 1fr));
+  gap: var(--space-2);
+  margin: var(--space-3) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.exam-grid__cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: 2px;
+  border: 1.5px dashed var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  line-height: 1.2;
+}
+
+.exam-grid__cell--answered {
+  border-style: solid;
+  background: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+}
+
+.exam-grid__cell--flagged {
+  border: 2px solid var(--color-warning);
+}
+
+.exam-grid__cell[aria-current] {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.exam-grid__number {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.exam-grid__marks {
+  min-height: 1.2em;
+  font-size: 0.75rem;
+}
+
+.exam-grid__cell--flagged .exam-grid__marks {
+  color: var(--color-warning);
+}
+
+/* S9 の説明 */
+.exam-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: 1.2em;
+  color: var(--color-text-muted);
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+.exam-notes__warning {
+  color: var(--color-warning);
+  font-weight: 700;
+}
+
+/* S9 のこれまでの結果 */
+.exam-history {
+  flex-direction: row;
+  align-items: center;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.exam-history:active {
+  background: var(--color-surface-pressed);
+}
+
+.exam-history__text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.5;
+}
+
+.exam-history__when {
+  font-weight: 700;
+}
+
+.exam-history__preset {
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
+.exam-history__score {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* S11 の科目ごとの得点 */
+.exam-subjects {
+  gap: var(--space-3);
+  margin: 0;
+  list-style: none;
+}
+
+.exam-subjects__row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-1) var(--space-3);
+  align-items: baseline;
+}
+
+.exam-subjects__row .progress-bar {
+  grid-column: 1 / -1;
+  border-radius: 2px;
+}
+
+.exam-subjects__name {
+  min-width: 0;
+  line-height: 1.5;
+}
+
+.exam-subjects__score {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* S11 の問題ごと（たたんだ行。開くと問題・正解・解説） */
+.exam-review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.exam-review__item {
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+}
+
+.exam-review__summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--row-min);
+  padding: var(--space-2) var(--space-4);
+  cursor: pointer;
+  list-style: none;
+}
+
+.exam-review__summary::-webkit-details-marker {
+  display: none;
+}
+
+.exam-review__item[open] > .exam-review__summary {
+  border-bottom: 1.5px solid var(--color-border);
+}
+
+.exam-review__item--correct .result-row__mark,
+.exam-review__item--correct .result-row__status {
+  color: var(--color-success);
+}
+
+.exam-review__item--wrong .result-row__mark,
+.exam-review__item--wrong .result-row__status {
+  color: var(--color-danger);
+}
+
+.exam-review__item--unanswered .result-row__mark,
+.exam-review__item--unanswered .result-row__status {
+  color: var(--color-text-muted);
+}
+
+.exam-review__flag {
+  color: var(--color-warning);
+  font-size: 0.85rem;
+}
+
+.exam-review__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4);
+}
+
+.exam-review__detail {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.verdict--unanswered {
+  border: 3px dotted var(--color-text-muted);
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+/* ホームの模試のカード（カード全体が S9・途中なら S10 へのリンク） */
+.exam-card {
+  flex-direction: row;
+  align-items: center;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.exam-card:active {
+  background: var(--color-surface-pressed);
+}
+
+.exam-card__text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.5;
+}
+
+.exam-card__title {
+  font-weight: 800;
+}
+
+.exam-card__detail {
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}

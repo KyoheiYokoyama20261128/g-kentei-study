@@ -55,6 +55,15 @@ export class IndexedDbLearningRecordRepository implements LearningRecordReposito
     this.changed();
   }
 
+  async addAnswers(answers: readonly Answer[]): Promise<void> {
+    if (answers.length === 0) return;
+    await this.db.run([STORES.answers], 'readwrite', async (tx) => {
+      const store = tx.objectStore(STORES.answers);
+      for (const answer of answers) store.put(answerToRecord(answer));
+    });
+    this.changed();
+  }
+
   async findAnswers(): Promise<Answer[]> {
     return [...(await this.loaded()).answers];
   }
