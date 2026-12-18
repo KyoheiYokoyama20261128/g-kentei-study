@@ -1489,6 +1489,26 @@ a.result-row:active {
   background: var(--color-surface-pressed);
 }
 
+/* 1周の見通しの1行（PR 26。design.md 5.3 S1） */
+.study-goal__lap {
+  font-size: 0.9em;
+  color: var(--color-text-muted);
+}
+
+/* 学習診断の「1周の見通し」（PR 26。design.md 5.3 S12） */
+.stats-lap {
+  gap: var(--space-2);
+}
+
+.stats-lap__headline {
+  font-weight: 700;
+}
+
+/* 試験日に間に合わない見込みの行は、太字で目立たせる（色だけに頼らない） */
+.stats-lap__line--behind {
+  font-weight: 700;
+}
+
 /* 設定の試験日（iOS は16px 未満の入力欄で拡大するので 1rem 以上） */
 .date-row {
   display: flex;
