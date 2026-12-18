@@ -27,11 +27,37 @@ export type QuizOrder = (typeof QUIZ_ORDERS)[number];
 export interface QuizCategory {
   readonly subject: SubjectCode;
   readonly major: string;
+  /**
+   * 小分類（PR 25。問題の詳細の［同じ小分類の n問を解く］）。無ければ大分類のすべての小分類。
+   * 名前は大分類と同じく取り込んだ問題のもの
+   */
+  readonly minor?: string;
 }
 
-/** 同じ分野か */
+/** 同じ分野か（小分類も比べる。無いものどうしは同じ） */
 export function isSameCategory(a: QuizCategory, b: QuizCategory): boolean {
-  return a.subject === b.subject && a.major === b.major;
+  return a.subject === b.subject && a.major === b.major && (a.minor ?? null) === (b.minor ?? null);
+}
+
+/** 問題がその分野に入るか（小分類が無い分野は、大分類のすべての小分類） */
+export function categoryIncludes(category: QuizCategory, question: { readonly subject: SubjectCode; readonly majorCategory: string; readonly minorCategory: string }): boolean {
+  return (
+    category.subject === question.subject &&
+    category.major === question.majorCategory &&
+    (category.minor === undefined || category.minor === question.minorCategory)
+  );
+}
+
+/** その問題と同じ小分類の問題をすべて番号の順に解く条件（全科目・すべて・順番どおり。問題の詳細。PR 25） */
+export function minorCategoryCriteria(question: { readonly subject: SubjectCode; readonly majorCategory: string; readonly minorCategory: string }): QuizCriteria {
+  return quizCriteria({
+    subjects: [],
+    difficulties: [],
+    status: 'all',
+    order: 'sequential',
+    limit: null,
+    categories: [{ subject: question.subject, major: question.majorCategory, minor: question.minorCategory }],
+  });
 }
 
 /** 出題条件（design.md 2.5）。作るときに確かめ、科目・難易度は重複を除いて決まった順に並べる */
@@ -65,6 +91,9 @@ export function quizCriteria(params: QuizCriteriaParams): QuizCriteria {
   for (const category of categories) {
     if (!isSubjectCode(category.subject)) throw new ValidationError('categories', `分野の科目コードが違います（${String(category.subject)}）`);
     if (typeof category.major !== 'string' || category.major.trim() === '') throw new ValidationError('categories', '分野の大分類が空です');
+    if (category.minor !== undefined && (typeof category.minor !== 'string' || category.minor.trim() === '')) {
+      throw new ValidationError('categories', '分野の小分類が空です');
+    }
   }
   for (const difficulty of params.difficulties) {
     if (!isDifficulty(difficulty)) throw new ValidationError('difficulties', `難易度が違います（${String(difficulty)}）`);
@@ -91,7 +120,12 @@ export function quizCriteria(params: QuizCriteriaParams): QuizCriteria {
 function uniqueCategories(categories: readonly QuizCategory[]): QuizCategory[] {
   const unique: QuizCategory[] = [];
   for (const category of categories) {
-    if (!unique.some((c) => isSameCategory(c, category))) unique.push(Object.freeze({ subject: category.subject, major: category.major }));
+    if (unique.some((c) => isSameCategory(c, category))) continue;
+    unique.push(
+      Object.freeze(
+        category.minor === undefined ? { subject: category.subject, major: category.major } : { subject: category.subject, major: category.major, minor: category.minor },
+      ),
+    );
   }
   return SUBJECT_CODES.flatMap((subject) => unique.filter((c) => c.subject === subject));
 }

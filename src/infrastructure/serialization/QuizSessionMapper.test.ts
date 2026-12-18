@@ -118,6 +118,15 @@ describe('criteriaFromRaw', () => {
     expect(criteriaFromRaw(older, 'session.criteria').categories).toEqual([]);
   });
 
+  it('小分類（PR 25）も往復で同じ。小分類の無い分野はそのまま読む。小分類が文字列でなければ壊れたデータ', () => {
+    const fromDetail = testCriteria({ categories: [{ subject: 'GK03', major: '架空の大分類B', minor: '架空の小分類B-2' }] });
+    const record = criteriaToRecord(fromDetail);
+    expect(record.categories).toEqual([{ subject: 'GK03', major: '架空の大分類B', minor: '架空の小分類B-2' }]);
+    expect(criteriaFromRaw(structuredClone(record), 'session.criteria')).toEqual(fromDetail);
+    expect(() => criteriaFromRaw({ ...record, categories: [{ subject: 'GK03', major: '架空の大分類B', minor: 3 }] }, 'session.criteria')).toThrow(CorruptDataError);
+    expect(() => criteriaFromRaw({ ...record, categories: [{ subject: 'GK03', major: '架空の大分類B', minor: '' }] }, 'session.criteria')).toThrow(CorruptDataError);
+  });
+
   it('出どころも往復で同じ。項目の無いレコード（PR 16 までの版）はすべてとして読む（PR 17。版は上げない）', () => {
     for (const source of QUIZ_SOURCES) {
       const withSource = testCriteria({ source });

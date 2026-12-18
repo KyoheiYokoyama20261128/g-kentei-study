@@ -4,7 +4,7 @@ import { isDueForReview, type ReviewContext } from '../learning/ReviewPolicy';
 import type { Question } from '../question/Question';
 import { QuestionId } from '../question/QuestionId';
 import { shuffle, type Random } from '../shared/Random';
-import { isSameCategory, type QuizCriteria, type QuizStatus } from './QuizCriteria';
+import { categoryIncludes, type QuizCriteria, type QuizStatus } from './QuizCriteria';
 
 /** 対象に入るか（すべて・未回答だけ・間違いノート・ブックマーク・復習の日が来た問題・今日のメニュー・時間がかかった問題・同じ誤りを繰り返した問題） */
 function statusFilter(status: QuizStatus, review: ReviewContext): (record: LearningRecord) => boolean {
@@ -37,7 +37,7 @@ function matching(questions: readonly Question[], records: LearningRecords, crit
   return questions
     .filter((q) => criteria.source === 'all' || q.source === criteria.source)
     .filter((q) => criteria.subjects.length === 0 || criteria.subjects.includes(q.subject))
-    .filter((q) => criteria.categories.length === 0 || criteria.categories.some((c) => isSameCategory(c, { subject: q.subject, major: q.majorCategory })))
+    .filter((q) => criteria.categories.length === 0 || criteria.categories.some((c) => categoryIncludes(c, q)))
     .filter((q) => criteria.difficulties.length === 0 || criteria.difficulties.includes(q.difficulty))
     .filter((q) => inStatus(records.of(q.id)))
     .sort((a, b) => QuestionId.compare(a.id, b.id));

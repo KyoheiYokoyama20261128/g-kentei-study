@@ -28,9 +28,10 @@ export interface QuizCriteriaRecord {
   readonly limit: number | null;
   /**
    * 分野（科目と大分類）。学習診断の提案から始めた演習だけが中身を持つ（大分類の名前は取り込んだ問題のもの。端末の中だけに置き、
-   * バックアップには入れない。design.md 3.3）。PR 14 で足した項目で、無いレコードは空として読む（足しただけなので版は上げない）
+   * バックアップには入れない。design.md 3.3）。PR 14 で足した項目で、無いレコードは空として読む（足しただけなので版は上げない）。
+   * 小分類（`minor`）は PR 25 で足した項目で、問題の詳細から始めた演習だけが持つ（無ければ大分類のすべて。版は上げない）
    */
-  readonly categories: readonly { readonly subject: string; readonly major: string }[];
+  readonly categories: readonly { readonly subject: string; readonly major: string; readonly minor?: string }[];
   /**
    * 出どころ（`'all' | 'textbook' | 'added'`。design.md 4.8）。PR 17 で足した項目で、無いレコードは `'all'` として読む
    * （足しただけなので版は上げない）
@@ -75,7 +76,7 @@ export function criteriaToRecord(criteria: QuizCriteria): QuizCriteriaRecord {
     status: criteria.status,
     order: criteria.order,
     limit: criteria.limit,
-    categories: criteria.categories.map((c) => ({ subject: c.subject, major: c.major })),
+    categories: criteria.categories.map((c) => (c.minor === undefined ? { subject: c.subject, major: c.major } : { subject: c.subject, major: c.major, minor: c.minor })),
     source: criteria.source,
   };
 }
@@ -102,7 +103,8 @@ function categoriesFromRaw(raw: unknown, path: string): QuizCategory[] {
   if (!Array.isArray(raw)) throw new CorruptDataError(`${path} の形式が不正です`);
   return raw.map((item, i) => {
     if (!isRecord(item)) throw new CorruptDataError(`${path}[${i}] の形式が不正です`);
-    return { subject: requireString(item, 'subject', `${path}[${i}]`) as SubjectCode, major: requireString(item, 'major', `${path}[${i}]`) };
+    const category = { subject: requireString(item, 'subject', `${path}[${i}]`) as SubjectCode, major: requireString(item, 'major', `${path}[${i}]`) };
+    return item.minor === undefined ? category : { ...category, minor: requireString(item, 'minor', `${path}[${i}]`) };
   });
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from '../shared/errors';
-import { isSameCategory, quickStartCriteria, quizCriteria, repeatedMistakesCriteria, searchCriteria, slowQuestionsCriteria, todayMenuCriteria, type QuizCriteriaParams } from './QuizCriteria';
+import { categoryIncludes, isSameCategory, minorCategoryCriteria, quickStartCriteria, quizCriteria, repeatedMistakesCriteria, searchCriteria, slowQuestionsCriteria, todayMenuCriteria, type QuizCriteriaParams } from './QuizCriteria';
 
 const base: QuizCriteriaParams = { subjects: [], difficulties: [], status: 'all', order: 'sequential', limit: null };
 
@@ -42,6 +42,33 @@ describe('quizCriteria', () => {
     expect(isSameCategory({ subject: 'GK01', major: '架空の大分類A' }, { subject: 'GK01', major: '架空の大分類A' })).toBe(true);
     expect(isSameCategory({ subject: 'GK01', major: '架空の大分類A' }, { subject: 'GK02', major: '架空の大分類A' })).toBe(false);
     expect(isSameCategory({ subject: 'GK01', major: '架空の大分類A' }, { subject: 'GK01', major: '架空の大分類B' })).toBe(false);
+  });
+
+  it('小分類（PR 25）: 小分類まで同じものが同じ分野。小分類の無い分野は大分類のすべてを含む', () => {
+    const minor = { subject: 'GK01', major: '架空の大分類A', minor: '架空の小分類A-1' } as const;
+    expect(isSameCategory(minor, { ...minor })).toBe(true);
+    expect(isSameCategory(minor, { subject: 'GK01', major: '架空の大分類A' })).toBe(false);
+    const question = { subject: 'GK01', majorCategory: '架空の大分類A', minorCategory: '架空の小分類A-1' } as const;
+    expect(categoryIncludes(minor, question)).toBe(true);
+    expect(categoryIncludes(minor, { ...question, minorCategory: '架空の小分類A-2' })).toBe(false);
+    expect(categoryIncludes({ subject: 'GK01', major: '架空の大分類A' }, { ...question, minorCategory: '架空の小分類A-2' })).toBe(true);
+    expect(quizCriteria({ ...base, categories: [minor, { ...minor }, { subject: 'GK01', major: '架空の大分類A' }] }).categories).toEqual([
+      minor,
+      { subject: 'GK01', major: '架空の大分類A' },
+    ]);
+    expect(() => quizCriteria({ ...base, categories: [{ ...minor, minor: ' ' }] })).toThrow(ValidationError);
+  });
+
+  it('minorCategoryCriteria（PR 25）: その問題の小分類のすべてを順番どおりに', () => {
+    expect(minorCategoryCriteria({ subject: 'GK02', majorCategory: '架空の大分類B', minorCategory: '架空の小分類B-3' })).toEqual({
+      subjects: [],
+      difficulties: [],
+      status: 'all',
+      order: 'sequential',
+      limit: null,
+      categories: [{ subject: 'GK02', major: '架空の大分類B', minor: '架空の小分類B-3' }],
+      source: 'all',
+    });
   });
 
   it.each([

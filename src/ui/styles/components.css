@@ -2418,3 +2418,9 @@ a.result-row:active {
   text-decoration-thickness: 2px;
   text-underline-offset: 3px;
 }
+
+/* S5 の同じ小分類（PR 25） */
+.same-minor__text {
+  margin: 0;
+  line-height: 1.7;
+}

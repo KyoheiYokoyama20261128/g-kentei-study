@@ -36,7 +36,7 @@ const SOURCE_NAMES: Readonly<Record<QuizSource, string | null>> = { all: null, t
 
 /**
  * 出題条件を短く（「全科目・未回答・シャッフル」「全科目・追加だけ・未回答」。問題数は進み具合で出すので入れない）。
- * 学習診断から始めた演習は分野（「機械学習・大分類の名前」。2つ以上なら「2分野」）
+ * 学習診断から始めた演習は分野（「機械学習・大分類の名前」。2つ以上なら「2分野」）。同じ小分類の演習（PR 25）は「機械学習・小分類の名前」
  */
 export function criteriaText(criteria: QuizCriteria): string {
   // 今日のメニューは全科目の復習と未回答（PR 18）。ほかの条件は付かない
@@ -45,7 +45,7 @@ export function criteriaText(criteria: QuizCriteria): string {
   if (criteria.status === 'search') return '検索した問題';
   const parts: string[] = [];
   const [category] = criteria.categories;
-  if (category !== undefined && criteria.categories.length === 1) parts.push(`${SUBJECT_SHORT_NAMES[category.subject]}・${category.major}`);
+  if (category !== undefined && criteria.categories.length === 1) parts.push(`${SUBJECT_SHORT_NAMES[category.subject]}・${category.minor ?? category.major}`);
   else if (criteria.categories.length > 1) parts.push(`${criteria.categories.length}分野`);
   else if (criteria.subjects.length === 0) parts.push('全科目');
   else if (criteria.subjects.length <= 2) parts.push(criteria.subjects.map((s) => SUBJECT_SHORT_NAMES[s]).join('・'));
@@ -174,4 +174,14 @@ export function answerHistoryText(answer: Pick<Answer, 'answeredAt' | 'isCorrect
     result: `${answer.isCorrect ? '正解' : '不正解'}${unsure ? `（${UNSURE_LABEL}）` : ''}`,
     detail: `${labelOfChoiceKey(answer.chosenKey)}を選択・${elapsedText(answer.elapsedMs)}`,
   };
+}
+
+/** 問題の詳細の「同じ小分類」の文（PR 25。「この問題の小分類「…」には 4問あります（この問題を含む）。」） */
+export function sameMinorText(minor: string, count: number): string {
+  return `この問題の小分類「${minor}」には ${count}問あります（この問題を含む）。番号の順にまとめて解けます。`;
+}
+
+/** 問題の詳細の［同じ小分類の 4問を解く］（PR 25） */
+export function sameMinorLabel(count: number): string {
+  return `同じ小分類の${count}問を解く`;
 }

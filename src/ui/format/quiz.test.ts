@@ -7,6 +7,8 @@ import {
   answerHistoryText,
   repeatedChoiceNote,
   repeatedMistakeText,
+  sameMinorLabel,
+  sameMinorText,
   criteriaText,
   elapsedText,
   explanationHeading,
@@ -41,6 +43,10 @@ describe('criteriaText / sessionTitle', () => {
   it('学習診断から始めた演習は分野（科目の短い名前・大分類）。2つ以上なら分野の数', () => {
     const one = testCriteria({ categories: [{ subject: 'GK03', major: '架空の大分類B' }], status: 'unanswered' });
     expect(criteriaText(one)).toBe('DL基礎・架空の大分類B・未回答');
+    expect(sameMinorText('架空の小分類B-2', 4)).toBe('この問題の小分類「架空の小分類B-2」には 4問あります（この問題を含む）。番号の順にまとめて解けます。');
+    expect(sameMinorLabel(4)).toBe('同じ小分類の4問を解く');
+    // 問題の詳細から始めた同じ小分類（PR 25）は小分類の名前
+    expect(criteriaText(testCriteria({ categories: [{ subject: 'GK03', major: '架空の大分類B', minor: '架空の小分類B-2' }] }))).toBe('DL基礎・架空の小分類B-2');
     const two = testCriteria({
       categories: [
         { subject: 'GK03', major: '架空の大分類B' },

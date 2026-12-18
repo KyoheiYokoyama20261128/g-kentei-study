@@ -4,19 +4,25 @@ import { ChoiceOrder } from '../../domain/question/ChoiceOrder';
 import type { Question } from '../../domain/question/Question';
 import { QuestionId } from '../../domain/question/QuestionId';
 import type { LearningRecord } from '../../domain/learning/LearningRecord';
+import { minorCategoryCriteria } from '../../domain/quiz/QuizCriteria';
 import { ExplanationList } from '../components/ExplanationList';
 import { LoadError } from '../components/LoadError';
 import { BookmarkButton } from '../components/BookmarkButton';
 import { PageHeader } from '../components/PageHeader';
 import { QuestionMeta } from '../components/QuestionMeta';
+import { StartQuizConfirm } from '../components/StartQuizConfirm';
 import { StatusMessage } from '../components/StatusMessage';
-import { answerHistoryText, REPEATED_MISTAKE_LABEL, repeatedMistakeText } from '../format/quiz';
+import { errorMessage } from '../format/errorMessage';
+import { answerHistoryText, REPEATED_MISTAKE_LABEL, repeatedMistakeText, sameMinorLabel, sameMinorText } from '../format/quiz';
 import { useLoad } from '../hooks/useLoad';
+import { useStartQuiz } from '../hooks/useStartQuiz';
 import { useServices } from '../ServiceContext';
 
 interface DetailData {
   readonly question: Question | null;
   readonly record: LearningRecord | null;
+  /** 同じ小分類の問題の数（この問題を含む。PR 25） */
+  readonly sameMinorCount: number;
 }
 
 const IDENTITY = ChoiceOrder.identity();
@@ -35,9 +41,10 @@ function QuestionDetailScreen({ id }: { id: string }) {
   const { quiz, learning } = useServices();
   const state = useLoad<DetailData>(
     async () => {
-      if (!QuestionId.isValid(id)) return { question: null, record: null };
+      if (!QuestionId.isValid(id)) return { question: null, record: null, sameMinorCount: 0 };
       const [question, record] = await Promise.all([quiz.questionOf(id), learning.recordOf(id)]);
-      return { question, record };
+      const sameMinorCount = question === null ? 0 : await quiz.countMatching(minorCategoryCriteria(question));
+      return { question, record, sameMinorCount };
     },
     (listener) => learning.subscribe(listener),
     [quiz, learning, id],
@@ -58,14 +65,15 @@ function QuestionDetailScreen({ id }: { id: string }) {
             <p>この問題は見つかりません（教材を削除した科目の問題です）。</p>
           </StatusMessage>
         )}
-        {state.status === 'ready' && state.data.question !== null && <QuestionDetail question={state.data.question} record={state.data.record} />}
+        {state.status === 'ready' && state.data.question !== null && <QuestionDetail question={state.data.question} record={state.data.record} sameMinorCount={state.data.sameMinorCount} />}
       </main>
     </div>
   );
 }
 
-function QuestionDetail({ question, record }: { question: Question; record: LearningRecord | null }) {
+function QuestionDetail({ question, record, sameMinorCount }: { question: Question; record: LearningRecord | null; sameMinorCount: number }) {
   const answers = [...(record?.answers ?? [])].reverse();
+  const startQuiz = useStartQuiz();
   return (
     <>
       <QuestionMeta question={question} />
@@ -89,6 +97,25 @@ function QuestionDetail({ question, record }: { question: Question; record: Lear
         })}
       </ol>
       <ExplanationList blocks={question.explanationsInReadingOrder(question.correctKey, IDENTITY)} order={IDENTITY} syllabusNote={question.syllabusNote} reference={question.reference} headingLevel={2} />
+      {sameMinorCount >= 2 && (
+        <section className="section" aria-labelledby="same-minor-title">
+          <h2 id="same-minor-title" className="section__title">
+            同じ小分類
+          </h2>
+          <div className="card same-minor">
+            <p className="same-minor__text">{sameMinorText(question.minorCategory, sameMinorCount)}</p>
+            {startQuiz.error !== null && (
+              <p className="form-error form-error--block" role="alert">
+                {errorMessage(startQuiz.error)}
+              </p>
+            )}
+            <button type="button" className="button button--secondary" disabled={startQuiz.pending} onClick={() => void startQuiz.begin(minorCategoryCriteria(question))}>
+              {sameMinorLabel(sameMinorCount)}
+            </button>
+          </div>
+          <StartQuizConfirm {...startQuiz.confirm} />
+        </section>
+      )}
       <section className="section" aria-labelledby="history-title">
         <h2 id="history-title" className="section__title">
           あなたの回答
