@@ -1,8 +1,11 @@
 import { Link } from 'react-router';
 import { EXAM_PACE_MS } from '../../config/mockExam';
+import { LAP_PACE_WINDOW_DAYS } from '../../config/studyPlan';
 import { SUBJECT_NAMES, SUBJECT_SHORT_NAMES } from '../../config/subjects';
+import type { LapForecast } from '../../domain/learning/LapForecast';
 import { REPEATED_MISTAKE_COUNT, SLOW_ANSWER_MS } from '../../domain/learning/LearningRecord';
 import { averageElapsedMs, type LearningStats, type Recommendation, type StatsCounts } from '../../domain/learning/LearningStats';
+import { LocalDate } from '../../domain/shared/LocalDate';
 import { repeatedMistakesCriteria, slowQuestionsCriteria, type QuizCriteria } from '../../domain/quiz/QuizCriteria';
 import { LoadError } from '../components/LoadError';
 import { PageHeader } from '../components/PageHeader';
@@ -10,8 +13,11 @@ import { ProgressBar } from '../components/ProgressBar';
 import { StartQuizConfirm } from '../components/StartQuizConfirm';
 import { errorMessage } from '../format/errorMessage';
 import { difficultyName } from '../format/quiz';
+import { lapStatsText } from '../format/studyPlan';
 import { accuracyText, averageText, paceComparisonText, reasonParts, repeatedRuleText, slowRuleText, statsDetailText } from '../format/stats';
+import { useExamDate } from '../hooks/useExamDate';
 import { useLoad } from '../hooks/useLoad';
+import { useNow } from '../hooks/useNow';
 import { useStartQuiz } from '../hooks/useStartQuiz';
 import { FORWARD } from '../navigation';
 import { useServices } from '../ServiceContext';
@@ -19,6 +25,7 @@ import { useServices } from '../ServiceContext';
 interface StatsData {
   readonly stats: LearningStats;
   readonly recommendations: readonly Recommendation[];
+  readonly lap: LapForecast | null;
 }
 
 /**
@@ -28,13 +35,20 @@ interface StatsData {
  */
 export function StatsPage() {
   const { learning } = useServices();
+  const examDate = useExamDate();
+  // 日付が変わったときだけ読み直す（1周の見通しのペースは今日で決まる。PR 26）
+  const today = LocalDate.fromDate(useNow()).toString();
   const state = useLoad<StatsData>(
     async () => {
-      const [stats, recommendations] = await Promise.all([learning.stats(), learning.recommendations()]);
-      return { stats, recommendations };
+      const [stats, recommendations, lap] = await Promise.all([
+        learning.stats(),
+        learning.recommendations(),
+        learning.lapForecast(LocalDate.parse(today), examDate),
+      ]);
+      return { stats, recommendations, lap };
     },
     (listener) => learning.subscribe(listener),
-    [learning],
+    [learning, today, examDate],
   );
   const startQuiz = useStartQuiz();
 
@@ -47,7 +61,7 @@ export function StatsPage() {
       </div>
     );
   }
-  const { stats, recommendations } = state.data;
+  const { stats, recommendations, lap } = state.data;
   if (stats.total.questionCount === 0) {
     return (
       <div className="page">
@@ -116,6 +130,8 @@ export function StatsPage() {
           )}
         </section>
 
+        {lap !== null && <LapSection forecast={lap} />}
+
         <PaceSection counts={stats.total} pending={startQuiz.pending} onStart={() => void startQuiz.begin(slowQuestionsCriteria())} />
 
         <section className="section" aria-labelledby="stats-repeated-title">
@@ -183,6 +199,28 @@ export function StatsPage() {
 }
 
 /** 解くペース（PR 21）: 1問あたりの平均と本番のペースとの比べ、時間がかかった問題と［n問を解く］ */
+/** 1周の見通し（PR 26。design.md 5.3 S12）。いまある問題すべてに1回以上答えるまでの見込みと、試験日との比べ */
+function LapSection({ forecast }: { forecast: LapForecast }) {
+  const text = lapStatsText(forecast, LAP_PACE_WINDOW_DAYS);
+  const behind = forecast.kind === 'progress' && forecast.exam !== null && !forecast.exam.onTrack;
+  return (
+    <section className="section" aria-labelledby="stats-lap-title">
+      <h2 id="stats-lap-title" className="section__title">
+        1周の見通し
+      </h2>
+      <div className="card stats-lap">
+        <p className="stats-lap__headline">{text.headline}</p>
+        {forecast.kind === 'progress' && <ProgressBar value={forecast.answered} max={forecast.total} />}
+        {text.lines.map((line, i) => (
+          <p key={line} className={`stats-lap__line${behind && i === text.lines.length - 1 ? ' stats-lap__line--behind' : ''}`}>
+            {line}
+          </p>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function PaceSection({ counts, pending, onStart }: { counts: StatsCounts; pending: boolean; onStart: () => void }) {
   const average = averageElapsedMs(counts);
   return (

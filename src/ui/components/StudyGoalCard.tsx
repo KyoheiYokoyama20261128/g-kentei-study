@@ -5,10 +5,10 @@ import { FORWARD } from '../navigation';
 import { ProgressBar } from './ProgressBar';
 
 /**
- * ホームの「試験まで 23日・今日の目標 27問（済 5）」（design.md 5.3 S1）。
+ * ホームの「試験まで 23日・今日の目標 27問（済 5）」（design.md 5.3 S1）と、その下に1周の見通しの1行（PR 26）。
  * 試験日が無い・過ぎたときは、設定（試験日）へのリンクにする
  */
-export function StudyGoalCard({ goal }: { goal: TodayGoal | null }) {
+export function StudyGoalCard({ goal, lapLine = null }: { goal: TodayGoal | null; lapLine?: string | null }) {
   if (goal === null || needsExamDateReset(goal)) {
     // 区切りの span の間に読み上げで空白が入らないよう、リンクの名前は1つの文にする
     return (
@@ -27,6 +27,8 @@ export function StudyGoalCard({ goal }: { goal: TodayGoal | null }) {
         <GoalText goal={goal} />
       </p>
       {goal.kind === 'goal' && goal.target > 0 && <ProgressBar value={goal.done} max={goal.target} />}
+      {/* 1周の見通し（PR 26。試験日と比べられるときだけ） */}
+      {goal.kind === 'goal' && lapLine !== null && <p className="study-goal__lap">{lapLine}</p>}
     </div>
   );
 }

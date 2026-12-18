@@ -1,4 +1,5 @@
 import { CALENDAR_WEEKS } from '../../config/calendar';
+import { LAP_PACE_WINDOW_DAYS } from '../../config/studyPlan';
 import { DIAGNOSIS_RULES } from '../../config/diagnosisRules';
 import { AnswerMark } from '../../domain/learning/AnswerMark';
 import { Bookmark } from '../../domain/learning/Bookmark';
@@ -9,6 +10,7 @@ import { learningStats, recommend, type LearningStats, type Recommendation } fro
 import { dueForReview, reviewContextFor, type ReviewEntry, type ReviewPolicy } from '../../domain/learning/ReviewPolicy';
 import { studyCalendar, type StudyCalendar } from '../../domain/learning/StudyCalendar';
 import { StudyPlan, type TodayGoal } from '../../domain/learning/StudyPlan';
+import { lapForecast, type LapForecast } from '../../domain/learning/LapForecast';
 import type { QuestionId } from '../../domain/question/QuestionId';
 import { packCodesOf } from '../../domain/question/questionPack';
 import type { QuestionRepository } from '../../domain/question/QuestionRepository';
@@ -57,6 +59,21 @@ export class LearningService {
       today,
       questions.map((q) => q.id),
       LearningRecords.from(answers),
+    );
+  }
+
+  /**
+   * 1周の見通し（ホームの試験までのカード・学習診断。PR 26）。対象はいま取り込んである問題。
+   * 今日は画面（useNow）から、試験日は設定から受け取る。ペースの日数は `LAP_PACE_WINDOW_DAYS`
+   */
+  async lapForecast(today: LocalDate, examDate: LocalDate | null): Promise<LapForecast | null> {
+    const [questions, answers] = await Promise.all([this.questions.findAll(), this.records.findAnswers()]);
+    return lapForecast(
+      today,
+      questions.map((q) => q.id),
+      LearningRecords.from(answers),
+      examDate,
+      LAP_PACE_WINDOW_DAYS,
     );
   }
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import type { SkippedRecordsReport } from '../../application/learning/SkippedRecordsService';
 import { QUICK_START_LIMIT } from '../../config/quiz';
+import { LAP_PACE_WINDOW_DAYS } from '../../config/studyPlan';
 import { todayMenu } from '../../domain/learning/StudyPlan';
 import { SUBJECT_CODES } from '../../domain/question/SubjectCode';
 import { quickStartCriteria, quizCriteria } from '../../domain/quiz/QuizCriteria';
@@ -21,6 +22,7 @@ import { StudyGoalCard } from '../components/StudyGoalCard';
 import { SubjectCard } from '../components/SubjectCard';
 import { TodayMenuCard } from '../components/TodayMenuCard';
 import { skippedRecordsLines } from '../format/home';
+import { lapHomeLine } from '../format/studyPlan';
 import { importedNotice } from '../format/textbookSummary';
 import { useExamDate } from '../hooks/useExamDate';
 import { useLoad } from '../hooks/useLoad';
@@ -48,7 +50,7 @@ export function HomePage() {
       // 途中の模試を先に確かめる（締め切りを過ぎていれば終わらせて回答を記録するので、その後で記録を読む）
       const activeExam = await mockExam.active();
       const day = LocalDate.parse(today);
-      const [active, unanswered, overview, notebook, due, goal, recommendations, backupReminder, calendar] = await Promise.all([
+      const [active, unanswered, overview, notebook, due, goal, recommendations, backupReminder, calendar, lap] = await Promise.all([
         quiz.activeSession(),
         quiz.countMatching(UNANSWERED),
         learning.overview(),
@@ -58,6 +60,8 @@ export function HomePage() {
         learning.recommendations(),
         backup.reminder(day),
         learning.calendar(day),
+        // 1周の見通しは試験日と比べるときだけ出す（PR 26）
+        examDate === null ? null : learning.lapForecast(day, examDate),
       ]);
       return {
         active,
@@ -70,6 +74,7 @@ export function HomePage() {
         overview,
         review: { due: due.length, mistakes: notebook.mistakes.length, bookmarks: notebook.bookmarks.length },
         goal,
+        lap,
       };
     },
     (listener) => {
@@ -154,7 +159,7 @@ export function HomePage() {
             {quizState.data.menu !== null && <TodayMenuCard menu={quizState.data.menu} />}
             {quizState.data.backupReminder !== null && <BackupReminderCard reminder={quizState.data.backupReminder} />}
             <ReviewCard counts={quizState.data.review} />
-            <StudyGoalCard goal={quizState.data.goal} />
+            <StudyGoalCard goal={quizState.data.goal} lapLine={lapHomeLine(quizState.data.lap, LAP_PACE_WINDOW_DAYS)} />
             <MockExamCard active={quizState.data.activeExam} />
             <StatsCard />
             <CalendarCard calendar={quizState.data.calendar} />

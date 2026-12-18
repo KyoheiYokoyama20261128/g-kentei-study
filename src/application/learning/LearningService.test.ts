@@ -92,6 +92,15 @@ describe('LearningService', () => {
     expect(calendar).toMatchObject({ todayCount: 1, currentStreak: 2, activeDays: 2, answersInRange: 2 });
   });
 
+  it('lapForecast: いまある問題の1周の見通し（直近7日のペース・試験日との比べ。PR 26）', async () => {
+    const { service, records, book } = await setup();
+    await records.addAnswer(answerTo(book.questions[0]!, { at: '2026-12-16T10:00:00+09:00' }));
+    const forecast = await service.lapForecast(LocalDate.of(2026, 12, 17), LocalDate.of(2026, 12, 19));
+    expect(forecast).toMatchObject({ kind: 'progress', total: 3, answered: 1, remaining: 2, pacePerDay: 1 / 7 });
+    expect(forecast?.kind === 'progress' && forecast.exam).toMatchObject({ daysLeft: 2, requiredPerDay: 1, onTrack: false });
+    expect(await service.lapForecast(LocalDate.of(2026, 12, 17), null)).toMatchObject({ exam: null });
+  });
+
   it('recordedPackCodes: 回答・ブックマークに残っている追加した問題の記号（問題を消した後も。教材の問題は入れない）', async () => {
     const { service, records, book } = await setup();
     expect(await service.recordedPackCodes()).toEqual([]);
