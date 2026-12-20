@@ -7,7 +7,7 @@ import { Database, type UpgradeHandler } from './idb';
  * 形を変えるときは DB_VERSION を上げ、SCHEMA_UPGRADES（ストア・インデックス）と migrations.ts（レコード）に足す
  */
 export const DB_NAME = storageKeys.database;
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 
 export const STORES = {
   questions: 'questions',
@@ -20,6 +20,8 @@ export const STORES = {
   questionPacks: 'questionPacks',
   /** 回答に付ける「自信なし」の印（版2で足した。PR 20） */
   answerMarks: 'answerMarks',
+  /** やさしい解説（版3で足した。PR 27。design.md 4.9） */
+  easyExplanations: 'easyExplanations',
 } as const;
 
 export type StoreName = (typeof STORES)[keyof typeof STORES];
@@ -43,6 +45,10 @@ export const SCHEMA_UPGRADES: Readonly<Record<number, SchemaUpgrade>> = {
   // 版2（PR 20）: 「自信なし」の印のストアを足す。ほかのストアのレコードの形は変えない（移行は要らない）
   2: (db) => {
     db.createObjectStore(STORES.answerMarks, { keyPath: 'answerId' });
+  },
+  // 版3（PR 27）: やさしい解説のストアを足す。ほかのストアのレコードの形は変えない（移行は要らない）
+  3: (db) => {
+    db.createObjectStore(STORES.easyExplanations, { keyPath: 'questionId' });
   },
 };
 

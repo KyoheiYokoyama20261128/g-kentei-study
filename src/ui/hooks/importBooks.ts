@@ -1,15 +1,17 @@
+import type { EasyExplanationDraft } from '../../application/explanations/EasyExplanationService';
 import type { ImportDraft, PackDraft } from '../../application/import/TextbookImportService';
 import type { SubjectCode } from '../../domain/question/SubjectCode';
 
 /**
  * 取り込みの画面（S6）で選んだ冊・追加問題ファイルの状態（画面の中だけ。保存はサービスが行う。design.md 4.1・4.5・4.8）。
- * 読むのは1つずつ順に（waiting → reading → read（PDF）/ pack（追加問題ファイル）/ failed）
+ * 読むのは1つずつ順に（waiting → reading → read（PDF）/ pack（追加問題ファイル）/ explanations（やさしい解説ファイル。4.9）/ failed）
  */
 export type ImportBook =
   | { readonly id: number; readonly fileName: string; readonly status: 'waiting' }
   | { readonly id: number; readonly fileName: string; readonly status: 'reading'; readonly page: number; readonly pages: number }
   | { readonly id: number; readonly fileName: string; readonly status: 'read'; readonly draft: ImportDraft }
   | { readonly id: number; readonly fileName: string; readonly status: 'pack'; readonly pack: PackDraft }
+  | { readonly id: number; readonly fileName: string; readonly status: 'explanations'; readonly explanations: EasyExplanationDraft }
   | { readonly id: number; readonly fileName: string; readonly status: 'failed'; readonly error: unknown };
 
 export interface ImportState {
@@ -24,6 +26,8 @@ export type ImportAction =
   | { readonly type: 'read'; readonly id: number; readonly draft: ImportDraft }
   /** 追加問題ファイルを読んで検証した */
   | { readonly type: 'pack'; readonly id: number; readonly pack: PackDraft }
+  /** やさしい解説ファイルを読んで検証した */
+  | { readonly type: 'explanations'; readonly id: number; readonly explanations: EasyExplanationDraft }
   | { readonly type: 'failed'; readonly id: number; readonly error: unknown }
   /** 科目を選んだ・選び直した（draft は選んだ科目で検証し直したもの） */
   | { readonly type: 'subject'; readonly id: number; readonly draft: ImportDraft }
@@ -48,6 +52,8 @@ export function importReducer(state: ImportState, action: ImportAction): ImportS
       return update(action.id, (b) => ({ id: b.id, fileName: b.fileName, status: 'read', draft: action.draft }));
     case 'pack':
       return update(action.id, (b) => ({ id: b.id, fileName: b.fileName, status: 'pack', pack: action.pack }));
+    case 'explanations':
+      return update(action.id, (b) => ({ id: b.id, fileName: b.fileName, status: 'explanations', explanations: action.explanations }));
     case 'failed':
       return update(action.id, (b) => ({ id: b.id, fileName: b.fileName, status: 'failed', error: action.error }));
     case 'prefer': {
@@ -114,15 +120,22 @@ export function chosenPacks(state: ImportState): PackDraft[] {
   return savablePacks(state).flatMap((b) => (packDuplicateOf(state, b.id) === null ? [b.pack] : []));
 }
 
-/** 保存する冊・追加問題ファイルと問題の数（ボタンの「2冊・追加1件・310問」） */
-export function chosenCount(state: ImportState): { textbooks: number; packs: number; questions: number } {
+/** 保存するやさしい解説ファイル（読めて、ファイルの問題点が無く、合格したものが1件以上ある。並びは選んだ順。同じ問題は後のファイルが勝つ） */
+export function chosenExplanations(state: ImportState): EasyExplanationDraft[] {
+  return state.books.flatMap((b) => (b.status === 'explanations' && b.explanations.report.canSave() ? [b.explanations] : []));
+}
+
+/** 保存する冊・追加問題ファイルと問題の数・やさしい解説の数（ボタンの「2冊・追加1件・310問」「やさしい解説20問ぶん」） */
+export function chosenCount(state: ImportState): { textbooks: number; packs: number; questions: number; explanations: number } {
   const drafts = chosenDrafts(state);
   const packs = chosenPacks(state);
+  const explanationIds = new Set(chosenExplanations(state).flatMap((d) => d.report.explanations.map((e) => e.questionId)));
   return {
     textbooks: drafts.length,
     packs: packs.length,
     questions:
       drafts.reduce((sum, d) => sum + (d.report?.questions.length ?? 0), 0) + packs.reduce((sum, p) => sum + p.report.questions.length, 0),
+    explanations: explanationIds.size,
   };
 }
 

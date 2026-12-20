@@ -121,18 +121,28 @@ export function countText(report: Pick<TextbookReport, 'expectedCount' | 'questi
 }
 
 /** 保存する数「2冊・追加1件・310問」（冊・追加問題ファイルは 0 なら出さない） */
-export function savedCountText(count: { textbooks: number; packs: number; questions: number }): string {
+export function savedCountText(count: SavedCount): string {
   const parts: string[] = [];
   if (count.textbooks > 0) parts.push(`${count.textbooks}冊`);
   if (count.packs > 0) parts.push(`追加${count.packs}件`);
-  parts.push(`${count.questions}問`);
+  const explanations = count.explanations ?? 0;
+  if (count.textbooks > 0 || count.packs > 0 || explanations === 0) parts.push(`${count.questions}問`);
+  if (explanations > 0) parts.push(`やさしい解説${explanations}問ぶん`);
   return parts.join('・');
 }
 
+/** 保存する・保存した数（やさしい解説は design.md 4.9。無ければ 0） */
+export interface SavedCount {
+  readonly textbooks: number;
+  readonly packs: number;
+  readonly questions: number;
+  readonly explanations?: number;
+}
+
 /** 保存のボタン「保存する（2冊・298問）」「保存する（2冊・追加1件・310問）」。解析の途中・保存できるものが無いときは、押せない理由 */
-export function saveLabel(count: { textbooks: number; packs: number; questions: number }, reading = false): string {
+export function saveLabel(count: SavedCount, reading = false): string {
   if (reading) return '解析が終わると保存できます';
-  if (count.textbooks === 0 && count.packs === 0) return '保存できる教材がありません';
+  if (count.textbooks === 0 && count.packs === 0 && (count.explanations ?? 0) === 0) return '保存できる教材がありません';
   return `保存する（${savedCountText(count)}）`;
 }
 

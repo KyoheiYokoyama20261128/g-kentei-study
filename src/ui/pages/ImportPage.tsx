@@ -1,8 +1,10 @@
 import { useEffect, useId, useReducer, useRef, useState, type MouseEvent } from 'react';
 import { useNavigate } from 'react-router';
+import { detectJsonFileKind } from '../../domain/question/easyExplanationFile';
 import { isPackFileName } from '../../domain/question/questionPack';
 import type { SubjectCode } from '../../domain/question/SubjectCode';
 import { BottomActionBar } from '../components/BottomActionBar';
+import { EasyExplanationReportView } from '../components/EasyExplanationReportView';
 import { ImportReportView } from '../components/ImportReportView';
 import { PackReportView } from '../components/PackReportView';
 import { PageHeader } from '../components/PageHeader';
@@ -11,6 +13,7 @@ import { progressText, saveLabel } from '../format/importReport';
 import {
   chosenCount,
   chosenDrafts,
+  chosenExplanations,
   chosenPacks,
   duplicateOf,
   importReducer,
@@ -31,7 +34,7 @@ const OFFLINE_MESSAGE = '取り込みにはインターネット接続が必要�
  * 画面を離れたら解析を中止する（保存の前なら何も変わらない）
  */
 export function ImportPage() {
-  const { textbookImport } = useServices();
+  const { textbookImport, easyExplanations } = useServices();
   const navigate = useNavigate();
   const [state, dispatch] = useReducer(importReducer, INITIAL_IMPORT_STATE);
   const [notice, setNotice] = useState<string | null>(null);
@@ -71,8 +74,15 @@ export function ImportPage() {
         dispatch({ type: 'progress', id: bookId, page: 0, pages: 0 });
         try {
           if (isPackFileName(file.name)) {
-            // 追加問題ファイル（JSON。pdf.js は使わないのでオフラインでも読める）
-            const pack = await textbookImport.readPack({ name: file.name, text: await file.text() });
+            // 追加問題ファイル・やさしい解説ファイル（JSON。中の format で分ける。pdf.js は使わないのでオフラインでも読める）
+            const text = await file.text();
+            if (detectJsonFileKind(text) === 'explanations') {
+              const explanations = await easyExplanations.read({ name: file.name, text });
+              if (signal.aborted) return;
+              dispatch({ type: 'explanations', id: bookId, explanations });
+              continue;
+            }
+            const pack = await textbookImport.readPack({ name: file.name, text });
             if (signal.aborted) return;
             dispatch({ type: 'pack', id: bookId, pack });
             continue;
@@ -133,14 +143,19 @@ export function ImportPage() {
 
   const progress = readingProgress(state);
   const count = chosenCount(state);
-  const canSave = progress === null && (count.textbooks > 0 || count.packs > 0) && !saving;
+  const canSave = progress === null && (count.textbooks > 0 || count.packs > 0 || count.explanations > 0) && !saving;
 
   const save = async () => {
     setSaving(true);
     setSaveError(null);
     try {
-      const saved = await textbookImport.save(chosenDrafts(state), chosenPacks(state));
-      void navigate('/', { replace: true, state: { imported: saved } satisfies NavState });
+      const drafts = chosenDrafts(state);
+      const packs = chosenPacks(state);
+      // 問題を先に保存する（やさしい解説の正答の記号の確かめは、読んだときの問題で済んでいる）
+      const saved =
+        drafts.length > 0 || packs.length > 0 ? await textbookImport.save(drafts, packs) : { textbooks: 0, packs: 0, questions: 0 };
+      const explanations = await easyExplanations.save(chosenExplanations(state));
+      void navigate('/', { replace: true, state: { imported: { ...saved, explanations } } satisfies NavState });
     } catch (error) {
       setSaveError(errorMessage(error));
       setSaving(false);
@@ -167,9 +182,9 @@ export function ImportPage() {
             e.currentTarget.value = '';
           }}
         />
-        <p className="import-pack-note">追加問題ファイル（.gkq.json）も、ここで取り込めます。</p>
+        <p className="import-pack-note">追加問題ファイル（.gkq.json）・やさしい解説ファイル（.gke.json）も、ここで取り込めます。</p>
         <label htmlFor={packInputId} className="button button--secondary button--block" onClick={() => setNotice(null)}>
-          追加問題ファイルを選ぶ
+          追加問題・やさしい解説のファイルを選ぶ
         </label>
         <input
           id={packInputId}
@@ -196,7 +211,9 @@ export function ImportPage() {
         {state.books.length > 0 && (
           <ul className="import-books" aria-label="選んだ教材">
             {state.books.map((book) =>
-              book.status === 'pack' ? (
+              book.status === 'explanations' ? (
+                <EasyExplanationReportView key={book.id} book={book} onRemove={() => remove(book.id)} />
+              ) : book.status === 'pack' ? (
                 <PackReportView key={book.id} book={book} duplicate={packDuplicateOf(state, book.id)} onRemove={() => remove(book.id)} />
               ) : (
                 <ImportReportView

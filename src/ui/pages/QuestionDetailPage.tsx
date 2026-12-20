@@ -96,7 +96,7 @@ function QuestionDetail({ question, record, sameMinorCount }: { question: Questi
           );
         })}
       </ol>
-      <ExplanationList blocks={question.explanationsInReadingOrder(question.correctKey, IDENTITY)} order={IDENTITY} syllabusNote={question.syllabusNote} reference={question.reference} headingLevel={2} />
+      <ExplanationList question={question} blocks={question.explanationsInReadingOrder(question.correctKey, IDENTITY)} order={IDENTITY} syllabusNote={question.syllabusNote} reference={question.reference} headingLevel={2} />
       {sameMinorCount >= 2 && (
         <section className="section" aria-labelledby="same-minor-title">
           <h2 id="same-minor-title" className="section__title">

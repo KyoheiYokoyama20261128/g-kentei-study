@@ -4,7 +4,7 @@ import { storageKeys } from '../storageKeys';
  * 別のタブ・ウィンドウへの変更の通知（BroadcastChannel `g-kentei-study:changes`。design.md 3.1）。
  * 送るのは「どの種類の記録が変わったか」だけ（教材の文・問題 ID は送らない）。使えないブラウザでは何もしない
  */
-export const CHANGE_TOPICS = ['questions', 'learning', 'sessions'] as const;
+export const CHANGE_TOPICS = ['questions', 'learning', 'sessions', 'explanations'] as const;
 export type ChangeTopic = (typeof CHANGE_TOPICS)[number];
 
 export interface ChangeChannel {

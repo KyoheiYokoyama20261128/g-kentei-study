@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { EasyExplanationDraft } from '../../application/explanations/EasyExplanationService';
+import { readEasyExplanationFile } from '../../domain/question/easyExplanationFile';
+import { fictionalEasyFileText } from '../../testing/fictionalEasyExplanations';
 import type { ImportDraft, PackDraft } from '../../application/import/TextbookImportService';
 import { readQuestionPack } from '../../domain/question/questionPack';
 import { fictionalPackText } from '../../testing/fictionalPack';
@@ -8,6 +11,7 @@ import { validateTextbook } from '../../domain/textbook/TextbookValidator';
 import { fictionalTextbookPages, type FictionalTextbookOptions } from '../../testing/fictionalTextbook';
 import {
   chosenCount,
+  chosenExplanations,
   chosenDrafts,
   chosenPacks,
   duplicateOf,
@@ -64,12 +68,12 @@ describe('取り込みの画面の状態', () => {
       { type: 'failed', id: 5, error: new Error('x') },
     );
     expect(chosenDrafts(state).map((d) => d.fileName)).toEqual(['a.pdf', 'c.pdf']);
-    expect(chosenCount(state)).toEqual({ textbooks: 2, packs: 0, questions: 298 });
+    expect(chosenCount(state)).toEqual({ textbooks: 2, packs: 0, questions: 298, explanations: 0 });
   });
 
   it('科目を選ぶと保存する冊に入る', () => {
     const state = run(add('d.pdf'), { type: 'read', id: 1, draft: UNKNOWN }, { type: 'subject', id: 1, draft: withSubject(UNKNOWN, 'GK03') });
-    expect(chosenCount(state)).toEqual({ textbooks: 1, packs: 0, questions: 150 });
+    expect(chosenCount(state)).toEqual({ textbooks: 1, packs: 0, questions: 150, explanations: 0 });
   });
 
   it('同じ科目の冊が2つなら、先に選んだ冊を保存し、選び直せる', () => {
@@ -80,7 +84,7 @@ describe('取り込みの画面の状態', () => {
 
     state = importReducer(state, { type: 'prefer', id: 2 });
     expect(chosenDrafts(state).map((d) => d.fileName)).toEqual(['b.pdf']);
-    expect(chosenCount(state)).toEqual({ textbooks: 1, packs: 0, questions: 149 });
+    expect(chosenCount(state)).toEqual({ textbooks: 1, packs: 0, questions: 149, explanations: 0 });
     expect(duplicateOf(state, 2)).toEqual({ subject: 'GK01', chosen: true });
 
     // 選んだ冊を外すと、残った冊を保存する
@@ -122,7 +126,7 @@ describe('追加問題ファイル（design.md 4.8）', () => {
     );
     expect(state.books.map((b) => b.status)).toEqual(['read', 'pack', 'pack']);
     expect(readingProgress(state)).toBeNull();
-    expect(chosenCount(state)).toEqual({ textbooks: 1, packs: 1, questions: 162 });
+    expect(chosenCount(state)).toEqual({ textbooks: 1, packs: 1, questions: 162, explanations: 0 });
     expect(chosenPacks(state).map((p) => p.fileName)).toEqual(['T1.gkq.json']);
   });
 
@@ -142,5 +146,27 @@ describe('追加問題ファイル（design.md 4.8）', () => {
     // 同じ packId で記号を変えたファイルも重なりとして扱う
     const samePack = run(add('a', 'b'), { type: 'pack', id: 1, pack: packOf('a') }, { type: 'pack', id: 2, pack: packOf('b', { code: 'T5' }) });
     expect(chosenPacks(samePack)).toEqual([]);
+  });
+});
+
+describe('やさしい解説ファイル（design.md 4.9）', () => {
+  const NOW = new Date('2026-12-20T03:00:00.000Z');
+  const easyOf = (fileName: string, ids: string[]): EasyExplanationDraft => ({
+    fileName,
+    report: readEasyExplanationFile(fictionalEasyFileText(ids.map((questionId) => ({ questionId, correctKey: 'a' as const }))), NOW),
+  });
+
+  it('冊と一緒に数え、保存できるファイルだけを保存する。同じ問題は1つと数える', () => {
+    const state = run(
+      add('a.pdf', 'E1.gke.json', 'E2.gke.json', 'broken.gke.json'),
+      { type: 'read', id: 1, draft: GK01 },
+      { type: 'explanations', id: 2, explanations: easyOf('E1.gke.json', ['GK01-0001', 'GK01-0002']) },
+      { type: 'explanations', id: 3, explanations: easyOf('E2.gke.json', ['GK01-0002', 'GK01-0003']) },
+      { type: 'explanations', id: 4, explanations: { fileName: 'broken.gke.json', report: readEasyExplanationFile('{', NOW) } },
+    );
+    expect(state.books.map((b) => b.status)).toEqual(['read', 'explanations', 'explanations', 'explanations']);
+    expect(readingProgress(state)).toBeNull();
+    expect(chosenCount(state)).toEqual({ textbooks: 1, packs: 0, questions: 150, explanations: 3 });
+    expect(chosenExplanations(state).map((d) => d.fileName)).toEqual(['E1.gke.json', 'E2.gke.json']);
   });
 });

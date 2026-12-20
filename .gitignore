@@ -160,9 +160,10 @@ vite.config.ts.timestamp-*
 *.[pP][dD][fF]
 tests/fixtures/
 
-# 教科書から作った追加問題ファイルと、その置き場所（コミットしない。docs/design.md 4.8）
+# 教材から作った追加問題ファイル・やさしい解説ファイルと、その置き場所（コミットしない。docs/design.md 4.8・4.9）
 private/
 *.gkq.json
+*.gke.json
 
 # 通しのテスト（Playwright）の結果
 test-results/

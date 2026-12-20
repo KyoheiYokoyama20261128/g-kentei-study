@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { fictionalEasyFileText } from '../src/testing/fictionalEasyExplanations';
 import { fictionalPackText } from '../src/testing/fictionalPack';
 import { choosePacks, choosePdfs, fakePdf, importFictionalBooks, packFile, setUp } from './support';
 
@@ -230,6 +231,30 @@ test('追加問題（取り込み・出題条件・演習・設定）', async ({
   await page.getByRole('button', { name: 'T1 を削除' }).click();
   await expect(page.getByRole('dialog', { name: 'T1 の追加問題を削除しますか？' })).toBeVisible();
   await expectAccessible(page, '追加問題の削除の確認');
+});
+
+test('やさしい解説（取り込み・問題の詳細・設定。PR 27）', async ({ page }) => {
+  await page.goto('./#/import');
+  await choosePacks(page, [
+    packFile('T1.gkq.json', fictionalPackText({ count: 2 })),
+    packFile('E1.gke.json', fictionalEasyFileText([{ questionId: 'T1-0001', correctKey: 'b' }, { questionId: 'T1-0002', correctKey: 'd' }])),
+    packFile('broken.gke.json', fictionalEasyFileText([{ questionId: 'x', correctKey: 'a' }])),
+  ]);
+  await expect(page.getByText('1件目 問題 ID（questionId）の形が正しくありません')).toBeVisible();
+  await expectAccessible(page, '取り込み（やさしい解説ファイル）');
+  await page.getByRole('button', { name: 'broken.gke.json を外す' }).click();
+  await page.getByRole('button', { name: '保存する（追加1件・2問・やさしい解説2問ぶん）' }).click();
+  await expect(page.getByText(/を保存しました$/)).toBeVisible();
+
+  await page.goto('./#/questions/T1-0001');
+  await expect(page.getByRole('heading', { name: 'やさしい解説' })).toBeVisible();
+  await expectAccessible(page, '問題の詳細（やさしい解説）');
+
+  await page.goto('./#/settings');
+  await expect(page.getByText('やさしい解説 2問ぶん')).toBeVisible();
+  await page.getByRole('button', { name: 'やさしい解説をすべて削除' }).click();
+  await expect(page.getByRole('dialog', { name: 'やさしい解説をすべて削除しますか？' })).toBeVisible();
+  await expectAccessible(page, 'やさしい解説の削除の確認');
 });
 
 test('問題の検索（PR 24）', async ({ page }) => {

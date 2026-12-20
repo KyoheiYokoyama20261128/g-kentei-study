@@ -54,10 +54,11 @@ describe('findViolations', () => {
 
   it('追加問題ファイルと private/ の下のファイルを見つける', () => {
     expect(reasonsFor('T1.gkq.json', '{}')).toEqual(['追加問題ファイル（.gkq.json）']);
-    expect(reasonsFor('private/notes.md', 'x')).toEqual(['作った追加問題の置き場所（private/）のファイル']);
+    expect(reasonsFor('E1.gke.json', '{}')).toEqual(['やさしい解説ファイル（.gke.json）']);
+    expect(reasonsFor('private/notes.md', 'x')).toEqual(['作った追加問題・やさしい解説の置き場所（private/）のファイル']);
     expect(reasonsFor('private/T2.gkq.json', '{}')).toEqual([
       '追加問題ファイル（.gkq.json）',
-      '作った追加問題の置き場所（private/）のファイル',
+      '作った追加問題・やさしい解説の置き場所（private/）のファイル',
     ]);
   });
 
