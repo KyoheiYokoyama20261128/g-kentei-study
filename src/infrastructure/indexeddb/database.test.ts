@@ -17,13 +17,13 @@ function openRaw(factory: IDBFactory, version: number, upgrade?: (db: IDBDatabas
 
 const countQuestions = (db: Database) => db.run([STORES.questions], 'readonly', (tx) => requestResult(tx.objectStore(STORES.questions).count()));
 
-describe('openAppDatabase（版2）', () => {
+describe('openAppDatabase（版3）', () => {
   it('g-kentei-study: で始まる名前で、設計どおりのストアとインデックスを作る', async () => {
     expect(DB_NAME.startsWith(STORAGE_PREFIX)).toBe(true);
     const factory = new IDBFactory();
     await countQuestions(openAppDatabase(factory));
     const raw = await openRaw(factory, DB_VERSION);
-    expect([...raw.objectStoreNames].sort()).toEqual(['answerMarks', 'answers', 'bookmarks', 'questionPacks', 'questions', 'sessions', 'textbooks']);
+    expect([...raw.objectStoreNames].sort()).toEqual(['answerMarks', 'answers', 'bookmarks', 'easyExplanations', 'questionPacks', 'questions', 'sessions', 'textbooks']);
     const tx = raw.transaction([...raw.objectStoreNames], 'readonly');
     const shape = (name: string) => {
       const store = tx.objectStore(name);
@@ -36,10 +36,11 @@ describe('openAppDatabase（版2）', () => {
     expect(shape('bookmarks')).toEqual({ keyPath: 'questionId', indexes: [] });
     expect(shape('questionPacks')).toEqual({ keyPath: 'packId', indexes: [['code', 'code', true]] });
     expect(shape('answerMarks')).toEqual({ keyPath: 'answerId', indexes: [] });
+    expect(shape('easyExplanations')).toEqual({ keyPath: 'questionId', indexes: [] });
     raw.close();
   });
 
-  it('版1の DB は、回答・ブックマークを残したまま版2にする（「自信なし」の印のストアを足す）', async () => {
+  it('版1の DB は、回答・ブックマークを残したまま今の版にする（「自信なし」の印・やさしい解説のストアを足す）', async () => {
     const factory = new IDBFactory();
     const v1 = new Database({ factory, name: DB_NAME, version: 1, upgrade: createUpgrade({ 1: SCHEMA_UPGRADES[1]! }, {}) });
     const answer = { id: 'a1', questionId: 'GK01-0001' };
@@ -48,6 +49,7 @@ describe('openAppDatabase（版2）', () => {
     const db = openAppDatabase(factory);
     expect(await db.run([STORES.answers], 'readonly', (tx) => requestResult(tx.objectStore(STORES.answers).getAll()))).toEqual([answer]);
     expect(await db.run([STORES.answerMarks], 'readonly', (tx) => requestResult(tx.objectStore(STORES.answerMarks).count()))).toBe(0);
+    expect(await db.run([STORES.easyExplanations], 'readonly', (tx) => requestResult(tx.objectStore(STORES.easyExplanations).count()))).toBe(0);
   });
 
   it('アプリより新しい版の DB は NewerDataVersionError（壊れたデータとは扱わず、何も書き換えない）', async () => {
@@ -137,7 +139,7 @@ describe('版を上げる（レコードの移行）', () => {
 
   it('作る手順の無い版にはしない', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const db = new Database({ factory: new IDBFactory(), name, version: 3, upgrade: createUpgrade(upgrades2, {}) });
+    const db = new Database({ factory: new IDBFactory(), name, version: DB_VERSION + 1, upgrade: createUpgrade(SCHEMA_UPGRADES, {}) });
     await expect(all(db)).rejects.toBeInstanceOf(StorageUnavailableError);
     error.mockRestore();
   });

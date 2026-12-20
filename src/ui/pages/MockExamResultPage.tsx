@@ -248,7 +248,7 @@ function ReviewBody({ question, chosen, order }: { question: Question; chosen: C
       ) : (
         <AnswerVerdict isCorrect={question.isCorrect(chosen)} correctLabel={correctLabel} />
       )}
-      <ExplanationList blocks={question.explanationsInReadingOrder(chosen ?? question.correctKey, order)} order={order} syllabusNote={question.syllabusNote} reference={question.reference} headingLevel={3} />
+      <ExplanationList question={question} blocks={question.explanationsInReadingOrder(chosen ?? question.correctKey, order)} order={order} syllabusNote={question.syllabusNote} reference={question.reference} headingLevel={3} />
       <Link to={`/questions/${question.id}`} state={FORWARD} className="text-button exam-review__detail">
         問題の詳細・回答の履歴 ›
       </Link>

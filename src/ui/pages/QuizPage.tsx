@@ -241,7 +241,7 @@ function QuestionBody({
         <>
           <AnswerVerdict ref={verdictRef} isCorrect={question.isCorrect(chosenKey)} correctLabel={order.labelOf(question.correctKey)} />
           {!question.isCorrect(chosenKey) && <RepeatedChoiceNote questionId={question.id} chosenKey={chosenKey} label={order.labelOf(chosenKey)} />}
-          <ExplanationList blocks={question.explanationsInReadingOrder(chosenKey, order)} order={order} syllabusNote={question.syllabusNote} reference={question.reference} headingLevel={2} />
+          <ExplanationList question={question} blocks={question.explanationsInReadingOrder(chosenKey, order)} order={order} syllabusNote={question.syllabusNote} reference={question.reference} headingLevel={2} />
         </>
       )}
     </>

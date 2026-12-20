@@ -53,7 +53,7 @@ describe('JsonBackupSerializer', () => {
     const root = exported();
     expect(Object.keys(root).sort()).toEqual(['answerMarks', 'answers', 'app', 'bookmarks', 'exportedAt', 'schemaVersion', 'settings']);
     expect(root.app).toBe(BACKUP_APP);
-    expect(root.schemaVersion).toBe(2);
+    expect(root.schemaVersion).toBe(3);
     expect(root.exportedAt).toBe('2026-12-17T12:00:00.000Z');
     expect(root.answers[0]).toEqual({
       id: 'a-1',
@@ -124,7 +124,7 @@ describe('JsonBackupSerializer', () => {
   });
 
   it('アプリより新しい版のファイルは「新しいバージョン」', () => {
-    expect(problemOf(JSON.stringify({ ...exported(), schemaVersion: 3 }))).toBe('newer');
+    expect(problemOf(JSON.stringify({ ...exported(), schemaVersion: 4 }))).toBe('newer');
   });
 
   const corrupt: [string, (root: ReturnType<typeof exported>) => unknown][] = [

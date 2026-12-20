@@ -1,5 +1,6 @@
 import { BackupService } from './application/backup/BackupService';
 import { MockExamService } from './application/exam/MockExamService';
+import { EasyExplanationService } from './application/explanations/EasyExplanationService';
 import type { PdfReader } from './application/import/PdfReader';
 import { TextbookImportService } from './application/import/TextbookImportService';
 import { LearningService } from './application/learning/LearningService';
@@ -10,6 +11,7 @@ import type { SettingsStore } from './application/settings/SettingsStore';
 import { REVIEW_INTERVALS_DAYS } from './config/reviewIntervals';
 import type { MockExamRepository } from './domain/exam/MockExamRepository';
 import type { LearningRecordRepository } from './domain/learning/LearningRecordRepository';
+import type { EasyExplanationRepository } from './domain/question/EasyExplanationRepository';
 import { IntervalReviewPolicy } from './domain/learning/ReviewPolicy';
 import type { QuestionRepository } from './domain/question/QuestionRepository';
 import type { QuizSessionRepository } from './domain/quiz/QuizSessionRepository';
@@ -21,6 +23,7 @@ import { JsonBackupSerializer } from './infrastructure/backup/JsonBackupSerializ
 import { BroadcastChangeChannel, browserBroadcastChannel, type BroadcastChannelLike } from './infrastructure/indexeddb/changeChannel';
 import { openAppDatabase } from './infrastructure/indexeddb/database';
 import type { Database } from './infrastructure/indexeddb/idb';
+import { IndexedDbEasyExplanationRepository } from './infrastructure/indexeddb/IndexedDbEasyExplanationRepository';
 import { IndexedDbLearningRecordRepository } from './infrastructure/indexeddb/IndexedDbLearningRecordRepository';
 import { IndexedDbMockExamRepository } from './infrastructure/indexeddb/IndexedDbMockExamRepository';
 import { IndexedDbQuestionRepository } from './infrastructure/indexeddb/IndexedDbQuestionRepository';
@@ -33,6 +36,8 @@ import { UuidGenerator } from './infrastructure/UuidGenerator';
 
 export interface Services {
   textbookImport: TextbookImportService;
+  /** やさしい解説（取り込み・表示・消す。design.md 4.9） */
+  easyExplanations: EasyExplanationService;
   quiz: QuizService;
   /** 模試（design.md 2.6・2.8） */
   mockExam: MockExamService;
@@ -63,6 +68,8 @@ export interface CreateServicesOptions {
   pdfReader?: PdfReader;
   /** 既定は IndexedDbQuestionRepository（indexedDB の DB `g-kentei-study:main`。4つのリポジトリで1つの接続を共有する） */
   questions?: QuestionRepository;
+  /** 既定は IndexedDbEasyExplanationRepository */
+  easyExplanations?: EasyExplanationRepository;
   /** 既定は IndexedDbLearningRecordRepository */
   learningRecords?: LearningRecordRepository;
   /** 既定は IndexedDbQuizSessionRepository */
@@ -95,6 +102,7 @@ export function createServices(options: CreateServicesOptions = {}): Services {
   const dataVersion = new DataVersionSignal();
   const storage = lazyIndexedDb(options, () => dataVersion.supersede());
   const questions = options.questions ?? new IndexedDbQuestionRepository(storage().db, { channel: storage().channel });
+  const easyExplanations = options.easyExplanations ?? new IndexedDbEasyExplanationRepository(storage().db, { channel: storage().channel });
   const learningRecords = options.learningRecords ?? new IndexedDbLearningRecordRepository(storage().db, { channel: storage().channel });
   const sessions = options.sessions ?? new IndexedDbQuizSessionRepository(storage().db, { channel: storage().channel });
   const mockExams = options.mockExams ?? new IndexedDbMockExamRepository(storage().db, { channel: storage().channel });
@@ -108,6 +116,7 @@ export function createServices(options: CreateServicesOptions = {}): Services {
   const review = new IntervalReviewPolicy(REVIEW_INTERVALS_DAYS);
   return {
     textbookImport: new TextbookImportService(reader, questions, clock, serial),
+    easyExplanations: new EasyExplanationService(easyExplanations, questions, clock, serial),
     quiz: new QuizService(questions, learningRecords, sessions, settings, clock, ids, random, serial, review),
     mockExam: new MockExamService(questions, learningRecords, mockExams, settings, clock, ids, random, serial),
     learning: new LearningService(questions, learningRecords, clock, serial, review),

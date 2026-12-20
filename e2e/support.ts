@@ -39,7 +39,7 @@ export function packFile(name: string, text: string) {
 
 /** 取り込みの画面で追加問題ファイルを選ぶ */
 export async function choosePacks(page: Page, files: ReturnType<typeof packFile>[]): Promise<void> {
-  await page.getByLabel('追加問題ファイルを選ぶ', { exact: true }).setInputFiles(files);
+  await page.getByLabel('追加問題・やさしい解説のファイルを選ぶ', { exact: true }).setInputFiles(files);
 }
 
 /** 取り込みの解析・保存を待つ時間（架空の教材を複数冊まとめて読むとき） */

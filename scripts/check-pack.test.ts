@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { fictionalEasyFile, fictionalEasyFileText } from '../src/testing/fictionalEasyExplanations';
 import { fictionalPack, fictionalPackText } from '../src/testing/fictionalPack';
 
 // 架空の追加問題ファイルは、リポジトリの外（OS の一時フォルダ）にだけ書く（*.gkq.json はリポジトリに置かない）
@@ -47,6 +48,18 @@ describe('npm run check:pack（追加問題ファイルの検証。design.md 4.8
     expect(out).toContain('JSON として読めませんでした');
     expect(out).toContain('ファイルの名前が .gkq.json で終わっていません');
     expect(out).toContain('missing.gkq.json: 読めませんでした');
+  });
+
+  it('やさしい解説ファイルも format で見分けて検証する（design.md 4.9。問題の文・名前は出さない）', () => {
+    const ok = write('E1.gke.json', fictionalEasyFileText([{ questionId: 'GK01-0001', correctKey: 'a' }]));
+    const file = fictionalEasyFile([{ questionId: 'GK01-0002', correctKey: 'b' }]);
+    const broken = write('E2.json', JSON.stringify({ ...file, items: [{ ...file.items[0], body: '' }] }));
+    const { status, out } = run(ok, broken);
+    expect(status).toBe(1);
+    expect(out).toContain('やさしい解説・1件中1件（全件合格）');
+    expect(out).toContain('GK01-0002 項目が正しくありません（body）');
+    expect(out).toContain('ファイルの名前が .gke.json で終わっていません');
+    expect(out).not.toContain('架空');
   });
 
   it('ファイルを渡さなければ使い方を出す', () => {

@@ -10,7 +10,7 @@ export interface NavState {
    */
   replaceWithParent?: boolean;
   /** 取り込みの画面で保存した冊・追加問題ファイルと問題の数（ホームに「保存しました」を出す） */
-  imported?: { textbooks: number; packs: number; questions: number };
+  imported?: { textbooks: number; packs: number; questions: number; explanations?: number };
 }
 export const FORWARD: NavState = { canGoBack: true };
 

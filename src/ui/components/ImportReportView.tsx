@@ -9,7 +9,7 @@ import type { ImportBook } from '../hooks/importBooks';
 const FIRST_LINES = 10;
 
 /** PDF の冊（追加問題ファイルは PackReportView） */
-type TextbookBook = Exclude<ImportBook, { status: 'pack' }>;
+type TextbookBook = Exclude<ImportBook, { status: 'pack' | 'explanations' }>;
 
 interface Props {
   book: TextbookBook;

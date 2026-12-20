@@ -1008,6 +1008,45 @@ button.choice:disabled {
   line-height: 1.5;
 }
 
+.explanation--easy {
+  padding: var(--space-4);
+  border: 2px solid var(--color-accent);
+  border-radius: var(--radius);
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+}
+
+.easy-point {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+}
+
+.easy-point__label,
+.easy-terms__term {
+  font-weight: 800;
+}
+
+.easy-terms {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.easy-terms__item {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.easy-terms__meaning {
+  margin: 0;
+}
+
 /* ---- 演習の結果（design.md 5.3 S4） ---- */
 .result-summary {
   display: flex;

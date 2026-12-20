@@ -79,7 +79,8 @@ export function findViolations(files) {
     else if (startsWithPdfHeader(content)) add('中身が PDF のファイル（拡張子が違う）');
     if (path.startsWith('tests/fixtures/')) add('実物の教材の置き場所（tests/fixtures/）のファイル');
     if (lower.endsWith('.gkq.json')) add('追加問題ファイル（.gkq.json）');
-    if (path.startsWith('private/')) add('作った追加問題の置き場所（private/）のファイル');
+    if (lower.endsWith('.gke.json')) add('やさしい解説ファイル（.gke.json）');
+    if (path.startsWith('private/')) add('作った追加問題・やさしい解説の置き場所（private/）のファイル');
 
     const data = isDataFile(path);
     if (data && !SIZE_ALLOWED_PATHS.has(path) && content.length > MAX_DATA_FILE_BYTES) {

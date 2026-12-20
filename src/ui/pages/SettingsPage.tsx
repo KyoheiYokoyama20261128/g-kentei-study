@@ -14,6 +14,7 @@ import { PageHeader } from '../components/PageHeader';
 import { exportedNotice, lastBackupText, restoreConfirmMessage, restoredNotice } from '../format/backup';
 import { errorMessage } from '../format/errorMessage';
 import { dateInputValue, parseDateInput } from '../format/studyPlan';
+import { easyStoredText } from '../format/easyExplanationReport';
 import { importedAtText, textbookCountText } from '../format/textbookSummary';
 import { useLoad } from '../hooks/useLoad';
 import { useNow } from '../hooks/useNow';
@@ -151,12 +152,18 @@ function ExamDateSection() {
 }
 
 /**
- * 教材データ: 取り込んだ冊・追加問題ファイルの一覧と削除（学習記録は残る。design.md 4.6・4.8）、取り込みの画面へ。
+ * 教材データ: 取り込んだ冊・追加問題ファイルの一覧と削除・やさしい解説の数と削除（学習記録は残る。design.md 4.6・4.8・4.9）、取り込みの画面へ。
  * 追加問題ファイルは次に作るファイルの記号も出す（Claude に伝えて、記号が重ならないように）
  */
 function TextbookSection() {
-  const { textbookImport, learning } = useServices();
+  const { textbookImport, learning, easyExplanations } = useServices();
   const state = useTextbooks();
+  const easy = useLoad(
+    () => easyExplanations.findAll().then((all) => all.size),
+    (listener) => easyExplanations.subscribe(listener),
+    [easyExplanations],
+  );
+  const [deletingEasy, setDeletingEasy] = useState(false);
   const packs = useLoad(
     () => textbookImport.listPacks(),
     (listener) => textbookImport.subscribe(listener),
@@ -238,9 +245,42 @@ function TextbookSection() {
           {nextPackCode([...packs.data.map((pack) => pack.code), ...(recordedCodes.status === 'ready' ? recordedCodes.data : [])])}
         </p>
       )}
+      <h3 id="settings-easy-title" className="section__subtitle">
+        やさしい解説
+      </h3>
+      {easy.status === 'loading' && <div aria-busy="true" />}
+      {easy.status === 'error' && <LoadError error={easy.error} />}
+      {easy.status === 'ready' && easy.data === 0 && <p className="settings-row settings-row--muted">取り込んだやさしい解説はありません</p>}
+      {easy.status === 'ready' && easy.data > 0 && (
+        <div className="settings-row textbook-row">
+          <div className="textbook-row__text">
+            <p className="textbook-row__title">{easyStoredText(easy.data)}</p>
+          </div>
+          <button
+            type="button"
+            className="button button--secondary textbook-row__delete"
+            onClick={() => setDeletingEasy(true)}
+            aria-label="やさしい解説をすべて削除"
+          >
+            削除
+          </button>
+        </div>
+      )}
       <Link to="/import" state={FORWARD} className="button button--primary button--block">
         教材を取り込む
       </Link>
+      <ConfirmDialog
+        open={deletingEasy}
+        title="やさしい解説をすべて削除しますか？"
+        message="取り込んだやさしい解説を、この端末から削除します。教材の問題と回答の記録は残ります。ファイルを取り込み直せばまた出ます。"
+        confirmLabel="削除する"
+        danger
+        onConfirm={async () => {
+          await easyExplanations.deleteAll();
+          setDeletingEasy(false);
+        }}
+        onCancel={() => setDeletingEasy(false)}
+      />
       <ConfirmDialog
         open={deleting !== null}
         title={deleting === null ? '' : `${deleting.subject} の問題を削除しますか？`}
