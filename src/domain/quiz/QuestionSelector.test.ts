@@ -167,6 +167,37 @@ describe('selectQuestions', () => {
     expect(five).toEqual(all.slice(0, 5));
   });
 
+  it('科目を混ぜる（PR 29）: 科目の中は番号の順のまま、残りの数に比例して混ぜる', () => {
+    expect(numbersOf(selectQuestions(questions, none, criteria({ order: 'mixed', limit: 5 }), new SeededRandom(), REVIEW))).toBe(
+      'GK01-0001 GK02-0001 GK01-0002 GK02-0002 GK01-0003',
+    );
+    // GK01 は残り 2問、GK02 は 10問 → 6問ごとに1問。追加した問題は、その科目の教材の問題の後
+    const answered = LearningRecords.from(questions.filter((q) => q.subject === 'GK01' && q.number <= 8).map((q) => answerTo(q, { at: '2026-12-05T00:00:00Z' })));
+    const rest = criteria({ order: 'mixed', status: 'unanswered' });
+    const ids = selectQuestions(questions, answered, rest, new SeededRandom(), REVIEW);
+    expect(ids.slice(0, 6).filter((id) => id.startsWith('GK01'))).toEqual(['GK01-0009']);
+    expect(ids.slice(6).filter((id) => id.startsWith('GK01'))).toEqual(['GK01-0010']);
+    const withAdded = selectQuestions([fictionalAddedQuestionModel('T1', 1, 'GK01'), ...questions], answered, rest, new SeededRandom(), REVIEW);
+    expect(withAdded.filter((id) => !id.startsWith('GK02'))).toEqual(['GK01-0009', 'GK01-0010', 'T1-0001']);
+  });
+
+  it('科目を混ぜて毎日続けると、科目ごとの残りの数の差が開かない（端数は次の日に戻る）', () => {
+    let left = (['GK01', 'GK02', 'GK03'] as const).flatMap((subject) => Array.from({ length: 30 }, (_, i) => fictionalQuestionModel(subject, i + 1)));
+    while (left.length > 0) {
+      const today = new Set(selectQuestions(left, none, criteria({ order: 'mixed', limit: 10 }), new SeededRandom(), REVIEW));
+      left = left.filter((q) => !today.has(q.id));
+      const rest = (['GK01', 'GK02', 'GK03'] as const).map((s) => left.filter((q) => q.subject === s).length);
+      expect(Math.max(...rest) - Math.min(...rest)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('今日のメニューで科目を混ぜても、復習の日が来た問題が先（それぞれの中で混ぜる）', () => {
+    const q = (id: string) => questions.find((x) => x.id === id)!;
+    const records = LearningRecords.from(['GK01-0001', 'GK01-0002', 'GK02-0001'].map((id) => answerTo(q(id), { at: '2026-12-01T10:00:00+09:00', correct: false })));
+    const ids = selectQuestions(questions, records, criteria({ status: 'today', order: 'mixed', limit: 5 }), new SeededRandom(), REVIEW);
+    expect(numbersOf(ids)).toBe('GK01-0001 GK02-0001 GK01-0002 GK02-0002 GK01-0003');
+  });
+
   it('問題数が条件に合う数より多ければ、合う数だけ', () => {
     expect(selectQuestions(questions, none, criteria({ subjects: ['GK01'], limit: 30 }), new SeededRandom(), REVIEW)).toHaveLength(10);
   });

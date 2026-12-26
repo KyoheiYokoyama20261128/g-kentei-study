@@ -136,6 +136,32 @@ test.describe('今日のメニュー（PR 18）', () => {
   });
 });
 
+test('今日のメニューは「すぐに解く」の上に出て、どちらも科目を混ぜて出す（PR 29）', async ({ page }) => {
+  await setUp(page);
+  await importFictionalBooks(page, [fakePdf('first.pdf', 'fake:GK01'), fakePdf('second.pdf', 'fake:GK02')]);
+  const cards = page.getByRole('heading', { level: 2, name: /^(今日のメニュー|すぐに解く)$/ });
+  await expect(cards).toHaveText(['すぐに解く']);
+  await setExamDate(page, '2027-01-20');
+  await expect(cards).toHaveText(['今日のメニュー', 'すぐに解く']);
+
+  const meta = (subject: string) => page.getByText(new RegExp(`^${subject}・`));
+  const expectMixed = async () => {
+    for (const subject of ['GK01', 'GK02', 'GK01']) {
+      await expect(meta(subject)).toBeVisible();
+      await page.getByRole('button', { name: 'とばす' }).click();
+    }
+    await page.getByRole('button', { name: '演習を中断してホームへ' }).click();
+  };
+  await page.getByRole('button', { name: '始める' }).click();
+  await expectMixed();
+  // 途中の演習があれば「続きから」が一番上で、今日のメニューはその下（「すぐに解く」は出さない）
+  await expect(page.getByRole('link', { name: /続きから/ })).toBeVisible();
+  await expect(cards).toHaveText(['今日のメニュー']);
+  await page.getByRole('button', { name: '今日の分を解く' }).click();
+  await page.getByRole('dialog', { name: '新しく始めますか？' }).getByRole('button', { name: '始める' }).click();
+  await expectMixed();
+});
+
 test('ホームを開いたまま0時を過ぎると、「今日」が変わって目標を出し直す', async ({ page }) => {
   // 時計を進められるようにして 23:50 から始める（setUp の固定の時計は使わない）
   await page.clock.install({ time: new Date('2026-12-10T23:50:00+09:00') });

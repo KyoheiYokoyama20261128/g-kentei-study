@@ -6,8 +6,11 @@ import { errorMessage } from '../format/errorMessage';
 import { criteriaText } from '../format/quiz';
 import { FORWARD } from '../navigation';
 
-/** 途中の演習が無いときの「すぐに解く」（全科目・未回答から10問。design.md 5.3 S1） */
-export function QuickStartCard({ criteria }: { criteria: QuizCriteria }) {
+/**
+ * 途中の演習が無いときの「すぐに解く」（全科目・未回答から10問。design.md 5.3 S1）。
+ * 今日のメニューの下に出すとき（secondary。PR 29）は、ボタンを控えめにする
+ */
+export function QuickStartCard({ criteria, secondary = false }: { criteria: QuizCriteria; secondary?: boolean }) {
   const { quiz } = useServices();
   const navigate = useNavigate();
   const [pending, setPending] = useState(false);
@@ -38,7 +41,7 @@ export function QuickStartCard({ criteria }: { criteria: QuizCriteria }) {
           {errorMessage(error)}
         </p>
       )}
-      <button type="button" className="button button--primary" disabled={pending} onClick={() => void start()}>
+      <button type="button" className={`button ${secondary ? 'button--secondary' : 'button--primary'}`} disabled={pending} onClick={() => void start()}>
         始める
       </button>
     </section>

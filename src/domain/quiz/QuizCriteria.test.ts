@@ -96,12 +96,12 @@ describe('quickStartCriteria', () => {
     categories: [{ subject: 'GK02', major: '架空の大分類A' }],
   });
 
-  it('未回答があれば全科目の未回答から順番どおり（復習の日・提案があっても）', () => {
+  it('未回答があれば全科目の未回答から科目を混ぜて（復習の日・提案があっても）', () => {
     expect(quickStartCriteria({ unanswered: 5, due: 3 }, recommended, 10)).toEqual({
       subjects: [],
       difficulties: [],
       status: 'unanswered',
-      order: 'sequential',
+      order: 'mixed',
       limit: 10,
       categories: [],
       source: 'all',
@@ -109,7 +109,7 @@ describe('quickStartCriteria', () => {
   });
 
   it('未回答が無ければ、復習の日が来た問題 → 学習診断の提案 → 全科目からシャッフル の順', () => {
-    expect(quickStartCriteria({ unanswered: 0, due: 3 }, recommended, 10)).toMatchObject({ status: 'due', order: 'sequential', limit: 10, categories: [] });
+    expect(quickStartCriteria({ unanswered: 0, due: 3 }, recommended, 10)).toMatchObject({ status: 'due', order: 'mixed', limit: 10, categories: [] });
     expect(quickStartCriteria({ unanswered: 0, due: 0 }, recommended, 10)).toBe(recommended);
     expect(quickStartCriteria({ unanswered: 0, due: 0 }, null, 10)).toEqual({
       subjects: [],
@@ -142,12 +142,12 @@ describe('searchCriteria', () => {
 });
 
 describe('todayMenuCriteria', () => {
-  it('全科目の今日のメニューを、復習と新しい問題の合計の数だけ順番どおりに', () => {
+  it('全科目の今日のメニューを、復習と新しい問題の合計の数だけ科目を混ぜて', () => {
     expect(todayMenuCriteria({ review: 3, fresh: 12 })).toEqual({
       subjects: [],
       difficulties: [],
       status: 'today',
-      order: 'sequential',
+      order: 'mixed',
       limit: 15,
       categories: [],
       source: 'all',
