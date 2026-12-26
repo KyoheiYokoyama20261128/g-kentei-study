@@ -1548,6 +1548,29 @@ a.result-row:active {
   font-weight: 700;
 }
 
+/* 学習診断の「実力の目安」（PR 30。design.md 5.3 S12） */
+.stats-first {
+  gap: var(--space-2);
+}
+
+.stats-first__headline {
+  font-weight: 700;
+}
+
+.stats-first__title {
+  margin-top: var(--space-3);
+  font-size: 0.95rem;
+}
+
+.stats-first__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 /* 設定の試験日（iOS は16px 未満の入力欄で拡大するので 1rem 以上） */
 .date-row {
   display: flex;

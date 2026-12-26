@@ -2,6 +2,7 @@ import { Link } from 'react-router';
 import { EXAM_PACE_MS } from '../../config/mockExam';
 import { LAP_PACE_WINDOW_DAYS } from '../../config/studyPlan';
 import { SUBJECT_NAMES, SUBJECT_SHORT_NAMES } from '../../config/subjects';
+import type { FirstAttemptStats } from '../../domain/learning/FirstAttemptStats';
 import type { LapForecast } from '../../domain/learning/LapForecast';
 import { REPEATED_MISTAKE_COUNT, SLOW_ANSWER_MS } from '../../domain/learning/LearningRecord';
 import { averageElapsedMs, type LearningStats, type Recommendation, type StatsCounts } from '../../domain/learning/LearningStats';
@@ -14,7 +15,19 @@ import { StartQuizConfirm } from '../components/StartQuizConfirm';
 import { errorMessage } from '../format/errorMessage';
 import { difficultyName } from '../format/quiz';
 import { lapStatsText } from '../format/studyPlan';
-import { accuracyText, averageText, paceComparisonText, reasonParts, repeatedRuleText, slowRuleText, statsDetailText } from '../format/stats';
+import {
+  accuracyText,
+  averageText,
+  firstAttemptDetailText,
+  firstAttemptText,
+  latestComparisonText,
+  paceComparisonText,
+  reasonParts,
+  repeatedRuleText,
+  slowRuleText,
+  statsDetailText,
+  weekRangeText,
+} from '../format/stats';
 import { useExamDate } from '../hooks/useExamDate';
 import { useLoad } from '../hooks/useLoad';
 import { useNow } from '../hooks/useNow';
@@ -26,10 +39,11 @@ interface StatsData {
   readonly stats: LearningStats;
   readonly recommendations: readonly Recommendation[];
   readonly lap: LapForecast | null;
+  readonly firstAttempts: FirstAttemptStats;
 }
 
 /**
- * S12 学習診断（design.md 5.3）。次にやるべき分野（［解く］でその分野の演習を始める）、解くペース（平均の所要時間と時間がかかった問題。PR 21）と、
+ * S12 学習診断（design.md 5.3）。次にやるべき分野（［解く］でその分野の演習を始める）、実力の目安（初めての回答だけの正答率。PR 30）、解くペース（平均の所要時間と時間がかかった問題。PR 21）と、
  * 科目・難易度ごとの正答率。
  * 科目を開くと大分類ごとの正答率が出る。正答率は最新の回答で数え、すべての回答の正答率を参考に添える（8.2 Q12）
  */
@@ -40,12 +54,13 @@ export function StatsPage() {
   const today = LocalDate.fromDate(useNow()).toString();
   const state = useLoad<StatsData>(
     async () => {
-      const [stats, recommendations, lap] = await Promise.all([
+      const [stats, recommendations, lap, firstAttempts] = await Promise.all([
         learning.stats(),
         learning.recommendations(),
         learning.lapForecast(LocalDate.parse(today), examDate),
+        learning.firstAttempts(),
       ]);
-      return { stats, recommendations, lap };
+      return { stats, recommendations, lap, firstAttempts };
     },
     (listener) => learning.subscribe(listener),
     [learning, today, examDate],
@@ -61,7 +76,7 @@ export function StatsPage() {
       </div>
     );
   }
-  const { stats, recommendations, lap } = state.data;
+  const { stats, recommendations, lap, firstAttempts } = state.data;
   if (stats.total.questionCount === 0) {
     return (
       <div className="page">
@@ -132,6 +147,8 @@ export function StatsPage() {
 
         {lap !== null && <LapSection forecast={lap} />}
 
+        <FirstAttemptSection stats={firstAttempts} latest={stats.total} />
+
         <PaceSection counts={stats.total} pending={startQuiz.pending} onStart={() => void startQuiz.begin(slowQuestionsCriteria())} />
 
         <section className="section" aria-labelledby="stats-repeated-title">
@@ -198,7 +215,6 @@ export function StatsPage() {
   );
 }
 
-/** 解くペース（PR 21）: 1問あたりの平均と本番のペースとの比べ、時間がかかった問題と［n問を解く］ */
 /** 1周の見通し（PR 26。design.md 5.3 S12）。いまある問題すべてに1回以上答えるまでの見込みと、試験日との比べ */
 function LapSection({ forecast }: { forecast: LapForecast }) {
   const text = lapStatsText(forecast, LAP_PACE_WINDOW_DAYS);
@@ -221,6 +237,56 @@ function LapSection({ forecast }: { forecast: LapForecast }) {
   );
 }
 
+/** 実力の目安（PR 30）: 初めての回答だけの正答率を、全体（最新の回答での正答率と並べて）・週ごと・科目ごとに */
+function FirstAttemptSection({ stats, latest }: { stats: FirstAttemptStats; latest: StatsCounts }) {
+  const { total, weeks, subjects } = stats;
+  return (
+    <section className="section" aria-labelledby="stats-first-title">
+      <h2 id="stats-first-title" className="section__title">
+        実力の目安
+      </h2>
+      {total.answeredCount === 0 ? (
+        <p className="stats-note">まだ回答がありません。問題を解くと、初めて解いたときの正答率を週・科目ごとに出します。</p>
+      ) : (
+        <div className="card stats-first">
+          <p className="stats-first__headline">{`初めて解いたときの正答率 ${firstAttemptText(total)}`}</p>
+          <p>{`${firstAttemptDetailText(total)}。${latestComparisonText(latest)}`}</p>
+          <p className="stats-note">
+            解き直しても変わらないので、初めて見る問題をどれだけ解けるかの目安になります。問題が少ない週・科目は、割合が大きく動きます。
+          </p>
+          <h3 id="stats-first-weeks" className="stats-first__title">
+            週ごと
+          </h3>
+          <ul className="stats-first__list" aria-labelledby="stats-first-weeks">
+            {weeks.map((week) => (
+              <li key={week.startsOn.toString()}>
+                <RatioRow name={weekRangeText(week)} value={firstAttemptText(week)} part={week.firstCorrectCount} whole={week.answeredCount} detail={firstAttemptDetailText(week)} />
+              </li>
+            ))}
+          </ul>
+          <h3 id="stats-first-subjects" className="stats-first__title">
+            科目ごと
+          </h3>
+          <ul className="stats-first__list" aria-labelledby="stats-first-subjects">
+            {subjects.map((s) => (
+              <li key={s.subject}>
+                <RatioRow
+                  name={`${s.subject} ${SUBJECT_SHORT_NAMES[s.subject]}`}
+                  value={firstAttemptText(s)}
+                  part={s.firstCorrectCount}
+                  whole={s.answeredCount}
+                  detail={firstAttemptDetailText(s)}
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** 解くペース（PR 21）: 1問あたりの平均と本番のペースとの比べ、時間がかかった問題と［n問を解く］ */
 function PaceSection({ counts, pending, onStart }: { counts: StatsCounts; pending: boolean; onStart: () => void }) {
   const average = averageElapsedMs(counts);
   return (
@@ -272,12 +338,17 @@ function CountCard(props: { countText: string; ruleText: string; count: number; 
 
 /** 名前・正答率・正答率の棒・回答済みの数（とすべての回答の正答率）の1行 */
 function StatsRow({ name, counts }: { name: string; counts: StatsCounts }) {
+  return <RatioRow name={name} value={accuracyText(counts)} part={counts.latestCorrectCount} whole={counts.answeredCount} detail={statsDetailText(counts)} />;
+}
+
+/** 名前・割合・割合の棒・下の小さな文の1行 */
+function RatioRow({ name, value, part, whole, detail }: { name: string; value: string; part: number; whole: number; detail: string }) {
   return (
     <span className="stats-row">
       <span className="stats-row__name">{name}</span>
-      <span className="stats-row__value">{accuracyText(counts)}</span>
-      <ProgressBar value={counts.latestCorrectCount} max={counts.answeredCount} />
-      <span className="stats-row__detail">{statsDetailText(counts)}</span>
+      <span className="stats-row__value">{value}</span>
+      <ProgressBar value={part} max={whole} />
+      <span className="stats-row__detail">{detail}</span>
     </span>
   );
 }

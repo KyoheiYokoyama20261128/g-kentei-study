@@ -45,6 +45,15 @@ export async function choosePacks(page: Page, files: ReturnType<typeof packFile>
 /** 取り込みの解析・保存を待つ時間（架空の教材を複数冊まとめて読むとき） */
 const IMPORT_TIMEOUT_MS = 20_000;
 
+/**
+ * 保存した後にホームへ移り、保存した数の知らせが出るまで待つ。
+ * ホームは保存した数を履歴の state から消すために一度だけ自分に移動し直す。その前に次の画面へ移ると戻されるので、終わるまで待つ
+ */
+export async function expectSaved(page: Page, notice: string | RegExp, timeout?: number): Promise<void> {
+  await expect(page.getByText(notice)).toBeVisible({ timeout });
+  await page.waitForFunction(() => (window.history.state as { usr?: { imported?: unknown } } | null)?.usr?.imported === undefined);
+}
+
 /** ホームから架空の教材を取り込んで保存する（ほかの通しのテストの準備） */
 export async function importFictionalBooks(page: Page, files: ReturnType<typeof fakePdf>[]): Promise<void> {
   await page.goto('./#/import');
@@ -53,9 +62,7 @@ export async function importFictionalBooks(page: Page, files: ReturnType<typeof 
   // 6冊（900問）の解析は CI の混み具合で5秒（既定）を超えることがあるので長めに待つ
   await expect(save).toBeEnabled({ timeout: IMPORT_TIMEOUT_MS });
   await save.click();
-  await expect(page.getByText(/を保存しました$/)).toBeVisible({ timeout: IMPORT_TIMEOUT_MS });
-  // ホームは保存した数を履歴の state から消すために一度だけ自分に移動し直す。その前に次の画面へ移ると戻されるので、終わるまで待つ
-  await page.waitForFunction(() => (window.history.state as { usr?: { imported?: unknown } } | null)?.usr?.imported === undefined);
+  await expectSaved(page, /を保存しました$/, IMPORT_TIMEOUT_MS);
 }
 
 /** 取り込みの画面の冊ごとの結果（見出しで探す） */

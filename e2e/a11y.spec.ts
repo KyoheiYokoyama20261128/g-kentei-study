@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { fictionalEasyFileText } from '../src/testing/fictionalEasyExplanations';
 import { fictionalPackText } from '../src/testing/fictionalPack';
-import { choosePacks, choosePdfs, fakePdf, importFictionalBooks, packFile, setUp } from './support';
+import { choosePacks, choosePdfs, expectSaved, fakePdf, importFictionalBooks, packFile, setUp } from './support';
 
 /**
  * アクセシビリティの確認（design.md 5.4・7.1）。主な画面とダイアログを axe で調べ、ライト・ダークの両方で違反が無いことを確かめる。
@@ -22,6 +22,11 @@ test.beforeEach(async ({ page }) => {
 async function expectAccessible(page: Page, where: string): Promise<void> {
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    // 動きを止めても色の変化は 0.01ms 残る（base.css）。混んでいると途中の色を測るので、次の描画で始まった変化が終わるまで待つ
+    await page.evaluate(async () => {
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      await Promise.allSettled(document.getAnimations().map((animation) => animation.finished));
+    });
     const { violations } = await new AxeBuilder({ page }).withTags(TAGS).analyze();
     // 色の濃さは数値（前景・背景の色と比）も出す。どちらも画面の文字は含まない
     const found = violations.map(
@@ -52,7 +57,7 @@ test('ホーム・取り込み', async ({ page }) => {
   await expectAccessible(page, '取り込み（結果）');
 
   await page.getByRole('button', { name: /^保存する（/ }).click();
-  await expect(page.getByText(/を保存しました$/)).toBeVisible();
+  await expectSaved(page, /を保存しました$/);
   await expectAccessible(page, 'ホーム（教材あり）');
 });
 
@@ -210,7 +215,7 @@ test('追加問題（取り込み・出題条件・演習・設定）', async ({
 
   await page.getByRole('button', { name: 'other.gkq.json を外す' }).click();
   await page.getByRole('button', { name: '保存する（1冊・追加1件・156問）' }).click();
-  await expect(page.getByText(/を保存しました$/)).toBeVisible();
+  await expectSaved(page, /を保存しました$/);
 
   await page.goto('./#/quiz/new');
   await page.getByRole('group', { name: '出どころ' }).getByRole('radio', { name: '追加だけ' }).check();
@@ -244,7 +249,7 @@ test('やさしい解説（取り込み・問題の詳細・設定。PR 27）', 
   await expectAccessible(page, '取り込み（やさしい解説ファイル）');
   await page.getByRole('button', { name: 'broken.gke.json を外す' }).click();
   await page.getByRole('button', { name: '保存する（追加1件・2問・やさしい解説2問ぶん）' }).click();
-  await expect(page.getByText(/を保存しました$/)).toBeVisible();
+  await expectSaved(page, /を保存しました$/);
 
   await page.goto('./#/questions/T1-0001');
   await expect(page.getByRole('heading', { name: 'やさしい解説' })).toBeVisible();

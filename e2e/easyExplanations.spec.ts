@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { fictionalEasyFileText } from '../src/testing/fictionalEasyExplanations';
 import { fictionalPackText } from '../src/testing/fictionalPack';
-import { bookCard, choosePacks, packFile, setUp } from './support';
+import { bookCard, choosePacks, expectSaved, packFile, setUp } from './support';
 
 /**
  * やさしい解説（design.md 4.9・7.1）。架空の追加問題と架空のやさしい解説ファイルを取り込み、解説の一番上に出ることを確かめる。
@@ -17,7 +17,7 @@ test('やさしい解説ファイルを取り込むと解説の一番上に出�
   await page.goto('./#/import');
   await choosePacks(page, [packFile('T1.gkq.json', fictionalPackText({ count: 4 }))]);
   await page.getByRole('button', { name: '保存する（追加1件・4問）' }).click();
-  await expect(page.getByText('追加1件・4問を保存しました')).toBeVisible();
+  await expectSaved(page, '追加1件・4問を保存しました');
 
   // T1-0002 は正答の記号が違う（d ではなく a）ので不合格。まだ無い問題（GK03-0001）は保存できる
   await page.goto('./#/import');
@@ -32,7 +32,7 @@ test('やさしい解説ファイルを取り込むと解説の一番上に出�
   await expect(card).toContainText('3件中2件');
   await expect(card.getByRole('listitem')).toHaveText(['T1-0002 取り込み済みの問題と正答の記号（correctKey）が違います']);
   await page.getByRole('button', { name: '保存する（やさしい解説2問ぶん）' }).click();
-  await expect(page.getByText('やさしい解説2問ぶんを保存しました')).toBeVisible();
+  await expectSaved(page, 'やさしい解説2問ぶんを保存しました');
 
   // 問題の詳細: 解説の一番上にやさしい解説（本文・ひとことポイント・用語）
   await page.goto('./#/questions/T1-0001');

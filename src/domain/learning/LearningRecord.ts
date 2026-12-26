@@ -93,10 +93,15 @@ export class LearningRecord {
     return this.latest()?.isCorrect ?? false;
   }
 
+  /** 初めての回答（実力の目安に使う。PR 30） */
+  first(): Answer | null {
+    return this.answers[0] ?? null;
+  }
+
   /** 初めて答えた日時（今日の目標に使う） */
   firstAnsweredAt(): Date | null {
-    const first = this.answers[0];
-    return first === undefined ? null : new Date(first.answeredAt.getTime());
+    const first = this.first();
+    return first === null ? null : new Date(first.answeredAt.getTime());
   }
 
   /** 最新から数えた連続正解の数（「自信なし」の印を付けた正解は数えず、そこで途切れる） */

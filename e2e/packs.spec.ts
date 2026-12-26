@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { fictionalPackText } from '../src/testing/fictionalPack';
-import { bookCard, choosePacks, choosePdfs, fakePdf, packFile, setUp } from './support';
+import { bookCard, choosePacks, choosePdfs, expectSaved, fakePdf, packFile, setUp } from './support';
 
 /**
  * 問題の追加（design.md 4.8・7.1）。架空の追加問題ファイルを取り込んで解き、記号の重なりを断る。
@@ -41,7 +41,7 @@ test('教材と一緒に追加問題ファイルを取り込み、追加した�
 
   await page.getByRole('button', { name: '保存する（1冊・追加1件・156問）' }).click();
   await expect(page).toHaveURL(/#\/$/);
-  await expect(page.getByText('1冊・追加1件・156問を保存しました')).toBeVisible();
+  await expectSaved(page, '1冊・追加1件・156問を保存しました');
 
   // 出題条件: 追加問題ファイルがあるときだけ「出どころ」を出す
   await page.goto('./#/quiz/new');
@@ -88,14 +88,14 @@ test('同じファイルを取り込み直すと置き換わる。取り込み�
   await page.goto('./#/import');
   await choosePacks(page, [packFile('T1.gkq.json', fictionalPackText({ count: 6 }))]);
   await page.getByRole('button', { name: '保存する（追加1件・6問）' }).click();
-  await expect(page.getByText('追加1件・6問を保存しました')).toBeVisible();
+  await expectSaved(page, '追加1件・6問を保存しました');
 
   // 同じファイル（packId が同じ）の新しい版は、そのファイルの問題を置き換える
   await page.goto('./#/import');
   await choosePacks(page, [packFile('T1-new.gkq.json', fictionalPackText({ count: 8 }))]);
   await expect(bookCard(page, 'T1 架空の教科書 T1')).toContainText('8問中8問');
   await page.getByRole('button', { name: '保存する（追加1件・8問）' }).click();
-  await expect(page.getByText('追加1件・8問を保存しました')).toBeVisible();
+  await expectSaved(page, '追加1件・8問を保存しました');
   await page.goto('./#/settings');
   await expect(packRows(page)).toHaveCount(1);
   await expect(packRows(page).first()).toContainText('8問');
@@ -121,7 +121,7 @@ test('同じファイルを取り込み直すと置き換わる。取り込み�
   await bookCard(page, 'T2 架空の教科書 乙').getByRole('button', { name: 'b.gkq.json を外す' }).click();
   await expect(bookCard(page, 'T2 架空の教科書 甲')).not.toContainText('どちらも保存しない');
   await page.getByRole('button', { name: '保存する（追加1件・6問）' }).click();
-  await expect(page.getByText('追加1件・6問を保存しました')).toBeVisible();
+  await expectSaved(page, '追加1件・6問を保存しました');
 
   await page.goto('./#/settings');
   await expect(packRows(page)).toHaveCount(2);
