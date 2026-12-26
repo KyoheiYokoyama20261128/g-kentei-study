@@ -47,6 +47,11 @@ describe('sessionToRecord / sessionFromRecord', () => {
     expect(restored.choiceOrders.map(String)).toEqual(session().choiceOrders.map(String));
   });
 
+  it('科目を混ぜる順（PR 29）も保存して戻る', () => {
+    const record = { ...sessionToRecord(session()), criteria: { ...sessionToRecord(session()).criteria, order: 'mixed' } };
+    expect(sessionFromRecord(structuredClone(record)).criteria.order).toBe('mixed');
+  });
+
   it('やり直しの元を保存して戻す。項目の無いレコード（PR 7 の版）は null として読む', () => {
     const retry = QuizSession.start({
       id: 'retry-uuid',

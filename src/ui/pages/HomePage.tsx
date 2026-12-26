@@ -34,7 +34,7 @@ import { useServices } from '../ServiceContext';
 const UNANSWERED = quizCriteria({ subjects: [], difficulties: [], status: 'unanswered', order: 'sequential', limit: null });
 
 /**
- * S1 ホーム（design.md 5.3）。一番上に「続きから」（途中の演習が無ければ「すぐに解く」）、その下に今日のメニューとバックアップの知らせ（PR 18）、
+ * S1 ホーム（design.md 5.3）。一番上に「続きから」（途中の演習が無ければ今日のメニュー → 「すぐに解く」。PR 29）、その下に今日のメニューとバックアップの知らせ（PR 18）、
  * 今日の復習（復習の日が来た問題・間違いノート・ブックマーク）、
  * 試験までの日数と今日の目標（「今日」は端末ローカルの0時と、アプリが前面に戻ったときに切り替える）、模試、学習診断、学習カレンダー（PR 19）、科目ごとの進み具合と正答率。
  * 下部の［問題を解く］と科目のカードから出題条件（S2）へ
@@ -151,12 +151,15 @@ export function HomePage() {
           </section>
         )}
         {hasBooks && quizState.status === 'ready' && (
-          quizState.data.active !== null ? <ContinueCard session={quizState.data.active} /> : <QuickStartCard criteria={quizState.data.quickStart} />
+          <>
+            {quizState.data.active !== null && <ContinueCard session={quizState.data.active} />}
+            {quizState.data.menu !== null && <TodayMenuCard menu={quizState.data.menu} />}
+            {quizState.data.active === null && <QuickStartCard criteria={quizState.data.quickStart} secondary={quizState.data.menu !== null} />}
+          </>
         )}
         {hasBooks && quizState.status === 'error' && <LoadError error={quizState.error} />}
         {ready && quizState.status === 'ready' && (
           <>
-            {quizState.data.menu !== null && <TodayMenuCard menu={quizState.data.menu} />}
             {quizState.data.backupReminder !== null && <BackupReminderCard reminder={quizState.data.backupReminder} />}
             <ReviewCard counts={quizState.data.review} />
             <StudyGoalCard goal={quizState.data.goal} lapLine={lapHomeLine(quizState.data.lap, LAP_PACE_WINDOW_DAYS)} />

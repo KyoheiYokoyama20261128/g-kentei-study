@@ -34,8 +34,9 @@ test('答えた分野の正答率と次にやるべき分野が出て、提案�
   await expect(subjectRow(page, 'GK02')).toContainText('—');
   await page.getByRole('button', { name: 'ホーム' }).click();
 
-  // ホームの「すぐに解く」で GK01 の 0001〜0010（大分類A）を、4問正解・6問不正解にする
-  await page.getByRole('button', { name: '始める' }).click();
+  // 出題条件（順番どおり）で GK01 の 0001〜0010（大分類A）を、4問正解・6問不正解にする（「すぐに解く」は科目を混ぜて出すため）
+  await page.getByRole('link', { name: /^GK01/ }).click();
+  await page.getByRole('button', { name: '10問で始める' }).click();
   for (let i = 1; i <= 10; i++) {
     await expect(heading(page)).toHaveText(`${i} / 10`);
     await (i <= 4 ? correctChoice(page) : wrongChoice(page)).click();

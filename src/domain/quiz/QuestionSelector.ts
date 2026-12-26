@@ -3,6 +3,7 @@ import type { LearningRecords } from '../learning/LearningRecords';
 import { isDueForReview, type ReviewContext } from '../learning/ReviewPolicy';
 import type { Question } from '../question/Question';
 import { QuestionId } from '../question/QuestionId';
+import { SUBJECT_CODES } from '../question/SubjectCode';
 import { shuffle, type Random } from '../shared/Random';
 import { categoryIncludes, type QuizCriteria, type QuizStatus } from './QuizCriteria';
 
@@ -52,8 +53,23 @@ export function countMatching(questions: readonly Question[], records: LearningR
 }
 
 /**
+ * 科目を混ぜて並べる（design.md 2.5。PR 29）。科目の中は渡した順のまま、問題の数に比例して全体に均等に散らす
+ * （150問と50問の科目なら 3対1）。どこで切っても割合がほぼ同じなので、毎日続けるとどの科目もほぼ同時に終わる。
+ * 同じ位置になる問題は科目の順
+ */
+function mixSubjects(questions: readonly Question[]): Question[] {
+  return SUBJECT_CODES.flatMap((subject) => {
+    const inSubject = questions.filter((q) => q.subject === subject);
+    return inSubject.map((question, i) => ({ question, position: (i + 0.5) / inSubject.length }));
+  })
+    .sort((a, b) => a.position - b.position)
+    .map(({ question }) => question);
+}
+
+/**
  * 条件に合う問題を選び、出題の順に並べる（design.md 2.5）。
- * シャッフルなら全体を並べ替えてから問題数で切る。順番どおりなら先頭から（未回答だけ＋順番どおりなら「続きの未回答」から順に出る）
+ * シャッフルなら全体を並べ替えてから問題数で切る。順番どおりなら先頭から（未回答だけ＋順番どおりなら「続きの未回答」から順に出る）。
+ * 科目を混ぜるなら全体を混ぜてから問題数で切る
  */
 export function selectQuestions(
   questions: readonly Question[],
@@ -62,15 +78,24 @@ export function selectQuestions(
   random: Random,
   review: ReviewContext,
 ): QuestionId[] {
-  const found = matching(questions, records, criteria, review).map((q) => q.id);
-  const arrange = (ids: QuestionId[]) => (criteria.order === 'shuffled' ? shuffle(ids, random) : ids);
-  // 今日のメニューは、復習の日が来た問題を先に、続けて未回答（それぞれの中で順番どおり・シャッフル。PR 18）
-  let ordered: QuestionId[];
+  const found = matching(questions, records, criteria, review);
+  const arrange = (list: Question[]): Question[] => {
+    switch (criteria.order) {
+      case 'sequential':
+        return list;
+      case 'shuffled':
+        return shuffle(list, random);
+      case 'mixed':
+        return mixSubjects(list);
+    }
+  };
+  // 今日のメニューは、復習の日が来た問題を先に、続けて未回答（それぞれの中で並べる。PR 18）
+  let ordered: Question[];
   if (criteria.status === 'today') {
-    const isDue = (id: QuestionId) => isDueForReview(review.policy, records.of(id), review.today);
-    ordered = [...arrange(found.filter(isDue)), ...arrange(found.filter((id) => !isDue(id)))];
+    const isDue = (q: Question) => isDueForReview(review.policy, records.of(q.id), review.today);
+    ordered = [...arrange(found.filter(isDue)), ...arrange(found.filter((q) => !isDue(q)))];
   } else {
     ordered = arrange(found);
   }
-  return criteria.limit === null ? ordered : ordered.slice(0, criteria.limit);
+  return (criteria.limit === null ? ordered : ordered.slice(0, criteria.limit)).map((q) => q.id);
 }

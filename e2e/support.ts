@@ -54,6 +54,8 @@ export async function importFictionalBooks(page: Page, files: ReturnType<typeof 
   await expect(save).toBeEnabled({ timeout: IMPORT_TIMEOUT_MS });
   await save.click();
   await expect(page.getByText(/を保存しました$/)).toBeVisible({ timeout: IMPORT_TIMEOUT_MS });
+  // ホームは保存した数を履歴の state から消すために一度だけ自分に移動し直す。その前に次の画面へ移ると戻されるので、終わるまで待つ
+  await page.waitForFunction(() => (window.history.state as { usr?: { imported?: unknown } } | null)?.usr?.imported === undefined);
 }
 
 /** 取り込みの画面の冊ごとの結果（見出しで探す） */
