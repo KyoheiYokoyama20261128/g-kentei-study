@@ -2,7 +2,7 @@ import { FINISHED_SESSIONS_KEEP, SHORT_QUIZ_MINUTES } from '../../config/quiz';
 import { FINAL_REVIEW_DAYS } from '../../config/studyPlan';
 import { SEARCH_MIN_LENGTH, SEARCH_QUIZ_LIMIT } from '../../config/search';
 import { Answer } from '../../domain/learning/Answer';
-import { AnswerMark } from '../../domain/learning/AnswerMark';
+import { AnswerMark, latestMarks } from '../../domain/learning/AnswerMark';
 import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
 import { LearningRecords } from '../../domain/learning/LearningRecords';
 import { reviewContextFor, type ReviewContext, type ReviewPolicy } from '../../domain/learning/ReviewPolicy';
@@ -134,6 +134,25 @@ export class QuizService {
       if (unsure) await this.records.saveAnswerMark(AnswerMark.create({ answerId: answer.id, questionId: answer.questionId, unsure: true, now }));
       await this.sessions.save(answered);
       return answered;
+    });
+  }
+
+  /**
+   * 押し間違えた回答を取り消して、答える前に戻す（PR 32。次へ進む前だけ）。回答は消さずに取り消しの印を付け、記録には数えない。
+   * 印を先に保存し、次にセッションを保存する（間で閉じても、もう一度取り消せる）
+   */
+  retract(sessionId: string): Promise<QuizSession> {
+    return this.serial.run(async () => {
+      const session = await this.openSession(sessionId);
+      const now = this.clock.now();
+      const result = session.currentResult();
+      const retracted = session.retract(now);
+      if (result?.kind === 'answered') {
+        const unsure = latestMarks(await this.records.findAnswerMarks()).get(result.answerId)?.unsure ?? false;
+        await this.records.saveAnswerMark(AnswerMark.create({ answerId: result.answerId, questionId: session.currentId(), unsure, retracted: true, now }));
+      }
+      await this.sessions.save(retracted);
+      return retracted;
     });
   }
 

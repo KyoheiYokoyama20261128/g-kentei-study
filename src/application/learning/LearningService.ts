@@ -1,7 +1,7 @@
 import { CALENDAR_WEEKS } from '../../config/calendar';
 import { FINAL_REVIEW_DAYS, LAP_PACE_WINDOW_DAYS } from '../../config/studyPlan';
 import { DIAGNOSIS_RULES, FIRST_ATTEMPT_WEEKS } from '../../config/diagnosisRules';
-import { AnswerMark } from '../../domain/learning/AnswerMark';
+import { AnswerMark, latestMarks } from '../../domain/learning/AnswerMark';
 import { Bookmark } from '../../domain/learning/Bookmark';
 import { firstAttemptStats, type FirstAttemptStats } from '../../domain/learning/FirstAttemptStats';
 import type { LearningRecord } from '../../domain/learning/LearningRecord';
@@ -131,7 +131,11 @@ export class LearningService {
    * 間違いノート・復習では、印を付けた正解を間違いと同じに扱う
    */
   setUnsure(answerId: string, questionId: QuestionId, unsure: boolean): Promise<void> {
-    return this.serial.run(() => this.records.saveAnswerMark(AnswerMark.create({ answerId, questionId, unsure, now: this.clock.now() })));
+    return this.serial.run(async () => {
+      // 別のタブで取り消した回答なら、取り消したままにする（PR 32）
+      const retracted = latestMarks(await this.records.findAnswerMarks()).get(answerId)?.retracted ?? false;
+      await this.records.saveAnswerMark(AnswerMark.create({ answerId, questionId, unsure, retracted, now: this.clock.now() }));
+    });
   }
 
   /** 回答・ブックマーク・問題が変わったら知らせる（別のタブでの変更も）。戻り値で購読をやめる */

@@ -1,5 +1,5 @@
 import { compareAnswers, type Answer } from '../../domain/learning/Answer';
-import type { AnswerMark } from '../../domain/learning/AnswerMark';
+import { withoutRetracted, type AnswerMark } from '../../domain/learning/AnswerMark';
 import type { Bookmark } from '../../domain/learning/Bookmark';
 import type { LearningRecordData, LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
 import type { QuestionId } from '../../domain/question/QuestionId';
@@ -23,7 +23,7 @@ export class InMemoryLearningRecordRepository implements LearningRecordRepositor
   }
 
   async findAnswers(): Promise<Answer[]> {
-    return [...this.answers.values()].sort(compareAnswers);
+    return withoutRetracted([...this.answers.values()], [...this.marks.values()]).sort(compareAnswers);
   }
 
   async findAnswersOf(id: QuestionId): Promise<Answer[]> {

@@ -8,11 +8,14 @@ export interface AnswerMarkRecord {
   readonly answerId: string;
   readonly questionId: string;
   readonly unsure: boolean;
+  /** 取り消した回答だけが持つ（true）。PR 32 で足した項目で、無ければ取り消していない（足しただけなので版は上げない） */
+  readonly retracted?: true;
   readonly updatedAt: string;
 }
 
 export function answerMarkToRecord(mark: AnswerMark): AnswerMarkRecord {
-  return { answerId: mark.answerId, questionId: mark.questionId, unsure: mark.unsure, updatedAt: mark.updatedAt.toISOString() };
+  const record = { answerId: mark.answerId, questionId: mark.questionId, unsure: mark.unsure, updatedAt: mark.updatedAt.toISOString() };
+  return mark.retracted ? { ...record, retracted: true } : record;
 }
 
 /** レコード → 印。形が違えば CorruptDataError（文言は項目の名前だけ） */
@@ -23,6 +26,7 @@ export function answerMarkFromRecord(raw: unknown): AnswerMark {
     answerId: requireString(raw, 'answerId', path),
     questionId: requireString(raw, 'questionId', path) as QuestionId,
     unsure: requireBoolean(raw, 'unsure', path),
+    retracted: raw.retracted === undefined ? false : requireBoolean(raw, 'retracted', path),
     updatedAt: parseDate(raw, 'updatedAt', path),
   };
   return asCorrupt(path, () => AnswerMark.restore(snapshot));

@@ -978,6 +978,15 @@ button.choice:disabled {
   color: var(--color-text);
 }
 
+/* ［押し間違えたので答え直す］（PR 32）。結果の行のすぐ下に右寄せで控えめに */
+.quiz__retract {
+  align-self: flex-end;
+}
+
+.choice-list:focus {
+  outline: none;
+}
+
 .explanations {
   display: flex;
   flex-direction: column;

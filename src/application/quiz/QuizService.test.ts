@@ -160,6 +160,29 @@ describe('QuizService.start', () => {
     expect((await service.start(testCriteria())).timeBox).toBeNull();
   });
 
+  it('押し間違いを取り消すと、記録に数えず答え直せる。回答の保存は残り、「自信なし」の印は変えない（PR 32）', async () => {
+    const repos = await setup();
+    const { service, records } = repos;
+    const session = await service.start(testCriteria({ subjects: ['GK02'], limit: 1 }));
+    const correct = await correctKeyOf(repos, 'GK02-0001');
+    await service.answer(session.id, (['a', 'b', 'c', 'd'] as const).find((k) => k !== correct)!, 1000, true);
+    expect(await service.countMatching(testCriteria({ status: 'mistakes' }))).toBe(1);
+
+    const retracted = await service.retract(session.id);
+    expect(retracted.currentResult()).toBeNull();
+    expect((await service.activeSession())?.currentResult()).toBeNull();
+    expect(await records.findAnswers()).toEqual([]);
+    expect((await records.findAnswerMarks()).map((m) => [m.unsure, m.retracted])).toEqual([[true, true]]);
+    expect(await service.countMatching(testCriteria({ status: 'unanswered', subjects: ['GK02'] }))).toBe(3);
+
+    await service.answer(session.id, correct, 1000);
+    expect((await records.findAnswers()).map((a) => a.isCorrect)).toEqual([true]);
+    expect(await service.countMatching(testCriteria({ status: 'mistakes' }))).toBe(0);
+    await service.next(session.id);
+    await expect(service.retract(session.id)).rejects.toThrow(DomainError);
+    expect(await records.findAnswers()).toHaveLength(1);
+  });
+
   it('「自信なし」を押して答えると、回答の次に印も保存し、正解でも間違いノート・復習の対象になる（PR 20）', async () => {
     const repos = await setup();
     const { service, records } = repos;
@@ -168,7 +191,7 @@ describe('QuizService.start', () => {
     const result = answered.currentResult();
     expect(result?.kind === 'answered' && result.isCorrect).toBe(true);
     const marks = (await records.findAnswerMarks()).map((m) => m.toSnapshot());
-    expect(marks).toEqual([{ answerId: result?.kind === 'answered' ? result.answerId : '', questionId: 'GK02-0001', unsure: true, updatedAt: START }]);
+    expect(marks).toEqual([{ answerId: result?.kind === 'answered' ? result.answerId : '', questionId: 'GK02-0001', unsure: true, retracted: false, updatedAt: START }]);
     await service.next(session.id);
     await service.answer(session.id, await correctKeyOf(repos, 'GK02-0002'), 1000); // 押さなければ印は保存しない
     expect(await records.findAnswerMarks()).toHaveLength(1);

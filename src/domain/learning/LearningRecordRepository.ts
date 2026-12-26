@@ -19,17 +19,17 @@ export interface LearningRecordRepository {
   addAnswer(answer: Answer): Promise<void>;
   /** まとめて足す（模試の終わり。1つのトランザクションで、知らせるのも1回。同じ ID の回答は置き換え） */
   addAnswers(answers: readonly Answer[]): Promise<void>;
-  /** すべての回答（時刻の順）。数千件の想定なので全件で扱う */
+  /** すべての回答（時刻の順。取り消したものは除く。PR 32）。数千件の想定なので全件で扱う */
   findAnswers(): Promise<Answer[]>;
-  /** その問題の回答（時刻の順） */
+  /** その問題の回答（時刻の順。取り消したものは除く） */
   findAnswersOf(id: QuestionId): Promise<Answer[]>;
   /** すべてのブックマーク（外したものも。問題 ID の順） */
   findBookmarks(): Promise<Bookmark[]>;
   /** ブックマークを保存する（同じ問題のものは置き換え） */
   saveBookmark(bookmark: Bookmark): Promise<void>;
-  /** すべての「自信なし」の印（外したものも。順は決めない） */
+  /** すべての「自信なし」・取り消しの印（外したものも。順は決めない） */
   findAnswerMarks(): Promise<AnswerMark[]>;
-  /** 「自信なし」の印を保存する（同じ回答のものは置き換え） */
+  /** 「自信なし」・取り消しの印を保存する（同じ回答のものは置き換え） */
   saveAnswerMark(mark: AnswerMark): Promise<void>;
   /**
    * すべての回答・ブックマーク・印を置き換える（バックアップの読み込み。design.md 3.7）。

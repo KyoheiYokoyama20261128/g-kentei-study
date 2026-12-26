@@ -38,3 +38,4 @@
 - 2026-12-26 PR 29（科目を混ぜる・ホームの並び）を足した（2.5: `order: 'mixed'`・`quickStartCriteria`・`todayMenuCriteria`。3.3: 版を上げない。5.3: S1 のカードの並び。7章: #29。7.1: 通しのテスト。8.2: Q26。要件の UX）
 - 2026-12-26 PR 30（実力の目安）を足した（2.4: `FirstAttemptStats`・`LearningRecord.first`。2.8: `firstAttempts`。5.3: S12。7章: #30。7.1: 通しのテスト。8.2: Q27。要件の学習診断）
 - 2026-12-26 PR 31（5分だけ解く）を足した（2.5: `shortQuizCriteria`・`QuizSession.timeBox`。3.3: 版を上げない。5.3: S1・S3・S4。7章: #31。7.1: 通しのテスト。8.2: Q28。要件の UX）
+- 2026-12-26 PR 32（押し間違いの取り消し）を足した（2.4: `AnswerMark.retracted`。2.5: `QuizSession.retract`。2.8: `retract`。3.3: 版を上げない。5.3: S3。7章: #32。7.1: 通しのテスト。8.2: Q29。要件の間違いノート）

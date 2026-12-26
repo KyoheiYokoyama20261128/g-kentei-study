@@ -105,6 +105,17 @@ export function describeLearningRecordRepositoryContract(
       expect(snapshots).toEqual([mark('a-1', false, '2026-12-17T04:00:00.000Z').toSnapshot(), mark('a-2', true, '2026-12-17T03:00:00.000Z').toSnapshot()]);
     });
 
+    it('取り消しの印を付けた回答は返さない（印は残る。PR 32）', async () => {
+      const repo = await create();
+      await repo.addAnswer(answerTo(q1, { at: '2026-12-17T03:00:00.000Z', id: 'slip' }));
+      await repo.addAnswer(answerTo(q1, { at: '2026-12-17T03:01:00.000Z', id: 'again' }));
+      expect(await repo.findAnswers()).toHaveLength(2);
+      await repo.saveAnswerMark(AnswerMark.create({ answerId: 'slip', questionId: q1.id, unsure: false, retracted: true, now: new Date('2026-12-17T03:00:30.000Z') }));
+      expect((await repo.findAnswers()).map((a) => a.id)).toEqual(['again']);
+      expect((await repo.findAnswersOf(q1.id)).map((a) => a.id)).toEqual(['again']);
+      expect((await repo.findAnswerMarks()).map((m) => m.retracted)).toEqual([true]);
+    });
+
     it('replaceAll は回答・ブックマーク・印をすべて置き換え、購読者に知らせる', async () => {
       const repo = await create();
       await repo.addAnswer(answerTo(q1, { at: '2026-12-17T03:00:00.000Z', id: 'old' }));
