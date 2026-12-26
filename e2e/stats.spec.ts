@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { fakePdf, importFictionalBooks, setUp } from './support';
+import { fakePdf, importFictionalBooks, NOW, setUp } from './support';
 
 /**
  * 学習診断の通しのテスト（design.md 7.1・7章の14）。架空の教材だけを使う。
@@ -86,6 +86,37 @@ test('答えた分野の正答率と次にやるべき分野が出て、提案�
   await expect(page.getByText('GK01・架空の大分類B・基礎')).toBeVisible();
   await page.getByRole('button', { name: '演習を中断してホームへ' }).click();
   await expect(page.getByRole('link', { name: /続きから/ })).toContainText('基礎・歴史・架空の大分類B・未回答');
+});
+
+test('解き直しで正答率が上がっただけの分野も、初回の正答率から見つけて先に出す（PR 33）', async ({ page }) => {
+  await importFictionalBooks(page, [fakePdf('GK01.pdf', 'fake:GK01')]);
+  await page.getByRole('link', { name: /^GK01/ }).click();
+  await page.getByRole('button', { name: '10問で始める' }).click();
+  // 大分類A の10問を4問正解 → 間違えた6問を解き直して全部正解
+  for (let i = 1; i <= 10; i++) {
+    await expect(heading(page)).toHaveText(`${i} / 10`);
+    await (i <= 4 ? correctChoice(page) : wrongChoice(page)).click();
+    await page.getByRole('button', { name: i < 10 ? '次へ' : '結果を見る' }).click();
+  }
+  // 時計は止めてあるので進める（同じ時刻だと、どちらが初めての回答か決まらない）
+  await page.clock.setFixedTime(new Date(NOW.getTime() + 10 * 60_000));
+  await page.getByRole('button', { name: '間違えた6問をもう一度' }).click();
+  for (let i = 1; i <= 6; i++) {
+    await expect(heading(page)).toHaveText(`${i} / 6`);
+    await correctChoice(page).click();
+    await page.getByRole('button', { name: i < 6 ? '次へ' : '結果を見る' }).click();
+  }
+  await page.getByRole('link', { name: 'ホームへ' }).click();
+
+  // 今の正答率は 100% でも一番上。未回答の多い分野（30問）はその次
+  await page.getByRole('link', { name: /^学習診断/ }).click();
+  await expect(recommendations(page).nth(0)).toContainText('架空の大分類A');
+  await expect(recommendations(page).nth(0)).toContainText('初回の正答率 40%（今は 100%）未回答 20問');
+  await expect(recommendations(page).nth(1)).toContainText('未回答 30問');
+  await page.getByRole('button', { name: 'GK01・架空の大分類Aを解く' }).click();
+  await expect(heading(page)).toHaveText('1 / 10');
+  await page.getByRole('button', { name: '演習を中断してホームへ' }).click();
+  await expect(page.getByRole('link', { name: /続きから/ })).toContainText('基礎・歴史・架空の大分類A・未回答');
 });
 
 test('教材が無ければ取り込みの案内', async ({ page }) => {
