@@ -1,4 +1,5 @@
 import { FINISHED_SESSIONS_KEEP } from '../../config/quiz';
+import { FINAL_REVIEW_DAYS } from '../../config/studyPlan';
 import { SEARCH_MIN_LENGTH, SEARCH_QUIZ_LIMIT } from '../../config/search';
 import { Answer } from '../../domain/learning/Answer';
 import { AnswerMark } from '../../domain/learning/AnswerMark';
@@ -152,9 +153,9 @@ export class QuizService {
     return LearningRecords.from(answers, bookmarks, marks);
   }
 
-  /** 「復習の日が来た問題」の方式と今日（時計の端末ローカルの日付）。試験日があれば予定日を試験日の前日までに詰める（PR 18） */
+  /** 「復習の日が来た問題」の方式と今日（時計の端末ローカルの日付）。試験日があれば、試験日以降になる予定日を仕上げの期間に分けて早める（PR 18・PR 28） */
   private reviewContext(): ReviewContext {
-    return reviewContextFor(this.review, LocalDate.fromDate(this.clock.now()), this.settings.get().examDate);
+    return reviewContextFor(this.review, LocalDate.fromDate(this.clock.now()), this.settings.get().examDate, FINAL_REVIEW_DAYS);
   }
 
   /** 演習・回答・問題が変わったら知らせる（別のタブでの変更も）。戻り値で購読をやめる */

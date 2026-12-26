@@ -2,6 +2,7 @@ import { useEffect, useId, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router';
 import type { BackupSummary } from '../../application/backup/BackupService';
 import type { FontSize } from '../../application/settings/SettingsStore';
+import { FINAL_REVIEW_DAYS } from '../../config/studyPlan';
 import { SUBJECT_NAMES } from '../../config/subjects';
 import type { ImportedPack } from '../../domain/question/ImportedPack';
 import { nextPackCode } from '../../domain/question/questionPack';
@@ -144,7 +145,7 @@ function ExamDateSection() {
         </div>
         <p id={noteId} className="settings-row settings-row--muted">
           {examDate === null && '未設定です。欄をタップして日付を選ぶと、'}
-          ホームに、試験までの日数と今日の目標（未回答の問題の数 ÷ 残りの日数）を出します。
+          ホームに、試験までの日数と今日の目標（新しく解く問題の数）を出します。試験の直前{FINAL_REVIEW_DAYS}日は復習に使えるよう、新しい問題を早めに解き終える配分にします。
         </p>
       </div>
     </section>

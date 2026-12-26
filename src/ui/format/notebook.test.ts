@@ -12,6 +12,8 @@ import {
   NOTEBOOK_TAB_NAMES,
   NOTEBOOK_TABS,
   notebookTabOf,
+  confirmRuleText,
+  examDateRuleText,
   reviewRuleText,
   streakText,
 } from './notebook';
@@ -49,6 +51,11 @@ describe('復習（復習の日・間違いノート・ブックマーク）の�
     expect(reviewRuleText([1, 3, 7, 14, 30])).toBe('間違えた問題は翌日に復習の日が来ます。予定日以降に正解するたびに 3・7・14・30日後へ延び、最後まで正解すると外れます。');
     expect(reviewRuleText([2, 5])).toBe('間違えた問題は2日後に復習の日が来ます。予定日以降に正解するたびに 5日後へ延び、最後まで正解すると外れます。');
     expect(reviewRuleText([1])).toBe('間違えた問題は翌日に復習の日が来ます。予定日以降に正解すると外れます。');
+  });
+
+  it('一度も間違えていない問題の確認と、試験日に合わせる決まりは日数から作る（PR 28）', () => {
+    expect(confirmRuleText(21)).toBe('一度も間違えていない問題も、初めて正解した日の21日後に1回だけ確認します。');
+    expect(examDateRuleText(10)).toBe('試験日を設定していれば、間違えたことのある問題を試験の直前10日にもう一度解けるよう、予定日を分けて早めます。');
   });
 
   it('連続正解は最新から数えた数と、外れるまでの数', () => {

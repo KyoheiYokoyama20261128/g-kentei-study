@@ -67,7 +67,7 @@ function paceText(pacePerDay: number): string {
  */
 export function lapHomeLine(forecast: LapForecast | null, windowDays: number): string | null {
   if (forecast?.kind !== 'progress' || forecast.exam === null) return null;
-  if (forecast.finishOn === null) return `直近${windowDays}日は新しい問題を解いていません。1周には1日 ${forecast.exam.requiredPerDay}問が必要です`;
+  if (forecast.finishOn === null) return `直近${windowDays}日は新しい問題を解いていません。試験までに1周するには1日 ${forecast.exam.requiredPerDay}問が必要です`;
   if (forecast.exam.onTrack) return `このペースなら ${monthDayText(forecast.finishOn)}ごろに1周（間に合います）`;
   return `このままだと ${monthDayText(forecast.finishOn)}ごろに1周。1日あと ${forecast.exam.extraPerDay}問で間に合います`;
 }

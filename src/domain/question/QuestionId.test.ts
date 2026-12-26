@@ -23,6 +23,15 @@ describe('QuestionId', () => {
     expect(QuestionId.isValid('GK01-0001')).toBe(true);
   });
 
+  it('spreadIndex: 組は ID だけで決まり、1冊の続いた番号は均等に分かれる。科目ごとに始まりがずれる', () => {
+    const counts = new Array<number>(10).fill(0);
+    for (let n = 1; n <= 150; n++) counts[QuestionId.spreadIndex(QuestionId.of('GK02', n), 10)]! += 1;
+    expect(counts).toEqual(new Array(10).fill(15));
+    expect(QuestionId.spreadIndex(QuestionId.of('GK02', 3), 10)).toBe(7);
+    expect(QuestionId.spreadIndex(QuestionId.of('GK03', 3), 10)).toBe(8);
+    expect(QuestionId.spreadIndex(QuestionId.parse('T1-0001'), 1)).toBe(0);
+  });
+
   it('科目と番号を取り出せる', () => {
     const id = QuestionId.parse('GK03-0042');
     expect(QuestionId.subjectOf(id)).toBe('GK03');

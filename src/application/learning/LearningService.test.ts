@@ -71,14 +71,16 @@ describe('LearningService', () => {
     expect(await service.dueForReview(LocalDate.of(2026, 12, 18), null)).toEqual([]);
   });
 
-  it('dueForReview: 試験日があれば、予定日を試験日の前日までに詰める', async () => {
+  it('dueForReview: 試験日があれば、試験日以降になる予定日を仕上げの期間に早める（PR 28）', async () => {
     const { service, records, book } = await setup();
     const [q1] = book.questions;
     await records.addAnswer(answerTo(q1!, { at: '2026-12-10T10:00:00+09:00', correct: false }));
-    await records.addAnswer(answerTo(q1!, { at: '2026-12-11T10:00:00+09:00', correct: true })); // もとの予定日 12/14
-    expect(await service.dueForReview(LocalDate.of(2026, 12, 12), null)).toEqual([]);
-    const due = await service.dueForReview(LocalDate.of(2026, 12, 12), LocalDate.of(2026, 12, 13));
-    expect(due.map((e) => [e.question.id, e.dueOn.toString()])).toEqual([['GK02-0001', '2026-12-12']]);
+    for (const day of ['11', '14', '21']) await records.addAnswer(answerTo(q1!, { at: `2026-12-${day}T10:00:00+09:00`, correct: true }));
+    // もとの予定日は 1/4。試験日 1/4 なら仕上げの期間は 12/25〜1/3 で、GK02-0001 は 12/30
+    const today = LocalDate.of(2026, 12, 30);
+    expect(await service.dueForReview(today, null)).toEqual([]);
+    const due = await service.dueForReview(today, LocalDate.of(2027, 1, 4));
+    expect(due.map((e) => [e.question.id, e.dueOn.toString()])).toEqual([['GK02-0001', '2026-12-30']]);
   });
 
   it('calendar: 回答の日ごとの数と続いた日数（取り込みを消した科目の回答も数える）', async () => {
@@ -177,7 +179,7 @@ describe('LearningService', () => {
     expect(notebook.bookmarks.map((e) => e.question.id)).toEqual([q2!.id]);
   });
 
-  it('todayGoal: いま取り込んである問題のうち、今日の0時の時点で未回答の数 ÷ 残りの日数（今日はじめて答えた数は「済」）', async () => {
+  it('todayGoal: いま取り込んである問題のうち、今日の0時の時点で未回答の数 ÷ 新しい問題を解く日数（今日はじめて答えた数は「済」）', async () => {
     const { service, records, book } = await setup();
     const [q1, q2] = book.questions;
     await records.addAnswer(answerTo(q1!, { at: '2026-12-16T09:00:00+09:00' })); // 昨日

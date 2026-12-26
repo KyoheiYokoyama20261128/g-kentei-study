@@ -47,11 +47,11 @@ test('直近7日のペースから1周する日を見込み、試験日に間に
 
   // 試験日 12/20（残り 10日）。まだペースが無いので、必要な問題数だけ（150 ÷ 10 = 15問）
   await setExamDate(page, '2026-12-20');
-  await expect(lapLine(page)).toHaveText('直近7日は新しい問題を解いていません。1周には1日 15問が必要です');
+  await expect(lapLine(page)).toHaveText('直近7日は新しい問題を解いていません。試験までに1周するには1日 15問が必要です');
 
   // 今日 7問に答えても、今日の分はペースに入れない
   await answer(page, 7);
-  await expect(lapLine(page)).toHaveText('直近7日は新しい問題を解いていません。1周には1日 15問が必要です');
+  await expect(lapLine(page)).toHaveText('直近7日は新しい問題を解いていません。試験までに1周するには1日 15問が必要です');
 
   // 翌朝: ペースは 7問 ÷ 7日 = 1日 1問。残り 143問は 5/2ごろ。試験日の前日までの 9日で 1日 16問（あと 15問）
   await page.clock.setFixedTime(new Date('2026-12-11T07:00:00+09:00'));

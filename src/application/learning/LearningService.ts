@@ -1,5 +1,5 @@
 import { CALENDAR_WEEKS } from '../../config/calendar';
-import { LAP_PACE_WINDOW_DAYS } from '../../config/studyPlan';
+import { FINAL_REVIEW_DAYS, LAP_PACE_WINDOW_DAYS } from '../../config/studyPlan';
 import { DIAGNOSIS_RULES } from '../../config/diagnosisRules';
 import { AnswerMark } from '../../domain/learning/AnswerMark';
 import { Bookmark } from '../../domain/learning/Bookmark';
@@ -55,7 +55,7 @@ export class LearningService {
    */
   async todayGoal(examDate: LocalDate, today: LocalDate): Promise<TodayGoal> {
     const [questions, answers] = await Promise.all([this.questions.findAll(), this.records.findAnswers()]);
-    return StudyPlan.of(examDate).todayGoal(
+    return StudyPlan.of(examDate, FINAL_REVIEW_DAYS).todayGoal(
       today,
       questions.map((q) => q.id),
       LearningRecords.from(answers),
@@ -79,11 +79,11 @@ export class LearningService {
 
   /**
    * 復習の日が来た問題（ホームの「今日の復習」・S8 の復習の日のタブ。いまある問題だけ。科目 → 番号の順）。
-   * 今日は画面（useNow。0時で切り替わる）から、試験日は設定から受け取る（試験日があれば予定日を試験日の前日までに詰める。PR 18）
+   * 今日は画面（useNow。0時で切り替わる）から、試験日は設定から受け取る（試験日があれば、試験日以降になる予定日を仕上げの期間に分けて早める。PR 18・PR 28）
    */
   async dueForReview(today: LocalDate, examDate: LocalDate | null): Promise<ReviewEntry[]> {
     const [questions, records] = await Promise.all([this.questions.findAll(), this.allRecords()]);
-    return dueForReview(questions, records, reviewContextFor(this.review, today, examDate));
+    return dueForReview(questions, records, reviewContextFor(this.review, today, examDate, FINAL_REVIEW_DAYS));
   }
 
   /**

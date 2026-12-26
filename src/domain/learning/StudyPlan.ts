@@ -10,7 +10,7 @@ export type TodayGoal =
       readonly daysLeft: number;
       /** 今日の0時の時点で未回答だった問題の数（design.md 8.2 Q11） */
       readonly remainingAtStartOfDay: number;
-      /** 今日の目標の問題数（`ceil(remainingAtStartOfDay ÷ daysLeft)`。未回答が無ければ 0） */
+      /** 今日の目標の問題数（`ceil(remainingAtStartOfDay ÷ freshDays(daysLeft))`。未回答が無ければ 0） */
       readonly target: number;
       /** 今日はじめて答えた問題の数（済） */
       readonly done: number;
@@ -46,14 +46,27 @@ export function todayMenu(goal: TodayGoal | null, dueCount: number): TodayMenu |
 }
 
 /**
+ * 新しい問題を解く日数（今日を含む。design.md 2.4。PR 28・8.2 Q25）。仕上げの期間（試験日の前日までの finalDays 日間）は
+ * 復習に使うので除く。試験日が近くて残りが少ないときは、1日の目標が急に増えないよう、残りの日数の半分（切り上げ）より
+ * 少なくしない（目標は、残りの日数で割ったときの2倍まで）。daysLeft は 1 以上
+ */
+export function freshDays(daysLeft: number, finalDays: number): number {
+  return Math.max(daysLeft - finalDays, Math.ceil(daysLeft / 2));
+}
+
+/**
  * 試験日までの日数と今日の目標（design.md 2.4）。試験日は設定（端末ローカルの年月日）から作り、保存はしない。
  * 目標は今日の0時の時点で数えるので、今日答えた分で目標は下がらない（「済」が増える）
  */
 export class StudyPlan {
-  private constructor(readonly examDate: LocalDate) {}
+  private constructor(
+    readonly examDate: LocalDate,
+    /** 仕上げの期間（試験日の前日までの、復習に使う日数） */
+    readonly finalDays: number,
+  ) {}
 
-  static of(examDate: LocalDate): StudyPlan {
-    return new StudyPlan(examDate);
+  static of(examDate: LocalDate, finalDays: number): StudyPlan {
+    return new StudyPlan(examDate, finalDays);
   }
 
   /** 今日から試験日の前日までの日数（試験日の前日なら 1、当日は 0、過ぎていれば負） */
@@ -79,6 +92,6 @@ export class StudyPlan {
       // 端末の時計が戻った（初めて答えた日が今日より後）ときも、今日の分として数える
       if (first !== null) done++;
     }
-    return { kind: 'goal', daysLeft, remainingAtStartOfDay, target: Math.ceil(remainingAtStartOfDay / daysLeft), done };
+    return { kind: 'goal', daysLeft, remainingAtStartOfDay, target: Math.ceil(remainingAtStartOfDay / freshDays(daysLeft, this.finalDays)), done };
   }
 }

@@ -100,3 +100,27 @@ test('出題条件の対象で「復習の日が来た問題」を選べる', as
   // ホームの「続きから」は対象の名前で
   await expect(page.getByRole('link', { name: /続きから/ })).toContainText('復習の日');
 });
+
+test('一度も間違えていない問題は、21日後に1回だけ確認に出る（PR 28）', async ({ page }) => {
+  await page.getByRole('button', { name: '始める' }).click();
+  await correctChoice(page).click();
+  await expect(page.getByRole('status')).toHaveText(/正解/);
+  await page.getByRole('button', { name: '演習を中断してホームへ' }).click();
+  await goToDay(page, '2026-12-30');
+  await expect(dueLink(page)).toContainText('0問');
+
+  await goToDay(page, '2026-12-31');
+  await expect(dueLink(page)).toContainText('1問');
+  await dueLink(page).click();
+  await expect(page.getByText('一度も間違えていない問題も、初めて正解した日の21日後に1回だけ確認します。')).toBeVisible();
+  await page.getByRole('button', { name: '1問を解く' }).click();
+  await page.getByRole('dialog', { name: '新しく始めますか？' }).getByRole('button', { name: '始める' }).click();
+  await correctChoice(page).click();
+  await page.getByRole('button', { name: '結果を見る' }).click();
+  await page.getByRole('link', { name: 'ホームへ' }).click();
+  await expect(dueLink(page)).toContainText('0問');
+
+  // 確認が済んだら、もう出ない
+  await goToDay(page, '2027-03-31');
+  await expect(dueLink(page)).toContainText('0問');
+});

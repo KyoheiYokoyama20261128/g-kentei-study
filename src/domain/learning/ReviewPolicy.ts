@@ -1,4 +1,5 @@
 import type { Question } from '../question/Question';
+import { QuestionId } from '../question/QuestionId';
 import { LocalDate } from '../shared/LocalDate';
 import { ValidationError } from '../shared/errors';
 import type { LearningRecord } from './LearningRecord';
@@ -9,7 +10,7 @@ import type { LearningRecords } from './LearningRecords';
  * 方式を変えるときはこのインターフェースの実装を差し替える（記録の形は変わらない）
  */
 export interface ReviewPolicy {
-  /** 次に復習する日。対象外（一度も間違えていない）・卒業済みなら null */
+  /** 次に復習する日。対象外（答えていないなど）・終わったものなら null */
   dueOn(record: LearningRecord): LocalDate | null;
 }
 
@@ -17,20 +18,28 @@ export interface ReviewPolicy {
  * 既定の方式: 間違えたら（「自信なし」の印を付けた正解も）段階 0（intervals[0] 日後。既定は翌日）。予定日以降に正解したら次の段階
  * （その日から intervals[段階] 日後）。予定日より前の正解は段階を変えない（ほかの演習でたまたま解いた分で先に進めない）。
  * 最後の段階を過ぎたら復習を終える（null）。また間違えたら段階 0 に戻る。
- * 対象は一度でも間違えた問題だけ（8.2 Q8）。日付は端末ローカルのタイムゾーンで数える
+ * 一度も間違えていない問題は、初めて正解した日から confirmAfterDays 日後に1回だけ確認する（PR 28。8.2 Q25）。
+ * その日以降に正解したら終わり、間違えたら段階 0 から。confirmAfterDays が null なら対象にしない。
+ * 日付は端末ローカルのタイムゾーンで数える
  */
 export class IntervalReviewPolicy implements ReviewPolicy {
   private readonly intervals: readonly number[];
+  private readonly confirmAfterDays: number | null;
 
-  constructor(intervals: readonly number[]) {
+  constructor(intervals: readonly number[], confirmAfterDays: number | null = null) {
     if (intervals.length === 0) throw new ValidationError('intervals', '復習の間隔が空です');
     for (const days of intervals) {
       if (!Number.isInteger(days) || days < 1) throw new ValidationError('intervals', `復習の間隔は1以上の整数です（${days}）`);
     }
+    if (confirmAfterDays !== null && (!Number.isInteger(confirmAfterDays) || confirmAfterDays < 1)) {
+      throw new ValidationError('confirmAfterDays', `確認までの日数は1以上の整数です（${confirmAfterDays}）`);
+    }
     this.intervals = Object.freeze([...intervals]);
+    this.confirmAfterDays = confirmAfterDays;
   }
 
   dueOn(record: LearningRecord): LocalDate | null {
+    if (!record.hasMistake()) return this.confirmOn(record);
     let stage = -1; // -1 は復習の対象でない（まだ間違えていない・卒業した）
     let due: LocalDate | null = null;
     for (const answer of record.answers) {
@@ -47,6 +56,15 @@ export class IntervalReviewPolicy implements ReviewPolicy {
     }
     return due;
   }
+
+  /** 一度も間違えていない問題を確認する日（初めて正解した日から数える。その日以降に答えていれば確認済みで null） */
+  private confirmOn(record: LearningRecord): LocalDate | null {
+    const first = record.firstAnsweredAt();
+    if (first === null || this.confirmAfterDays === null) return null;
+    const due = LocalDate.fromDate(first).plusDays(this.confirmAfterDays);
+    const confirmed = record.answers.some((answer) => LocalDate.fromDate(answer.answeredAt).compareTo(due) >= 0);
+    return confirmed ? null : due;
+  }
 }
 
 /** 復習の日が来たか（予定日が今日以前） */
@@ -62,33 +80,37 @@ export interface ReviewContext {
 }
 
 /**
- * 試験日に合わせた方式（design.md 2.4。PR 18）: もとの方式の予定日が試験日以降になるなら、試験日の前日に詰める
- * （試験の前にもう一度解けるように）。最後に答えた日が試験日の前日以降なら詰めない（前日に解いた問題が同じ日にまた出ないように）
+ * 試験日に合わせた方式（design.md 2.4。PR 18・PR 28）: 間違えたことのある問題の予定日が試験日以降になるなら、
+ * 仕上げの期間（試験日の前日までの finalDays 日間）のどこかに早める（試験の前にもう一度解けるように）。
+ * 前日に集まらないよう、日は問題 ID から決めて均等に分ける（何度計算しても同じ日）。
+ * 仕上げの期間に入ってから答えた問題は早めない（もう一度解けているので）。一度も間違えていない問題の確認も早めない
  */
 export class ExamDateReviewPolicy implements ReviewPolicy {
   constructor(
     private readonly base: ReviewPolicy,
     private readonly examDate: LocalDate,
-  ) {}
+    private readonly finalDays: number,
+  ) {
+    if (!Number.isInteger(finalDays) || finalDays < 1) throw new ValidationError('finalDays', `仕上げの期間は1以上の整数です（${finalDays}）`);
+  }
 
   dueOn(record: LearningRecord): LocalDate | null {
     const due = this.base.dueOn(record);
-    if (due === null) return null;
-    const lastDay = this.examDate.plusDays(-1);
-    if (due.compareTo(lastDay) <= 0) return due;
+    if (due === null || due.compareTo(this.examDate) < 0 || !record.hasMistake()) return due;
+    const start = this.examDate.plusDays(-this.finalDays);
     const latest = record.latest();
-    if (latest === null || LocalDate.fromDate(latest.answeredAt).compareTo(lastDay) >= 0) return due;
-    return lastDay;
+    if (latest === null || LocalDate.fromDate(latest.answeredAt).compareTo(start) >= 0) return due;
+    return start.plusDays(QuestionId.spreadIndex(record.questionId, this.finalDays));
   }
 }
 
 /**
  * 今日と試験日から、復習の日を決める方式と今日（design.md 2.4。PR 18）。試験日があり、今日が試験日より前なら
- * `ExamDateReviewPolicy` で詰める。試験日が無い・当日・過ぎた後は、もとの方式のまま
+ * `ExamDateReviewPolicy` で早める。試験日が無い・当日・過ぎた後は、もとの方式のまま
  */
-export function reviewContextFor(policy: ReviewPolicy, today: LocalDate, examDate: LocalDate | null): ReviewContext {
+export function reviewContextFor(policy: ReviewPolicy, today: LocalDate, examDate: LocalDate | null, finalDays: number): ReviewContext {
   if (examDate === null || today.compareTo(examDate) >= 0) return { policy, today };
-  return { policy: new ExamDateReviewPolicy(policy, examDate), today };
+  return { policy: new ExamDateReviewPolicy(policy, examDate, finalDays), today };
 }
 
 /** 復習の日が来た問題の1行（問題・記録・予定日） */

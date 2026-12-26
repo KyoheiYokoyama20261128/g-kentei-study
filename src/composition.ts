@@ -8,7 +8,7 @@ import { SkippedRecordsService } from './application/learning/SkippedRecordsServ
 import { QuizService } from './application/quiz/QuizService';
 import { SerialExecutor } from './application/SerialExecutor';
 import type { SettingsStore } from './application/settings/SettingsStore';
-import { REVIEW_INTERVALS_DAYS } from './config/reviewIntervals';
+import { CONFIRM_AFTER_DAYS, REVIEW_INTERVALS_DAYS } from './config/reviewIntervals';
 import type { MockExamRepository } from './domain/exam/MockExamRepository';
 import type { LearningRecordRepository } from './domain/learning/LearningRecordRepository';
 import type { EasyExplanationRepository } from './domain/question/EasyExplanationRepository';
@@ -113,7 +113,7 @@ export function createServices(options: CreateServicesOptions = {}): Services {
   const ids = options.ids ?? new UuidGenerator();
   const random = options.random ?? new MathRandom();
   // 間隔をあけた復習の予定の決め方（演習の「復習の日が来た問題」とホームの今日の復習で同じものを使う。design.md 2.4）
-  const review = new IntervalReviewPolicy(REVIEW_INTERVALS_DAYS);
+  const review = new IntervalReviewPolicy(REVIEW_INTERVALS_DAYS, CONFIRM_AFTER_DAYS);
   return {
     textbookImport: new TextbookImportService(reader, questions, clock, serial),
     easyExplanations: new EasyExplanationService(easyExplanations, questions, clock, serial),

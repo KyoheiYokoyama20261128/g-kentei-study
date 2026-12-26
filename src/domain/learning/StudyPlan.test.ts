@@ -3,12 +3,12 @@ import { answerTo } from '../../testing/answers';
 import { fictionalQuestionModel } from '../../testing/fictionalTextbook';
 import { LocalDate } from '../shared/LocalDate';
 import { LearningRecords } from './LearningRecords';
-import { isTodayGoalMet, StudyPlan, todayMenu } from './StudyPlan';
+import { freshDays, isTodayGoalMet, StudyPlan, todayMenu } from './StudyPlan';
 
 // テストは TZ=Asia/Tokyo で実行される
 const questions = Array.from({ length: 10 }, (_, i) => fictionalQuestionModel('GK01', i + 1));
 const ids = questions.map((q) => q.id);
-const plan = StudyPlan.of(LocalDate.of(2027, 3, 1));
+const plan = StudyPlan.of(LocalDate.of(2027, 3, 1), 10);
 const today = LocalDate.of(2027, 2, 25);
 
 describe('StudyPlan.daysLeft', () => {
@@ -24,10 +24,30 @@ describe('StudyPlan.daysLeft', () => {
   });
 });
 
+describe('freshDays（PR 28）', () => {
+  it('仕上げの期間を除いた日数。試験日が近いときは残りの日数の半分（切り上げ）より少なくしない', () => {
+    expect(freshDays(60, 10)).toBe(50);
+    expect(freshDays(21, 10)).toBe(11);
+    expect([20, 19, 11, 10, 3, 2, 1].map((days) => freshDays(days, 10))).toEqual([10, 10, 6, 5, 2, 1, 1]);
+  });
+
+  it('日が進んでも、目標どおりに解いていれば目標が急に増えない（仕上げの期間に入る前後も）', () => {
+    let remaining = 900;
+    let previous = Infinity;
+    for (let days = 60; days >= 1; days--) {
+      const target = Math.ceil(remaining / freshDays(days, 10));
+      expect(target).toBeLessThanOrEqual(previous + 1);
+      previous = target;
+      remaining -= target;
+    }
+    expect(remaining).toBe(0);
+  });
+});
+
 describe('StudyPlan.todayGoal', () => {
-  it('答えていなければ、問題の数 ÷ 残りの日数（切り上げ）', () => {
+  it('答えていなければ、問題の数 ÷ 新しい問題を解く日数（切り上げ。残り 4日なら 2日）', () => {
     const goal = plan.todayGoal(today, ids, LearningRecords.from([]));
-    expect(goal).toEqual({ kind: 'goal', daysLeft: 4, remainingAtStartOfDay: 10, target: 3, done: 0 });
+    expect(goal).toEqual({ kind: 'goal', daysLeft: 4, remainingAtStartOfDay: 10, target: 5, done: 0 });
   });
 
   it('昨日までに答えた問題は除き、今日はじめて答えた問題は「済」にする（今日答えても目標は下がらない）', () => {
@@ -45,7 +65,7 @@ describe('StudyPlan.todayGoal', () => {
       answerTo(questions[4]!, { at: '2027-02-25T09:05:00+09:00' }),
     ];
     const goal = plan.todayGoal(today, ids, LearningRecords.from(answers));
-    expect(goal).toEqual({ kind: 'goal', daysLeft: 4, remainingAtStartOfDay: 7, target: 2, done: 2 });
+    expect(goal).toEqual({ kind: 'goal', daysLeft: 4, remainingAtStartOfDay: 7, target: 4, done: 2 });
   });
 
   it('今日の判定は端末ローカルの0時（UTC の日付ではない）', () => {
@@ -64,6 +84,12 @@ describe('StudyPlan.todayGoal', () => {
     const answers = [answerTo(other, { at: '2027-02-25T09:00:00+09:00' }), answerTo(questions[0]!, { at: '2027-02-25T09:00:00+09:00' })];
     const goal = plan.todayGoal(today, [ids[0]!, ids[0]!, ids[1]!], LearningRecords.from(answers));
     expect(goal).toEqual({ kind: 'goal', daysLeft: 4, remainingAtStartOfDay: 2, target: 1, done: 1 });
+  });
+
+  it('仕上げの期間より前は、その期間を除いた日数で割る（PR 28）', () => {
+    // 1/28 → 試験日の前日まで 32日。仕上げの 10日を除いた 22日で割る
+    const many = Array.from({ length: 150 }, (_, i) => fictionalQuestionModel('GK02', i + 1).id);
+    expect(plan.todayGoal(LocalDate.of(2027, 1, 28), many, LearningRecords.from([]))).toMatchObject({ daysLeft: 32, target: 7 });
   });
 
   it('試験日の前日は残りをすべて目標にする', () => {
