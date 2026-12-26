@@ -78,6 +78,19 @@ test('ホーム（今日のメニュー・バックアップの知らせ。PR 18
   await expectAccessible(page, 'ホーム（今日のメニュー・バックアップの知らせ）');
 });
 
+test('5分だけ解く（PR 31）', async ({ page }) => {
+  await importFictionalBooks(page, [fakePdf('first.pdf', 'fake:GK01')]);
+  await page.getByRole('button', { name: '5分だけ解く' }).click();
+  await expect(heading(page)).toHaveText('1問目・あと約5分');
+  await expectAccessible(page, '5分だけ解く');
+  for (const minute of [2, 4, 6]) {
+    await page.clock.setFixedTime(new Date(Date.UTC(2026, 11, 10, 11, minute)));
+    await page.getByRole('button', { name: 'とばす' }).click();
+  }
+  await expect(page.getByText('5分たちました。おつかれさまでした')).toBeVisible();
+  await expectAccessible(page, '5分だけ解くの結果');
+});
+
 test('学習カレンダー（PR 19）', async ({ page }) => {
   await importFictionalBooks(page, [fakePdf('first.pdf', 'fake:GK01')]);
   await page.getByRole('button', { name: '始める' }).click();

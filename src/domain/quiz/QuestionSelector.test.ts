@@ -10,7 +10,7 @@ import { LocalDate } from '../shared/LocalDate';
 import type { Question } from '../question/Question';
 import { QuestionId } from '../question/QuestionId';
 import { countMatching, selectQuestions } from './QuestionSelector';
-import { minorCategoryCriteria, quizCriteria, type QuizCriteriaParams } from './QuizCriteria';
+import { minorCategoryCriteria, quizCriteria, shortQuizCriteria, type QuizCriteriaParams } from './QuizCriteria';
 
 // 架空の問題: GK01 と GK02 を 10問ずつ（難易度は番号で決まる: 1〜3 基礎・4〜8 標準・9〜10 応用）
 const questions: Question[] = (['GK02', 'GK01'] as const).flatMap((subject) =>
@@ -196,6 +196,14 @@ describe('selectQuestions', () => {
     const records = LearningRecords.from(['GK01-0001', 'GK01-0002', 'GK02-0001'].map((id) => answerTo(q(id), { at: '2026-12-01T10:00:00+09:00', correct: false })));
     const ids = selectQuestions(questions, records, criteria({ status: 'today', order: 'mixed', limit: 5 }), new SeededRandom(), REVIEW);
     expect(numbersOf(ids)).toBe('GK01-0001 GK02-0001 GK01-0002 GK02-0002 GK01-0003');
+  });
+
+  it('5分だけ解く（PR 31）は今日のメニューと同じ選び方・並び方', () => {
+    const q = (id: string) => questions.find((x) => x.id === id)!;
+    const records = LearningRecords.from([answerTo(q('GK02-0005'), { at: '2026-12-01T10:00:00+09:00', correct: false }), answerTo(q('GK01-0001'), { at: '2026-12-01T10:00:00+09:00' })]);
+    const ids = selectQuestions(questions, records, shortQuizCriteria(4), new SeededRandom(), REVIEW);
+    expect(numbersOf(ids)).toBe('GK02-0005 GK01-0002 GK02-0001 GK01-0003');
+    expect(countMatching(questions, records, shortQuizCriteria(4), REVIEW)).toBe(19);
   });
 
   it('問題数が条件に合う数より多ければ、合う数だけ', () => {

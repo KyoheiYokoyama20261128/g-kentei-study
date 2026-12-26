@@ -1,3 +1,4 @@
+import { SHORT_QUIZ_MINUTES } from '../../config/quiz';
 import { SUBJECT_SHORT_NAMES } from '../../config/subjects';
 import type { SkippedRecordsReport } from '../../application/learning/SkippedRecordsService';
 import type { BackupReminder } from '../../domain/learning/BackupReminder';
@@ -35,6 +36,11 @@ export function todayMenuText(menu: TodayMenu): string {
   if (menu.review > 0) parts.push(`復習 ${menu.review}問`);
   if (menu.fresh > 0) parts.push(`新しい問題 ${menu.fresh}問`);
   return parts.join('＋');
+}
+
+/** ［5分だけ解く］の説明（PR 31） */
+export function shortQuizNote(): string {
+  return `${SHORT_QUIZ_MINUTES}分だけ解く: 復習を先に出し、${SHORT_QUIZ_MINUTES}分たったところで終わります。`;
 }
 
 /** バックアップの知らせ（設定へのリンクの文。PR 18） */

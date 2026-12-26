@@ -1,4 +1,4 @@
-import { FINISHED_SESSIONS_KEEP } from '../../config/quiz';
+import { FINISHED_SESSIONS_KEEP, SHORT_QUIZ_MINUTES } from '../../config/quiz';
 import { FINAL_REVIEW_DAYS } from '../../config/studyPlan';
 import { SEARCH_MIN_LENGTH, SEARCH_QUIZ_LIMIT } from '../../config/search';
 import { Answer } from '../../domain/learning/Answer';
@@ -51,13 +51,13 @@ export class QuizService {
   /**
    * 選んで始める。選択肢の表示の順は設定（シャッフル）で決めて保存する（再開しても同じ順）。
    * 途中の演習があれば終わったものにする（答えた分は回答として記録済み）。終わった演習は新しい順に残す数だけ残す。
-   * 条件に合う問題が無ければ ValidationError
+   * 「5分だけ解く」（対象が 'short'）は時間で区切る（PR 31）。条件に合う問題が無ければ ValidationError
    */
   start(criteria: QuizCriteria): Promise<QuizSession> {
     return this.serial.run(async () => {
       const [questions, records] = await Promise.all([this.questions.findAll(), this.learningRecords()]);
       const questionIds = selectQuestions(questions, records, criteria, this.random, this.reviewContext());
-      return this.begin(criteria, questionIds, null);
+      return this.begin(criteria, questionIds, null, criteria.status === 'short' ? SHORT_QUIZ_MINUTES * 60_000 : null);
     });
   }
 
@@ -81,7 +81,7 @@ export class QuizService {
 
   /**
    * 結果の画面から、その演習で間違えた問題・とばした問題だけをもう一度（出題の順は元の演習のまま。
-   * 選択肢の表示の順は設定で決め直す）。問題が無い（取り込みを消した科目だけ）なら ValidationError
+   * 選択肢の表示の順は設定で決め直す。元が「5分だけ解く」でも時間では区切らない）。問題が無い（取り込みを消した科目だけ）なら ValidationError
    */
   retry(sessionId: string, which: RetryOrigin['which']): Promise<QuizSession> {
     return this.serial.run(async () => {
@@ -170,13 +170,14 @@ export class QuizService {
    * 新しい演習を保存する（serial の中で呼ぶ）。選択肢の表示の順は設定（シャッフル）で決める。
    * 途中の演習があれば終わったものにし、終わった演習は新しい順に残す数だけ残す
    */
-  private async begin(criteria: QuizCriteria, questionIds: readonly QuestionId[], retryOf: RetryOrigin | null): Promise<QuizSession> {
+  private async begin(criteria: QuizCriteria, questionIds: readonly QuestionId[], retryOf: RetryOrigin | null, timeLimitMs: number | null = null): Promise<QuizSession> {
     const shuffle = this.settings.get().shuffleChoices;
     const now = this.clock.now();
     const session = QuizSession.start({
       id: this.ids.generate(),
       criteria,
       retryOf,
+      timeLimitMs,
       questionIds,
       choiceOrders: questionIds.map(() => (shuffle ? ChoiceOrder.shuffled(this.random) : ChoiceOrder.identity())),
       now,

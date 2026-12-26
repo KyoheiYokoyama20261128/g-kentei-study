@@ -66,6 +66,8 @@ export function HomePage() {
       return {
         active,
         activeExam,
+        // 「5分だけ解く」で出す問題（復習の日が来た問題・未回答）があるか
+        hasShort: unanswered + due.length > 0,
         quickStart: quickStartCriteria({ unanswered, due: due.length }, recommendations[0]?.criteria ?? null, QUICK_START_LIMIT),
         // 途中の演習が今日始めた今日のメニューなら、続きからで続ける（もう一度始めるカードは出さない。昨日の分なら出す）
         menu: active?.isTodayMenuStartedOn(day) === true ? null : todayMenu(goal, due.length),
@@ -154,7 +156,13 @@ export function HomePage() {
           <>
             {quizState.data.active !== null && <ContinueCard session={quizState.data.active} />}
             {quizState.data.menu !== null && <TodayMenuCard menu={quizState.data.menu} />}
-            {quizState.data.active === null && <QuickStartCard criteria={quizState.data.quickStart} secondary={quizState.data.menu !== null} />}
+            {quizState.data.active === null && (
+              <QuickStartCard
+                criteria={quizState.data.quickStart}
+                secondary={quizState.data.menu !== null}
+                short={quizState.data.menu === null && quizState.data.hasShort}
+              />
+            )}
           </>
         )}
         {hasBooks && quizState.status === 'error' && <LoadError error={quizState.error} />}

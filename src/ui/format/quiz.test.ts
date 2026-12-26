@@ -18,10 +18,13 @@ import {
   questionCountLabel,
   positionText,
   questionMetaText,
+  quizProgress,
+  quizTitle,
   resultSummary,
   retryLabel,
   sessionTitle,
   sourceLabelText,
+  timeUpText,
   verdict,
 } from './quiz';
 
@@ -37,6 +40,7 @@ describe('criteriaText / sessionTitle', () => {
     expect(criteriaText(testCriteria({ subjects: ['GK03'], status: 'bookmarked' }))).toBe('DL基礎・ブックマーク');
     expect(criteriaText(testCriteria({ status: 'due' }))).toBe('全科目・復習の日');
     expect(criteriaText(testCriteria({ status: 'today', limit: 15 }))).toBe('今日のメニュー');
+    expect(criteriaText(testCriteria({ status: 'short', limit: 30 }))).toBe('5分だけ解く');
     expect(criteriaText(testCriteria({ status: 'search', limit: 3 }))).toBe('検索した問題');
   });
 
@@ -74,8 +78,22 @@ describe('演習の表示', () => {
   const question = fictionalQuestionModel('GK02', 4); // 番号 4 は標準・正答は c
 
   it('進み具合・問題の上の行', () => {
-    expect(positionText({ position: 11, questionIds: Array.from({ length: 30 }) as never })).toBe('12 / 30問目');
+    expect(positionText({ position: 11, questionIds: Array.from({ length: 30 }) as never, timeBox: null })).toBe('12 / 30問目');
     expect(questionMetaText(question)).toBe(`GK02・${question.majorCategory}・標準`);
+  });
+
+  it('時間で区切る演習は、用意した数の代わりに残りの時間を分で出す（PR 31）', () => {
+    const plain = { position: 11, questionIds: Array.from({ length: 30 }) as never, timeBox: null };
+    expect(quizTitle(plain)).toBe('12 / 30');
+    expect(quizProgress(plain, false)).toEqual({ value: 11, max: 30 });
+    expect(quizProgress(plain, true)).toEqual({ value: 12, max: 30 });
+    const boxed = (spentMs: number) => ({ ...plain, position: 2, timeBox: { limitMs: 300_000, spentMs } });
+    expect(quizTitle(boxed(0))).toBe('3問目・あと約5分');
+    expect(positionText(boxed(60_001))).toBe('3問目・あと約4分');
+    expect(positionText(boxed(299_000))).toBe('3問目・あと約1分');
+    expect(positionText(boxed(300_000))).toBe('3問目・時間になりました');
+    expect(quizProgress(boxed(60_000), true)).toEqual({ value: 60_000, max: 300_000 });
+    expect(timeUpText({ limitMs: 300_000, spentMs: 310_000 })).toBe('5分たちました。おつかれさまでした');
   });
 
   it('採点の結果は記号と文字（読み上げの文も）', () => {

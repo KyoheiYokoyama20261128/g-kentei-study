@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accuracyText, backupReminderText, skippedRecordsLines, subjectProgressText, todayMenuText } from './home';
+import { accuracyText, backupReminderText, shortQuizNote, skippedRecordsLines, subjectProgressText, todayMenuText } from './home';
 
 describe('ホームの表示', () => {
   it('科目の進み具合は「答えた問題 / 取り込んだ問題」', () => {
@@ -33,5 +33,11 @@ describe('ホームの表示', () => {
   it('バックアップの知らせ', () => {
     expect(backupReminderText({ kind: 'never', days: 9 })).toBe('まだバックアップを書き出していません。設定から書き出せます');
     expect(backupReminderText({ kind: 'stale', days: 9 })).toBe('前回のバックアップから9日たちました。設定から書き出せます');
+  });
+});
+
+describe('shortQuizNote', () => {
+  it('時間は設定の分から（PR 31）', () => {
+    expect(shortQuizNote()).toBe('5分だけ解く: 復習を先に出し、5分たったところで終わります。');
   });
 });

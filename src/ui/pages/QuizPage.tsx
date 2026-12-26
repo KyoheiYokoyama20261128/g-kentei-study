@@ -17,7 +17,7 @@ import { RepeatedChoiceNote } from '../components/RepeatedChoiceNote';
 import { StatusMessage } from '../components/StatusMessage';
 import { UnsureButton } from '../components/UnsureButton';
 import { errorMessage } from '../format/errorMessage';
-import { sourceLabelText } from '../format/quiz';
+import { quizProgress, quizTitle, sourceLabelText } from '../format/quiz';
 import { useActiveQuiz } from '../hooks/useActiveQuiz';
 import { useElapsed } from '../hooks/useElapsed';
 import { useGoBack } from '../navigation';
@@ -28,7 +28,7 @@ const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.
  * S3 演習（design.md 5.3）。1つの画面の中で問題を切り替える（いまの問題はセッションにあり、URL には入れない）。
  * タップで即採点して解説を出し、［次へ］はいつでも押せる。答える前の下のボタンは［とばす］（記録しない）。
  * 下のバーの［自信なし］は答える前にも後にも押せる（答える前に押したら回答と一緒に保存する。PR 20）。
- * 最後の問題を終えたら結果の画面へ。×でいつでもホームに戻る（答えた分も位置も保存済み）
+ * 最後の問題を終えたら（「5分だけ解く」は時間が来た後の［次へ］で。PR 31）結果の画面へ。×でいつでもホームに戻る（答えた分も位置も保存済み）
  */
 export function QuizPage() {
   const { state, run } = useActiveQuiz();
@@ -89,7 +89,7 @@ export function QuizPage() {
 
   const header = (
     <PageHeader
-      title={session === null ? '演習' : `${session.position + 1} / ${session.questionIds.length}`}
+      title={session === null ? '演習' : quizTitle(session)}
       leading={
         <button type="button" className="header-button header-button--icon" onClick={close} aria-label="演習を中断してホームへ">
           <CloseIcon />
@@ -136,12 +136,12 @@ export function QuizPage() {
   const result = session.currentResult();
   const answered = result?.kind === 'answered';
   const question = view!.question;
-  const nextLabel = session.isLast() ? '結果を見る' : '次へ';
+  const nextLabel = session.isLast() || session.isTimeUp() ? '結果を見る' : '次へ';
 
   return (
     <div className="page page--with-bar">
       {header}
-      <ProgressBar value={session.position + (answered ? 1 : 0)} max={session.questionIds.length} />
+      <ProgressBar {...quizProgress(session, answered)} />
       <main className="page__content quiz">
         {question === null ? (
           <StatusMessage>

@@ -7,9 +7,10 @@ import { ValidationError } from '../shared/errors';
  * 対象: すべて・未回答だけ・間違いノート・ブックマーク・復習の日が来た問題（'due'。第3段階。PR 15）・
  * 今日のメニュー（'today'。復習の日が来た問題を先に、続けて未回答。ホームから始めるときだけ。S2 では選べない。PR 18）・
  * 時間がかかった問題（'slow'。PR 21）・同じ誤りを繰り返した問題（'repeated'。PR 22）・
+ * 5分だけ解く（'short'。選び方は今日のメニューと同じで、時間で区切る。ホームから始めるときだけ。S2 では選べない。PR 31）・
  * 検索で当たった問題（'search'。PR 24。演習の見出しのためだけの値で、問題は検索で選んで渡す。探した語は持たない。S2 では選べない）
  */
-export const QUIZ_STATUSES = ['all', 'unanswered', 'mistakes', 'bookmarked', 'due', 'today', 'slow', 'repeated', 'search'] as const;
+export const QUIZ_STATUSES = ['all', 'unanswered', 'mistakes', 'bookmarked', 'due', 'today', 'slow', 'repeated', 'search', 'short'] as const;
 export type QuizStatus = (typeof QUIZ_STATUSES)[number];
 
 /** 出どころ: すべて・教材の問題だけ・追加した問題だけ（design.md 4.8。PR 17） */
@@ -169,4 +170,12 @@ export function searchCriteria(limit: number): QuizCriteria {
 /** 今日のメニューの条件（全科目。復習の日が来た問題を先に、続けて未回答を。それぞれ科目を混ぜて、合わせて review + fresh 問） */
 export function todayMenuCriteria(menu: TodayMenu): QuizCriteria {
   return quizCriteria({ subjects: [], difficulties: [], status: 'today', order: 'mixed', limit: menu.review + menu.fresh });
+}
+
+/**
+ * 「5分だけ解く」の条件（全科目。復習の日が来た問題を先に、続けて未回答を、それぞれ科目を混ぜて。PR 31）。
+ * limit は時間内に解ききれないだけ用意しておく数で、時間が来たところで終わる（QuizSession の timeBox）
+ */
+export function shortQuizCriteria(limit: number): QuizCriteria {
+  return quizCriteria({ subjects: [], difficulties: [], status: 'short', order: 'mixed', limit });
 }
