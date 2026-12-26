@@ -9,7 +9,7 @@ import { LoadError } from '../components/LoadError';
 import { PageHeader } from '../components/PageHeader';
 import { StatusMessage } from '../components/StatusMessage';
 import { errorMessage } from '../format/errorMessage';
-import { difficultyName, positionText, resultSummary, retryLabel } from '../format/quiz';
+import { difficultyName, positionText, resultSummary, retryLabel, timeUpText } from '../format/quiz';
 import { useLoad } from '../hooks/useLoad';
 import { FORWARD } from '../navigation';
 import { useServices } from '../ServiceContext';
@@ -104,6 +104,7 @@ function QuizResult({ id }: { id: string }) {
         <section className="result-summary" aria-label="結果">
           <p className="result-summary__score">{summary.score}</p>
           {summary.skipped !== null && <p className="result-summary__skipped">{summary.skipped}</p>}
+          {session.isFinished() && session.timeBox !== null && session.isTimeUp() && <p className="result-summary__note">{timeUpText(session.timeBox)}</p>}
           {!session.isFinished() && <p className="result-summary__note">途中の演習です（{positionText(session)}）</p>}
         </section>
         {error !== null && (

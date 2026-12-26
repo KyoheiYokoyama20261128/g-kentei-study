@@ -47,6 +47,18 @@ describe('sessionToRecord / sessionFromRecord', () => {
     expect(restored.choiceOrders.map(String)).toEqual(session().choiceOrders.map(String));
   });
 
+  it('時間の区切り（PR 31）を保存して戻す。項目の無いレコードは null、形が違えば断る', () => {
+    expect(sessionToRecord(session()).timeBox).toBeNull();
+    const record = { ...sessionToRecord(session()), timeBox: { limitMs: 300_000, spentMs: 42_000 } };
+    expect(sessionFromRecord(structuredClone(record)).timeBox).toEqual({ limitMs: 300_000, spentMs: 42_000 });
+    expect(sessionToRecord(sessionFromRecord(record)).timeBox).toEqual({ limitMs: 300_000, spentMs: 42_000 });
+    const older: Record<string, unknown> = { ...sessionToRecord(session()) };
+    delete older.timeBox;
+    expect(sessionFromRecord(older).timeBox).toBeNull();
+    expect(() => sessionFromRecord({ ...record, timeBox: { limitMs: 0, spentMs: 0 } })).toThrow(CorruptDataError);
+    expect(() => sessionFromRecord({ ...record, timeBox: 'x' })).toThrow(CorruptDataError);
+  });
+
   it('科目を混ぜる順（PR 29）も保存して戻る', () => {
     const record = { ...sessionToRecord(session()), criteria: { ...sessionToRecord(session()).criteria, order: 'mixed' } };
     expect(sessionFromRecord(structuredClone(record)).criteria.order).toBe('mixed');

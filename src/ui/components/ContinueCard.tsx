@@ -1,6 +1,6 @@
 import { Link } from 'react-router';
 import type { QuizSession } from '../../domain/quiz/QuizSession';
-import { positionText, sessionTitle } from '../format/quiz';
+import { positionText, quizProgress, sessionTitle } from '../format/quiz';
 import { FORWARD } from '../navigation';
 import { ProgressBar } from './ProgressBar';
 
@@ -11,7 +11,7 @@ export function ContinueCard({ session }: { session: QuizSession }) {
       <span className="continue-card__title">続きから</span>
       <span className="continue-card__criteria">{sessionTitle(session)}</span>
       <span className="continue-card__position">{positionText(session)}</span>
-      <ProgressBar value={session.position} max={session.questionIds.length} />
+      <ProgressBar {...quizProgress(session, false)} />
       <span className="button button--primary continue-card__button" aria-hidden="true">
         続きから
       </span>

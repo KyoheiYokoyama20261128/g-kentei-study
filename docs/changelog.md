@@ -37,3 +37,4 @@
 - 2026-12-26 PR 28（復習の配分）を足した（2.4: 試験日以降になる復習を前日でなく仕上げの期間（直前10日）に分ける `ExamDateReviewPolicy`・`QuestionId.spreadIndex`、一度も間違えていない問題を21日後に1回確認する `IntervalReviewPolicy`、今日の目標の `freshDays`。5.3: S1・S7・S8 の文言。7章: #28。7.1: 通しのテスト。8.2: Q25（Q8・Q11 の一部を変える）。要件の第2・第3段階）
 - 2026-12-26 PR 29（科目を混ぜる・ホームの並び）を足した（2.5: `order: 'mixed'`・`quickStartCriteria`・`todayMenuCriteria`。3.3: 版を上げない。5.3: S1 のカードの並び。7章: #29。7.1: 通しのテスト。8.2: Q26。要件の UX）
 - 2026-12-26 PR 30（実力の目安）を足した（2.4: `FirstAttemptStats`・`LearningRecord.first`。2.8: `firstAttempts`。5.3: S12。7章: #30。7.1: 通しのテスト。8.2: Q27。要件の学習診断）
+- 2026-12-26 PR 31（5分だけ解く）を足した（2.5: `shortQuizCriteria`・`QuizSession.timeBox`。3.3: 版を上げない。5.3: S1・S3・S4。7章: #31。7.1: 通しのテスト。8.2: Q28。要件の UX）

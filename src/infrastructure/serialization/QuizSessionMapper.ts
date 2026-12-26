@@ -4,7 +4,7 @@ import type { Difficulty } from '../../domain/question/Difficulty';
 import type { QuestionId } from '../../domain/question/QuestionId';
 import type { SubjectCode } from '../../domain/question/SubjectCode';
 import { quizCriteria, type QuizCategory, type QuizCriteria, type QuizOrder, type QuizSource, type QuizStatus } from '../../domain/quiz/QuizCriteria';
-import { QuizSession, type RetryOrigin, type SessionResult } from '../../domain/quiz/QuizSession';
+import { QuizSession, type RetryOrigin, type SessionResult, type TimeBox } from '../../domain/quiz/QuizSession';
 import { CorruptDataError } from './errors';
 import {
   asCorrupt,
@@ -59,6 +59,11 @@ export interface QuizSessionRecord {
    * PR 8 で足した項目で、無いレコード（PR 7 の版で保存したもの）は null として読む（足しただけなので版は上げない）
    */
   readonly retryOf: { readonly sessionId: string; readonly which: string } | null;
+  /**
+   * 時間で区切る演習（「5分だけ解く」）の区切りと使った時間（ミリ秒）か null。PR 31 で足した項目で、
+   * 無いレコードは null として読む（足しただけなので版は上げない）
+   */
+  readonly timeBox: { readonly limitMs: number; readonly spentMs: number } | null;
   readonly questionIds: readonly string[];
   /** 問題ごとの選択肢の表示の順（"cabd"） */
   readonly choiceOrders: readonly string[];
@@ -134,12 +139,19 @@ function retryOriginFromRaw(raw: unknown, path: string): RetryOrigin | null {
   return { sessionId: requireString(raw, 'sessionId', path), which: requireString(raw, 'which', path) as RetryOrigin['which'] };
 }
 
+function timeBoxFromRaw(raw: unknown, path: string): TimeBox | null {
+  if (raw === undefined || raw === null) return null;
+  if (!isRecord(raw)) throw new CorruptDataError(`${path} の形式が不正です`);
+  return { limitMs: requireNumber(raw, 'limitMs', path), spentMs: requireNumber(raw, 'spentMs', path) };
+}
+
 export function sessionToRecord(session: QuizSession): QuizSessionRecord {
   return {
     id: session.id,
     kind: PRACTICE_KIND,
     criteria: criteriaToRecord(session.criteria),
     retryOf: session.retryOf === null ? null : { sessionId: session.retryOf.sessionId, which: session.retryOf.which },
+    timeBox: session.timeBox === null ? null : { limitMs: session.timeBox.limitMs, spentMs: session.timeBox.spentMs },
     questionIds: [...session.questionIds],
     choiceOrders: session.choiceOrders.map((order) => order.toString()),
     results: session.results.map(resultToRecord),
@@ -159,6 +171,7 @@ export function sessionFromRecord(raw: unknown): QuizSession {
     id: requireString(raw, 'id', path),
     criteria: criteriaFromRaw(raw.criteria, `${path}.criteria`),
     retryOf: retryOriginFromRaw(raw.retryOf, `${path}.retryOf`),
+    timeBox: timeBoxFromRaw(raw.timeBox, `${path}.timeBox`),
     questionIds: requireStringArray(raw, 'questionIds', path) as QuestionId[],
     choiceOrders: requireStringArray(raw, 'choiceOrders', path).map((text) => asCorrupt(path, () => ChoiceOrder.parse(text))),
     results: requireArray(raw, 'results', path).map((r, i) => resultFromRaw(r, `${path}.results[${i}]`)),

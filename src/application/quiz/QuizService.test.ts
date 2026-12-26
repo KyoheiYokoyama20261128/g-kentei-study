@@ -7,6 +7,7 @@ import type { LearningRecordRepository } from '../../domain/learning/LearningRec
 import { IntervalReviewPolicy } from '../../domain/learning/ReviewPolicy';
 import { QuestionId } from '../../domain/question/QuestionId';
 import type { QuestionRepository } from '../../domain/question/QuestionRepository';
+import { shortQuizCriteria } from '../../domain/quiz/QuizCriteria';
 import type { QuizSessionRepository } from '../../domain/quiz/QuizSessionRepository';
 import { DomainError, ValidationError } from '../../domain/shared/errors';
 import { LocalDate } from '../../domain/shared/LocalDate';
@@ -133,6 +134,30 @@ describe('QuizService.start', () => {
     clock.set(new Date('2026-12-18T03:00:00.000Z'));
     const menu = await service.start(testCriteria({ status: 'today', limit: 3 }));
     expect(menu.questionIds).toEqual(['GK02-0002', 'GK01-0001', 'GK01-0002']);
+  });
+
+  it('5分だけ解く（PR 31）: 5分で区切って始め、時間が来たら終わって記録が残る。やり直しは区切らない', async () => {
+    const repos = await setup();
+    const { service, clock, records } = repos;
+    const session = await service.start(shortQuizCriteria(30));
+    expect(session.timeBox).toEqual({ limitMs: 300_000, spentMs: 0 });
+    expect(session.questionIds).toHaveLength(8);
+    const correct = await correctKeyOf(repos, session.currentId());
+    const wrong = (['a', 'b', 'c', 'd'] as const).find((k) => k !== correct)!;
+    await service.answer(session.id, wrong, 1000);
+    for (const minute of [2, 4]) {
+      clock.set(new Date(START.getTime() + minute * 60_000));
+      if (minute === 2) await service.next(session.id);
+      else await service.skip(session.id);
+    }
+    clock.set(new Date(START.getTime() + 6 * 60_000));
+    const finished = await service.skip(session.id);
+    expect(finished.isFinished()).toBe(true);
+    expect(finished.questionIds).toHaveLength(3);
+    expect(await service.activeSession()).toBeNull();
+    expect(await records.findAnswers()).toHaveLength(1);
+    expect((await service.retry(session.id, 'wrong')).timeBox).toBeNull();
+    expect((await service.start(testCriteria())).timeBox).toBeNull();
   });
 
   it('「自信なし」を押して答えると、回答の次に印も保存し、正解でも間違いノート・復習の対象になる（PR 20）', async () => {

@@ -24,6 +24,7 @@ function statusFilter(status: QuizStatus, review: ReviewContext): (record: Learn
       // 検索の演習は当たった問題を渡して始める（条件だけでは選べない。PR 24）
       return () => false;
     case 'today':
+    case 'short':
       return (record) => isDueForReview(review.policy, record, review.today) || !record.isAnswered();
     case 'slow':
       return (record) => record.isSlowCorrect();
@@ -89,9 +90,9 @@ export function selectQuestions(
         return mixSubjects(list);
     }
   };
-  // 今日のメニューは、復習の日が来た問題を先に、続けて未回答（それぞれの中で並べる。PR 18）
+  // 今日のメニューと「5分だけ解く」は、復習の日が来た問題を先に、続けて未回答（それぞれの中で並べる。PR 18）
   let ordered: Question[];
-  if (criteria.status === 'today') {
+  if (criteria.status === 'today' || criteria.status === 'short') {
     const isDue = (q: Question) => isDueForReview(review.policy, records.of(q.id), review.today);
     ordered = [...arrange(found.filter(isDue)), ...arrange(found.filter((q) => !isDue(q)))];
   } else {

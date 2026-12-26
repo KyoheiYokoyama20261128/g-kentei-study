@@ -1,3 +1,4 @@
+import { SHORT_QUIZ_MINUTES } from '../../config/quiz';
 import { SUBJECT_SHORT_NAMES } from '../../config/subjects';
 import type { Answer } from '../../domain/learning/Answer';
 import { labelOfChoiceKey, type ChoiceKey } from '../../domain/question/ChoiceKey';
@@ -5,7 +6,7 @@ import type { ChoiceOrder } from '../../domain/question/ChoiceOrder';
 import type { Difficulty } from '../../domain/question/Difficulty';
 import type { ExplanationBlock, Question } from '../../domain/question/Question';
 import type { QuizCriteria, QuizSource, QuizStatus } from '../../domain/quiz/QuizCriteria';
-import type { QuizSession, SessionProgress } from '../../domain/quiz/QuizSession';
+import type { QuizSession, SessionProgress, TimeBox } from '../../domain/quiz/QuizSession';
 
 /**
  * 演習・結果・問題の詳細の表示用の文言（design.md 5.3 S3〜S5）。
@@ -18,6 +19,9 @@ export function difficultyName(difficulty: Difficulty): string {
   return DIFFICULTY_NAMES[difficulty];
 }
 
+/** 「5分だけ解く」（ホームのボタンと「続きから」の見出し。PR 31） */
+export const SHORT_QUIZ_LABEL = `${SHORT_QUIZ_MINUTES}分だけ解く`;
+
 /** 出題の対象の短い名前（すべては書かない） */
 const STATUS_NAMES: Readonly<Record<QuizStatus, string | null>> = {
   all: null,
@@ -29,6 +33,7 @@ const STATUS_NAMES: Readonly<Record<QuizStatus, string | null>> = {
   slow: '時間がかかった',
   repeated: '同じ誤り',
   search: '検索した問題',
+  short: SHORT_QUIZ_LABEL,
 };
 
 /** 出どころの短い名前（すべては書かない。design.md 4.8） */
@@ -41,6 +46,7 @@ const SOURCE_NAMES: Readonly<Record<QuizSource, string | null>> = { all: null, t
 export function criteriaText(criteria: QuizCriteria): string {
   // 今日のメニューは全科目の復習と未回答（PR 18）。ほかの条件は付かない
   if (criteria.status === 'today') return '今日のメニュー';
+  if (criteria.status === 'short') return SHORT_QUIZ_LABEL;
   // 検索で当たった問題（PR 24）。探した語は持たない
   if (criteria.status === 'search') return '検索した問題';
   const parts: string[] = [];
@@ -88,9 +94,32 @@ export function questionCountLabel(limit: number | null): string {
   return limit === null ? 'すべて' : `${limit}問`;
 }
 
-/** 「12 / 30問目」 */
-export function positionText(session: Pick<QuizSession, 'position' | 'questionIds'>): string {
+/** 「12 / 30問目」。時間で区切る演習（PR 31）は用意した数を出さず「3問目・あと約4分」 */
+export function positionText(session: Pick<QuizSession, 'position' | 'questionIds' | 'timeBox'>): string {
+  if (session.timeBox !== null) return `${session.position + 1}問目・${timeLeftText(session.timeBox)}`;
   return `${session.position + 1} / ${session.questionIds.length}問目`;
+}
+
+/** 演習の画面（S3）の見出し（「12 / 30」。時間で区切る演習は positionText と同じ） */
+export function quizTitle(session: Pick<QuizSession, 'position' | 'questionIds' | 'timeBox'>): string {
+  return session.timeBox !== null ? positionText(session) : `${session.position + 1} / ${session.questionIds.length}`;
+}
+
+/** 進み具合の棒の値（answered はいまの問題に答えたか）。時間で区切る演習は使った時間 */
+export function quizProgress(session: Pick<QuizSession, 'position' | 'questionIds' | 'timeBox'>, answered: boolean): { value: number; max: number } {
+  if (session.timeBox !== null) return { value: session.timeBox.spentMs, max: session.timeBox.limitMs };
+  return { value: session.position + (answered ? 1 : 0), max: session.questionIds.length };
+}
+
+/** 残りの時間（分に切り上げる。操作のたびに変わり、秒は出さない） */
+function timeLeftText(box: TimeBox): string {
+  const left = box.limitMs - box.spentMs;
+  return left > 0 ? `あと約${Math.ceil(left / 60_000)}分` : '時間になりました';
+}
+
+/** 時間が来て終わった演習の結果に添える文（「5分たちました。おつかれさまでした」） */
+export function timeUpText(box: TimeBox): string {
+  return `${Math.round(box.limitMs / 60_000)}分たちました。おつかれさまでした`;
 }
 
 /** 問題の上の小さな行（「GK02・大分類・標準」。分類の名前は取り込んだ問題のもの） */

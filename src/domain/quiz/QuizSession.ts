@@ -17,11 +17,25 @@ export interface RetryOrigin {
   readonly which: 'wrong' | 'skipped';
 }
 
+/**
+ * 時間で区切る演習（「5分だけ解く」。PR 31）の1回の操作のあいだに数える時間の上限。
+ * 閉じていた時間・席を外した時間で終わってしまわないように、これより長い間はここまでだけ数える
+ */
+export const TIME_BOX_MAX_GAP_MS = 2 * 60_000;
+
+/** 時間の区切り。使った時間は、答える・とばす・次へのたびに前の操作からの時間を足す */
+export interface TimeBox {
+  readonly limitMs: number;
+  readonly spentMs: number;
+}
+
 export interface QuizSessionSnapshot {
   readonly id: string;
   readonly criteria: QuizCriteria;
   /** やり直しの演習なら元の演習（「続きから」のカードに条件の代わりに出す）。条件から始めたら null */
   readonly retryOf: RetryOrigin | null;
+  /** 時間で区切る演習（PR 31）なら区切りと使った時間。ふつうの演習は null */
+  readonly timeBox: TimeBox | null;
   readonly questionIds: readonly QuestionId[];
   readonly choiceOrders: readonly ChoiceOrder[];
   readonly results: readonly (SessionResult | null)[];
@@ -60,6 +74,14 @@ function validRetryOrigin(origin: RetryOrigin | null): RetryOrigin | null {
   return Object.freeze({ sessionId: origin.sessionId, which: origin.which });
 }
 
+function validTimeBox(box: TimeBox | null): TimeBox | null {
+  if (box === null) return null;
+  if (!Number.isFinite(box.limitMs) || box.limitMs <= 0 || !Number.isFinite(box.spentMs) || box.spentMs < 0) {
+    throw new ValidationError('timeBox', '時間の区切りが違います');
+  }
+  return Object.freeze({ limitMs: box.limitMs, spentMs: box.spentMs });
+}
+
 /**
  * 演習のセッション（出題の順・選択肢の表示の順・位置ごとの結果・いまの位置。design.md 2.5）。
  * 不変で、操作は新しいセッションを返す。答えるたびに保存し、閉じても続きから再開できる
@@ -71,6 +93,8 @@ export class QuizSession {
     readonly criteria: QuizCriteria,
     /** やり直しの演習なら元の演習。条件から始めたら null */
     readonly retryOf: RetryOrigin | null,
+    /** 時間で区切る演習の区切りと使った時間。ふつうの演習は null */
+    readonly timeBox: TimeBox | null,
     /** 始めたときに決めた出題の順 */
     readonly questionIds: readonly QuestionId[],
     /** 問題ごとの選択肢の表示の順（始めたときに決める。再開しても同じ順） */
@@ -83,18 +107,21 @@ export class QuizSession {
     readonly finishedAt: Date | null,
   ) {}
 
-  /** 始める。問題が0問なら ValidationError */
+  /** 始める。問題が0問なら ValidationError。timeLimitMs を渡すと、その時間が来たところで終わる（PR 31） */
   static start(params: {
     id: string;
     criteria: QuizCriteria;
     retryOf?: RetryOrigin | null;
+    timeLimitMs?: number | null;
     questionIds: readonly QuestionId[];
     choiceOrders: readonly ChoiceOrder[];
     now: Date;
   }): QuizSession {
+    const { timeLimitMs = null, ...rest } = params;
     return QuizSession.restore({
-      ...params,
+      ...rest,
       retryOf: params.retryOf ?? null,
+      timeBox: timeLimitMs === null ? null : { limitMs: timeLimitMs, spentMs: 0 },
       results: params.questionIds.map(() => null),
       position: 0,
       startedAt: params.now,
@@ -118,6 +145,7 @@ export class QuizSession {
       snapshot.id,
       quizCriteria(snapshot.criteria),
       validRetryOrigin(snapshot.retryOf),
+      validTimeBox(snapshot.timeBox),
       Object.freeze(snapshot.questionIds.map((id) => QuestionId.parse(id))),
       Object.freeze([...snapshot.choiceOrders]),
       Object.freeze(snapshot.results.map(validResult)),
@@ -150,6 +178,11 @@ export class QuizSession {
     return this.criteria.status === 'today' && LocalDate.fromDate(this.startedAt).equals(today);
   }
 
+  /** 時間で区切る演習で、使った時間が区切りに届いたか（ふつうの演習は false。PR 31） */
+  isTimeUp(): boolean {
+    return this.timeBox !== null && this.timeBox.spentMs >= this.timeBox.limitMs;
+  }
+
   /** 最後の位置か（画面の［次へ］が［結果を見る］になる） */
   isLast(): boolean {
     return this.position === this.questionIds.length - 1;
@@ -162,7 +195,7 @@ export class QuizSession {
     if (answer.questionId !== this.currentId()) throw new DomainError('いまの問題と違う問題の回答です');
     return this.with({
       results: this.replaceResult({ kind: 'answered', answerId: answer.id, chosenKey: answer.chosenKey, isCorrect: answer.isCorrect }),
-      updatedAt: now,
+      ...this.touch(now),
     });
   }
 
@@ -170,10 +203,10 @@ export class QuizSession {
   skip(now: Date): QuizSession {
     this.assertOpen();
     if (this.currentResult() !== null) throw new DomainError('答えた問題はとばせません');
-    return this.with({ results: this.replaceResult({ kind: 'skipped' }), updatedAt: now }).advance(now);
+    return this.with({ results: this.replaceResult({ kind: 'skipped' }), ...this.touch(now) }).advance(now);
   }
 
-  /** 答えた後に次の問題へ。最後の問題なら終わる。答えていなければ DomainError（答えないで進むのは skip） */
+  /** 答えた後に次の問題へ。最後の問題か、時間で区切る演習の時間が来ていれば終わる。答えていなければ DomainError（答えないで進むのは skip） */
   next(now: Date): QuizSession {
     this.assertOpen();
     if (this.currentResult() === null) throw new DomainError('答えてから次へ進みます');
@@ -214,6 +247,7 @@ export class QuizSession {
       id: this.id,
       criteria: this.criteria,
       retryOf: this.retryOf,
+      timeBox: this.timeBox,
       questionIds: [...this.questionIds],
       choiceOrders: [...this.choiceOrders],
       results: [...this.results],
@@ -225,8 +259,27 @@ export class QuizSession {
   }
 
   private advance(now: Date): QuizSession {
-    if (this.isLast()) return this.with({ updatedAt: now, finishedAt: now });
-    return this.with({ position: this.position + 1, updatedAt: now });
+    const touched = this.with(this.touch(now));
+    if (touched.isTimeUp()) return touched.withoutUnseen().finish(now);
+    if (touched.isLast()) return touched.finish(now);
+    return touched.with({ position: this.position + 1 });
+  }
+
+  /** 操作の時刻と、時間で区切る演習なら使った時間（前の操作からの時間を上限まで足す） */
+  private touch(now: Date): Pick<QuizSessionSnapshot, 'updatedAt' | 'timeBox'> {
+    if (this.timeBox === null) return { updatedAt: now, timeBox: null };
+    const gap = Math.min(Math.max(0, now.getTime() - this.updatedAt.getTime()), TIME_BOX_MAX_GAP_MS);
+    return { updatedAt: now, timeBox: { limitMs: this.timeBox.limitMs, spentMs: this.timeBox.spentMs + gap } };
+  }
+
+  /** まだ出していない問題を除く（時間で終わったとき。結果の「n問中」は出した問題だけで数える） */
+  private withoutUnseen(): QuizSession {
+    const seen = this.position + 1;
+    return this.with({
+      questionIds: this.questionIds.slice(0, seen),
+      choiceOrders: this.choiceOrders.slice(0, seen),
+      results: this.results.slice(0, seen),
+    });
   }
 
   private assertOpen(): void {

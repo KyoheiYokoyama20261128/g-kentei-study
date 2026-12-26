@@ -7,7 +7,7 @@ import { QuestionId } from '../question/QuestionId';
 import { DomainError, ValidationError } from '../shared/errors';
 import { LocalDate } from '../shared/LocalDate';
 import { quizCriteria } from './QuizCriteria';
-import { QuizSession } from './QuizSession';
+import { QuizSession, TIME_BOX_MAX_GAP_MS } from './QuizSession';
 
 const questions = [1, 2, 3].map((n) => fictionalQuestionModel('GK01', n));
 const criteria = quizCriteria({ subjects: ['GK01'], difficulties: [], status: 'all', order: 'sequential', limit: 3 });
@@ -104,6 +104,53 @@ describe('QuizSession', () => {
     expect(() => finished.answer(answerTo(questions[0]!, { at: t(10) }), t(10))).toThrow(DomainError);
     expect(() => finished.skip(t(10))).toThrow(DomainError);
     expect(() => finished.next(t(10))).toThrow(DomainError);
+  });
+
+  describe('時間で区切る演習（PR 31）', () => {
+    const at = (seconds: number) => new Date(t(0).getTime() + seconds * 1000);
+    const boxed = () =>
+      QuizSession.start({ id: 's', criteria, questionIds: questions.map((q) => q.id), choiceOrders: questions.map(() => ChoiceOrder.identity()), now: at(0), timeLimitMs: 100_000 });
+    const reply = (session: QuizSession, seconds: number) => session.answer(answerTo(questions[session.position]!, { at: at(seconds) }), at(seconds));
+
+    it('操作のたびに使った時間を足し、時間が来た後の次へで終わる。出していない問題は除く', () => {
+      const first = reply(boxed(), 40);
+      expect(first.timeBox).toEqual({ limitMs: 100_000, spentMs: 40_000 });
+      const second = reply(first.next(at(60)), 99);
+      expect(second.isTimeUp()).toBe(false);
+      const finished = second.next(at(100)); // 解説を読んでいる間に来ても終わる
+      expect(finished.isTimeUp()).toBe(true);
+      expect(finished.finishedAt).toEqual(at(100));
+      expect(finished.questionIds).toEqual(['GK01-0001', 'GK01-0002']);
+      expect(finished.progress()).toEqual({ total: 2, answered: 2, correct: 2, skipped: 0 });
+      expect(QuizSession.restore(finished.toSnapshot()).toSnapshot()).toEqual(finished.toSnapshot());
+    });
+
+    it('時間が来ても答えられる。とばしても終わる', () => {
+      const answered = reply(boxed(), 110);
+      expect(answered.isTimeUp()).toBe(true);
+      expect(answered.isFinished()).toBe(false);
+      expect(boxed().skip(at(110))).toMatchObject({ questionIds: ['GK01-0001'], finishedAt: at(110) });
+    });
+
+    it('1回の操作の間は上限までしか数えない（閉じていた時間）。時計が戻っても減らない', () => {
+      const long = QuizSession.start({ id: 's', criteria, questionIds: questions.map((q) => q.id), choiceOrders: questions.map(() => ChoiceOrder.identity()), now: at(0), timeLimitMs: 300_000 });
+      const resumed = long.skip(at(24 * 3600));
+      expect(resumed.timeBox?.spentMs).toBe(TIME_BOX_MAX_GAP_MS);
+      expect(resumed.skip(at(0)).timeBox?.spentMs).toBe(TIME_BOX_MAX_GAP_MS);
+    });
+
+    it('時間より先に問題が無くなれば、ふつうに終わる。ふつうの演習は時間で終わらない', () => {
+      const done = boxed().skip(at(1)).skip(at(2)).skip(at(3));
+      expect(done.isFinished()).toBe(true);
+      expect(done.isTimeUp()).toBe(false);
+      expect(started().skip(t(500)).isFinished()).toBe(false);
+      expect(started().timeBox).toBeNull();
+    });
+
+    it('区切りの値を確かめる', () => {
+      expect(() => QuizSession.restore({ ...boxed().toSnapshot(), timeBox: { limitMs: 0, spentMs: 0 } })).toThrow(ValidationError);
+      expect(() => QuizSession.restore({ ...boxed().toSnapshot(), timeBox: { limitMs: 1, spentMs: -1 } })).toThrow(ValidationError);
+    });
   });
 
   it('やり直しの演習は元の演習を持つ（条件から始めたら null）', () => {
