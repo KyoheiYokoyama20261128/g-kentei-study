@@ -1,4 +1,5 @@
 import { ValidationError } from '../shared/errors';
+import { certificationOfQuestion, subjectsOf } from './Certification';
 import { CHOICE_KEYS, isChoiceKey, type ChoiceKey } from './ChoiceKey';
 import type { ChoiceOrder } from './ChoiceOrder';
 import { isDifficulty, type Difficulty } from './Difficulty';
@@ -99,6 +100,8 @@ export class Question {
     if (!isSubjectCode(params.subject)) throw new ValidationError('subject', '科目コードが違います');
     if (params.source !== 'textbook' && params.source !== 'added') throw new ValidationError('source', '出どころが違います');
     const id = params.source === 'textbook' ? textbookIdOf(params) : addedIdOf(params);
+    // 科目と ID の資格が違う問題（S1-0001 に GK01 など）は作らない（PR 35）
+    if (!subjectsOf(certificationOfQuestion(id)).includes(params.subject)) throw new ValidationError('subject', '科目が ID の資格のものではありません');
     if (!isDifficulty(params.difficulty)) throw new ValidationError('difficulty', '難易度が違います');
 
     if (params.choices.length !== CHOICE_KEYS.length) {

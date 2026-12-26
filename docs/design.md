@@ -47,6 +47,7 @@ G検定の受験勉強を、iPhone のすきま時間に片手で進める。手
 | 第3段階 | 模試モード、学習診断（次にやるべき分野）、間隔をあけた復習 | 本番に近づける・苦手をつぶす |
 | 追加 | 問題の追加（6冊の PDF とは別の教科書をもとに、Claude が問題を作る。取り込み方は 4.8。PR 17） | 問題を増やす |
 | 追加 | やさしい解説（会話で見せた問題・解説から Claude が初心者向けに書き、ファイルで取り込む。4.9。PR 27） | 初学者でも解説が分かる |
+| 追加 | 資格の切り替え（情報セキュリティマネジメント試験も同じアプリで勉強できる。4.10。PR 35） | 次の資格の勉強に使う |
 | 見送り | 端末間の同期、AI による追加解説、音声読み上げ | 差し替え口だけ用意する（8.3） |
 
 ### 0.5 レイヤー構成（全体像）
@@ -338,12 +339,12 @@ g-kentei-study/
 ### 2.2 問題（`domain/question/`）
 
 #### `SubjectCode`（型）
-`'GK01' | 'GK02' | 'GK03' | 'GK04' | 'GK05' | 'GK06'`。`SUBJECT_CODES`（並び順どおりの配列）と `isSubjectCode(text)` を持つ。科目名は表示用の設定 `src/config/subjects.ts`（要件の一覧どおり。短い名前も持つ。例: GK02 → 「機械学習・数理統計」／短い名前「機械学習」）。
+G検定の `'GK01'`〜`'GK06'`（`TEXTBOOK_SUBJECT_CODES`）と、情報セキュリティマネジメント試験の `'SG01'`〜`'SG06'`（`SG_SUBJECT_CODES`。4.10。PR 35）。`SUBJECT_CODES`（両方を並び順どおりに並べた配列。その資格の科目は `subjectsOf(certification)`）と `isSubjectCode(text)` を持つ。科目名は表示用の設定 `src/config/subjects.ts`（要件の一覧どおり。短い名前も持つ。例: GK02 → 「機械学習・数理統計」／短い名前「機械学習」）。
 
 #### `QuestionId`（値。ブランド付きの文字列）
 - 形: 教材の PDF の問題は `GK02-0003`（科目コード＋`-`＋4桁の番号）。追加した問題（4.8）は `T1-0001`（追加問題ファイルの記号＋`-`＋4桁の番号）で、科目は ID に入れない（作った後で科目を直しても ID が変わらず、記録が切れないように）。IndexedDB のキー・`Map` のキーにそのまま使えるよう、中身は文字列にする（`string & { __brand }`）。
 - `QuestionId.of(subject, number)` / `QuestionId.added(code, number)`（追加した問題。PR 17）/ `QuestionId.parse(text)`（どちらの形でもなければ `ValidationError`）/ `QuestionId.isAdded(id)` / `QuestionId.subjectOf(id)`（教材の問題の科目。追加した問題は `null`）/ `QuestionId.codeOf(id)`（`GK02`・`T1`）/ `QuestionId.numberOf(id)` / `QuestionId.compare(a, b)`（教材の問題が先で科目 → 番号、追加した問題は記号の数字 → 番号の順）/ `QuestionId.spreadIndex(id, groups)`（ID だけで決まる組。続いた番号は順に別の組になる。試験前の復習を日ごとに分けるのに使う。PR 28）。
-- 記号の形は `T` と 1〜999 の数字（`T1`・`T12`。`T0`・`T01` は不可。`isPackCode`）。
+- 記号の形は `T`（G検定）か `S`（情報セキュリティマネジメント試験。PR 35）と 1〜999 の数字（`T1`・`S12`。`T0`・`T01` は不可。`isPackCode`）。
 
 #### `Difficulty`（型）
 `'basic' | 'standard' | 'advanced'`。教材の「基礎」「標準」「応用」に対応する（`difficultyFromLabel(label)`。画面の名前は `ui/format`）。
@@ -501,7 +502,7 @@ export interface TextbookReport {
 | `hasMistake(): boolean` | 一度でも間違えたか（「自信なし」で答えたことも含む。PR 20） |
 | `isInMistakeNotebook(): boolean` | 間違いノートに載っているか。一度でも間違え（「自信なし」の正解を含む）、その後の自信ありの正解が `MISTAKE_GRADUATION_STREAK`（2）回未満（2回連続で正解したら卒業。同じ日の2回でもよい。また間違えたら・自信なしで答えたら戻る。8.2 Q7） |
 | `isBookmarked(): boolean` | ☆ が付いているか（外したブックマークは付いていない） |
-| `isSlowCorrect(): boolean` | 時間がかかった問題か（PR 21）。最新の回答が正解で、所要時間が `SLOW_ANSWER_MS`（60秒）より長い。間違えた問題は間違いノートに入るので入れない。次に60秒以内で正解すれば外れ、間違えても外れる（8.2 Q18） |
+| `isSlowCorrect(slowAfterMs): boolean` | 時間がかかった問題か（PR 21）。最新の回答が正解で、所要時間がしきい値（科目ごと。`slowAnswerMsOf`。G検定は60秒。4.10）より長い。間違えた問題は間違いノートに入るので入れない。次に60秒以内で正解すれば外れ、間違えても外れる（8.2 Q18） |
 | `totalElapsedMs(): number` | すべての回答の所要時間の合計（学習診断の平均。PR 21） |
 | `wrongCountOf(key): number` | その肢（教材の記号）を選んで間違えた回数（PR 22） |
 | `repeatedMistakes(): { key, count }[]` | 同じ肢を `REPEATED_MISTAKE_COUNT`（2）回以上選んで間違えた肢。回数の多い順（同じなら教材の記号の順）。PR 22 |
@@ -708,7 +709,8 @@ export function shuffle<T>(items: readonly T[], random: Random): T[];  // Fisher
 | `result(): MockExamResult` | 正解・不正解・未回答の数、科目ごとの得点（出した科目だけ・科目の順）、使った時間（`finishedAt - startedAt`）。未回答は不正解として数える |
 | `toAnswers(questions): Answer[]` | 選んだ問題だけを `mode: 'mock'`・`sessionId` = 模試の ID の回答にする（答えた日時は終わった時刻、所要時間は表示していた時間。10分で頭打ち）。回答の ID は `<模試の ID>:<番号>`（`mockAnswerId`）で、終了の保存をやり直しても2重にならない |
 
-#### `selectForMockExam(questions, preset, random)`
+#### `selectForMockExam(questions, preset, random, rule)`
+- `rule`（`MockExamRule`。資格ごと。`src/config/certifications.ts`。PR 35）は、出せる問題（教材の PDF だけ・すべて）と科目の比（均等なら null）。下は G検定（省いたとき）の決まりで、情報セキュリティマネジメント試験は比で選ぶ（4.10）。
 - 6科目から均等に選ぶ。割り切れない分（145問なら1問）は乱数で選んだ科目に1問ずつ足す（145 → 25・24・24・24・24・24、58 → 10・10・10・10・9・9、29 → 5・5・5・5・5・4）。
 - 模試は教材の PDF の問題（`source: 'textbook'`）からだけ選ぶ（追加した問題は Claude が作ったもので、本番の形に近いとは限らないため。4.8）。
 - 科目の中はランダムに選ぶ。難易度の割合はそろえず、未回答の問題も優先しない（8.2 Q10。使ってみて足りなければ直す）。取り込んでいない科目があるときは、取り込んだ科目だけで均等にし、画面で知らせる。
@@ -820,7 +822,7 @@ mochimono-check の `BackupService` と同じ形（書き出しと、検証し�
 - `inspect(json): BackupSummary` … 読み込む前の確認（書き出した日時・回答の数・付いているブックマークの数）。何も変えない。
 - `importReplacingAll(json): Promise<BackupSummary>` … 検証してから `LearningRecordRepository.replaceAll` で回答・ブックマーク・印を置き換え、設定（シャッフル・文字の大きさ・試験日）を戻す。`lastBackupAt` は変えない（端末ごとのもの）。
 - （PR 18）`recordExported(exportedAt)` … 書き出したファイルを渡せた（共有シート・ダウンロード）ときに、画面が呼んで設定の `lastBackupAt` に残す（共有シートを閉じたときは呼ばない）。`reminder(today): Promise<BackupReminder | null>` … ホームの知らせ（2.4。回答のいちばん古い・新しい日時と `lastBackupAt` から）。
-- 読めなければ `BackupImportError`（`UserFacingError`。`problem` は `'corrupt' | 'newer' | 'other-app'`）。画面にはそのまま出す決まった文（3.7）。
+- 読めなければ `BackupImportError`（`UserFacingError`。`problem` は `'corrupt' | 'newer' | 'other-app' | 'other-certification'`）。画面にはそのまま出す決まった文（3.7）。
 - JSON の形式・移行・検証は `BackupSerializer`（インターフェース。実装は infrastructure の `JsonBackupSerializer`）の裏に置く（application から infrastructure を import しないため。mochimono-check の `ChecklistSerializer` と同じ）。
 
 #### （第3段階）`MockExamService`
@@ -942,6 +944,7 @@ export class StorageUnavailableError extends Error {}
 ### 3.2 IndexedDB の構成
 
 - DB 名: **`g-kentei-study:main`**（同じドメインの mochimono-check と混ざらないよう、必ず `g-kentei-study:` で始める。3.6）
+- 情報セキュリティマネジメント試験は別の DB **`g-kentei-study:sg`**（ストア・版・移行は同じ。4.10。PR 35）。変更の通知（BroadcastChannel）も `g-kentei-study:sg:changes` に分ける
 - DB の版: `DB_VERSION = 3`（= 保存形式の `schemaVersion`。3.4）。版2（PR 20）で `answerMarks`、版3（PR 27）で `easyExplanations` を足した
 
 | ストア | キー | インデックス | 中身 | 段階 |
@@ -1083,6 +1086,8 @@ export class StorageUnavailableError extends Error {}
 | キー | 中身 |
 |---|---|
 | `g-kentei-study:settings:v1` | `{ "schemaVersion": 1, "shuffleChoices": true, "fontSize": "standard", "examDate": "2027-03-01" \| null, "lastCriteria": { … } \| null, "lastBackupAt": "2026-12-17T12:05:00.000Z" \| null, "updatedAt": "…" }` |
+| `g-kentei-study:sg:settings:v1` | 情報セキュリティマネジメント試験の `examDate`・`lastCriteria`・`lastBackupAt`（形は上と同じ。シャッフルと文字の大きさは上の設定を共通で使う。`CertificationSettingsStore`。PR 35） |
+| `g-kentei-study:certification:v1` | 最後に選んだ資格（`g-kentei`・`sg`。無い・知らない値なら `g-kentei`。PR 35） |
 | sessionStorage `g-kentei-study:stale-reload-at` | 新しい版で読み込み直した時刻（5.5。mochimono-check の `staleVersion.ts`） |
 
 - `lastBackupAt` は PR 18 で足した（同じ `schemaVersion` のまま。無ければ null として警告なしで読む。日時として読めなければ壊れた項目として null）。
@@ -1105,12 +1110,14 @@ mochimono-check と同じ `<user>.github.io` で公開するので、ブラウ�
 
 - 中身は学習記録と設定だけ。**問題の文・選択肢・解説・分類の名前は入れない**（問題は ID で参照する）。
 - `app` はいつも `"g-kentei-study"`（同じドメインの mochimono-check などのファイルを読まないように）。`schemaVersion` は IndexedDB の版（`DB_VERSION`）と同じ（回答・ブックマーク・印は IndexedDB と同じレコードの形）。
-- ファイル名: `g-kentei-study-backup-YYYYMMDD-HHmm.json`
+- ファイル名: `g-kentei-study-backup-YYYYMMDD-HHmm.json`（情報セキュリティマネジメント試験は `g-kentei-study-backup-sg-YYYYMMDD-HHmm.json`）
+- **いま選んでいる資格の記録だけ**を書き出す（PR 35）。`certification`（`"g-kentei"`・`"sg"`）を持ち、無いファイル（PR 34 まで）は G検定として読む（`schemaVersion` は同じ）。選んでいる資格と違えば読み込まない。知らない値は `corrupt`
 
 ```json
 {
   "app": "g-kentei-study",
   "schemaVersion": 3,
+  "certification": "g-kentei",
   "exportedAt": "2026-12-16T12:00:00.000Z",
   "answers": [ { "id": "…", "questionId": "GK02-0003", "chosenKey": "b", "isCorrect": false, "answeredAt": "…", "elapsedMs": 41250, "mode": "practice", "sessionId": "…" } ],
   "bookmarks": [ { "questionId": "GK02-0003", "bookmarked": true, "updatedAt": "…" } ],
@@ -1124,6 +1131,7 @@ mochimono-check と同じ `<user>.github.io` で公開するので、ブラウ�
 - 読み込みは全置き換え（確認ダイアログで「今の学習の記録（回答・ブックマーク）と設定は消え…」）。1件でも不正なら何も変えない。古い版のファイルは 3.4 のレコードの移行（`RECORD_MIGRATIONS` の `answers`・`bookmarks`・`answerMarks`・`settings`）で読む。途中のセッションは入れない（問題の順と位置だけなので、失っても困らない）。読み込んでも、この端末の演習（セッション）はそのまま残す。
 - 読めないときの文言（理由ごとの決まった文。教材の文もファイルの中身も出さない）:
   - `other-app`（`app` が違う）: 「このアプリのバックアップファイルではありません」
+  - `other-certification`（いま選んでいる資格と違う。PR 35）: 「いま選んでいる資格と違う資格のバックアップです。ホームの［資格］で切り替えてから、もう一度読み込んでください」
   - `newer`（`schemaVersion` がアプリより新しい）: 「新しいバージョンのアプリで書き出したファイルです。アプリを再読み込みして新しくしてから、もう一度読み込んでください」
   - `corrupt`（JSON でない・項目が足りない・回答の ID やブックマークの問題 ID の重複・値が違う）: 「バックアップファイルを読み込めませんでした。ファイルが壊れているか、形式が違います」（どこが違うかは `cause` に入れ、画面には出さない）
 - 回答・ブックマークの問題がこの端末に無くても（教材を取り込む前の新しい端末など）読み込む。問題は ID で結びつくので、後から取り込めば記録が問題につながる。
@@ -1407,6 +1415,42 @@ Claude: やさしい解説ファイル（private/<名前>.gke.json）に書く�
 - **読み分け**: S6 で選んだ `.json` のファイルは、中の `format` で追加問題ファイルかやさしい解説ファイルかを分ける（`detectJsonFileKind`）。どちらでもなければ追加問題ファイルとして検証する（「追加問題ファイルではありません」）。
 - `npm run check:pack <ファイル>…` は両方の形式を同じように検証する（取り込み済みの問題との照らし合わせは端末の中でだけ）。名前が `.gke.json` で終わらなければ注意を出す。
 
+### 4.10 資格の切り替え（情報セキュリティマネジメント試験。8.2 Q32。PR 35）
+
+G検定のほかに、情報セキュリティマネジメント試験（SG）も同じアプリで勉強できるようにする。ホームの左上の［資格］で切り替える（5.3 D3）。
+
+#### 決めごと
+- **問題・学習記録・演習・模試・試験日は資格ごとに分ける**。資格ごとに別の IndexedDB（3.2）を使い、G検定の DB（`g-kentei-study:main`）はそのまま（移行も版上げもない）。1つの DB の中で絞り込む形にしないのは、絞り忘れで混ざらないようにするため
+- 資格の型は `CertificationCode`（`'g-kentei' | 'sg'`。`domain/question/Certification.ts`）。模試（`exam`）と紛れないよう「exam」とは呼ばない。資格ごとの名前・見出し・問題の入れ方・模試の長さと比・本番のペースは `src/config/certifications.ts` の `CERTIFICATIONS`
+- SG の問題は PDF から取り込まず、**追加問題ファイル（4.8）だけ**で入れる。公開されている過去問も教材と同じ扱いにする（CLAUDE.md）: Claude が会話で見て傾向だけを使い、問題は自分の言葉で新しく作る。過去問の文も、作った問題も、リポジトリに入れない
+- 選択肢は4つのまま。本番の科目B は選択肢が4つより多いことがあるが、4択で作る（`Question` の形・解説・シャッフルをそのまま使える）
+
+#### 科目（SG）
+| コード | 科目 | 本番 |
+|---|---|---|
+| SG01 | 情報セキュリティの考え方と攻撃 | 科目A |
+| SG02 | 情報セキュリティの管理 | 科目A |
+| SG03 | 情報セキュリティの対策と技術 | 科目A |
+| SG04 | 法務 | 科目A |
+| SG05 | 関連分野（IT・マネジメント・経営） | 科目A |
+| SG06 | 事例問題 | 科目B |
+
+#### 問題 ID と、違う資格のファイル
+- 追加問題ファイルの記号は、G検定が `T1`、SG が `S1`（問題 ID は `S1-0001`）。**ID だけで資格が分かる**（`certificationOfQuestion`）。記号の資格と違う科目の問題は不合格（`invalid-field subject`）
+- いま選んでいる資格と違うファイルは保存できない（追加問題ファイル・やさしい解説ファイルの問題点 `other-certification`、バックアップの `other-certification`。どれも［資格］での切り替えを案内する）。`npm run check:pack` は資格を決めずに調べるので断らない
+- 次に作るファイルの記号（`nextPackCode`）は資格ごとに数える
+
+#### 資格で変わるところ
+- 取り込んだ科目（`importedSubjects`。S1 のカード・S2 の科目）: G検定は取り込んだ冊、SG は追加した問題のある科目
+- 模試（2.6。`MockExamRule`）: G検定は教材の PDF の問題から均等、SG は追加した問題から比で選ぶ。60問のとき SG01〜SG06 で 8・8・10・6・16・12問（科目A 48問・科目B 12問。科目A の中の割合は、公開されている問題の並びに合わせた目安）。長さは 15問・30分／30問・60分／60問・120分。並びは科目の順なので科目B が最後に来る
+- 模試の科目ごとの得点: 追加した問題は ID に科目が無いので、`MockExam.result(subjectOf)`・`mockExamTrend(…, { subjectOf })` に問題から探す `subjectLookup(questions)` を渡す。ファイルを消した後は、その問題は科目ごとの得点に入らない（合計はそのまま）
+- 時間がかかった問題（2.4。`slowAnswerMsOf(subject)`）: G検定は60秒、SG の科目A は2分、科目B は7分30秒。解くペースは本番の平均2分と比べる
+- 「追加」の印（S3・S5 など）と「出どころ」（S2）は、追加した問題しか無い SG では出さない
+
+#### 組み立て
+- `createServices({ certification })` が、その資格の DB・変更の通知・設定でサービスを作る。`createServicesByCertification`（`main.tsx`）が資格ごとに1回だけ作り、`App` が選んだ資格のサービスを `ServiceProvider` に渡す。`key` を資格にして、切り替えたら画面をすべて作り直す（前の資格の読み込み・入力を残さない）
+- 最後に選んだ資格は `CertificationStore`（localStorage。3.5）に持つ。ほかのタブで切り替えても、開いている画面は変えない
+
 ---
 
 ## 5. 画面
@@ -1432,6 +1476,7 @@ Claude: やさしい解説ファイル（private/<名前>.gke.json）に書く�
 | S15 | 用語カード | `#/terms` | やさしい解説の用語を1語ずつ出し、意味を思い出してからめくる（PR 34） | 3 |
 | D1 | 確認ダイアログ | （各画面の上） | 教材の削除・バックアップの読み込み・演習のやめ方など | 1 |
 | D2 | 問題の一覧シート | （S10 の上） | 番号の格子（答えた／見直す／未回答） | 3 |
+| D3 | 資格の切り替え | （S1 の上） | G検定・情報セキュリティマネジメント試験を選ぶ（PR 35） | — |
 | E | エラーの画面 | — | 想定外のエラー・新しいバージョンのデータ・保存領域が使えない（5.5） | 1 |
 
 - 毎日使う画面（S1〜S5・S8）は最初に読み込み、S6・S7 と第3段階の画面はルートの `lazy` で開いたときに読み込む（mochimono-check と同じ。プリキャッシュに入るのでオフラインでも開ける。pdf.js だけは除く）。
@@ -1469,7 +1514,7 @@ Claude: やさしい解説ファイル（private/<名前>.gke.json）に書く�
 #### S1 ホーム
 ```
 ┌──────────────────────────────────┐
-│ G検定 学習                 🔍  ⚙  │ ヘッダー（🔍 は問題の検索。PR 24）
+│ ⇄資格   G検定 学習        🔍  ⚙  │ ヘッダー（🔍 は問題の検索。PR 24。資格は D3。PR 35）
 ├──────────────────────────────────┤
 │ ┌──────────────────────────────┐ │
 │ │ 続きから                       │ │ ← 一番上。カード全体がボタン
@@ -1524,6 +1569,11 @@ Claude: やさしい解説ファイル（private/<名前>.gke.json）に書く�
 - 学習診断のカード（PR 14）は模試のカードのすぐ下（教材が1冊以上あるとき）。「学習診断」「科目・分野ごとの正答率と、次にやるべき分野」で S12 へ。
 - 用語カード（PR 34。`TermsCard`）は学習診断のカードのすぐ下。やさしい解説の用語が1つ以上あるときだけ出す。「用語カード」「やさしい解説に出てきた 45語を見返す」で S15 へ。
 - 模試のカード（PR 13）は試験までの日数のカードのすぐ下（教材が1冊以上あるとき）。「模試」「本番と同じ形式で、時間を計って解く（29問・20分から）」で S9 へ。途中の模試があれば「途中の模試があります」「3 / 29問目・締め切り 21:25」で S10 へ。締め切りを過ぎた途中の模試は、読み込んだときに締め切りで終わらせる。
+
+#### D3 資格の切り替え（PR 35）
+- S1 の左上の［資格］で開く、下からのシート（`CertificationSheet`）。資格を縦に並べ、行全体がボタン。いまの資格は枠の色と「✓ いまの資格」の文字で示す。「問題・学習の記録・試験日は、資格ごとに分けて残ります。」を添える
+- 選ぶとすぐに切り替わり、S1 がその資格のものになる（見出し・`document.title` も。SG は「情報セキュリティ」）。いまの資格を選ぶと閉じるだけ。確認は出さない（何も消えず、すぐ戻せるため）
+- SG では、問題が無いときの案内と S6 が追加問題ファイル用の文になり、PDF の欄（S6）・冊の一覧（S7）・出どころ（S2）・「追加」の印を出さない。S7 の試験日とバックアップには資格の名前を出す
 
 #### S2 出題条件
 ```
@@ -2107,6 +2157,7 @@ mochimono-check は変更しない。必要なファイルを写して使う。�
 | 32 | 押し間違いの取り消し | `AnswerMark.retracted`・`withoutRetracted`・`QuizSession.retract`・`QuizService.retract`、S3 の［押し間違えたので答え直す］ | 間違えた直後に取り消して答え直せ、取り消した回答が正答率・間違いノート・復習に入らない |
 | 33 | 弱点の提案の改善 | `StatsCounts.firstCorrectCount`・`recommend` の `low-first-accuracy`・`weakFirstAccuracyBelow`、S12 の理由 | 解き直しで正答率が上がっただけの分野が、未回答の多い分野より先に出て、解き進めると消える |
 | 34 | 用語カード | `termCards`・`TermDeck`・`src/config/terms.ts`、`EasyExplanationService.termCards`・`startTermDeck`、S15、ホームのカード | やさしい解説の用語をめくって見返せる。「まだ」はその回の最後にもう一度出る |
+| 35 | 資格の切り替え | `Certification`・`CERTIFICATIONS`・`MockExamRule`・`importedSubjects`・`slowAnswerMsOf`、`createServicesByCertification`・`CertificationSettingsStore`・`CertificationStore`、D3、SG の DB・設定・バックアップの `certification`（4.10） | ホームで切り替えて SG の問題を取り込み、演習・模試・診断・バックアップが資格ごとに分かれて動く。G検定の記録はそのまま |
 
 - PR 1〜2 は mochimono-check から写す量が多いので、写したことが分かるコミットにする。
 - PR 4 で実物が読めないと分かったら、PR 3 の定数・規則を直してから進む（設計と違う形式だったら、先に本書と要件を直す）。
@@ -2140,6 +2191,7 @@ mochimono-check は変更しない。必要なファイルを写して使う。�
   - 問題の追加（PR 17。`e2e/packs.spec.ts`）: 架空の追加問題ファイルはテストの中で作る（`src/testing/fictionalPack.ts`。ファイルにしない）。1冊と追加問題ファイル（6問）と読めないファイルを選ぶ → カード「T1 架空の教科書 T1」「6問中6問」・読めないファイルは「JSON として読めませんでした」で外す →「保存する（1冊・追加1件・156問）」→ ホームの知らせ → S2 の出どころ（すべて 156問・教材だけ 150問・追加だけ 6問）→ 始める → S3 の「追加」の印・答えると「もとにした箇所: …」→ S7 の一覧と「次に作るファイルの記号: T2」→ 削除（確認ダイアログ）→ 記録が残るので記号は T2 のまま → S2 に出どころが出ない。置き換えと重なり: 同じファイルの8問の版を取り込むと 8問に置き換わる → 別のファイル（別の packId）が T1 を使うと「記号 T1 は取り込み済みのほかのファイルが使っています…」で保存できない → 一度に選んだ2つが同じ記号 T2 ならどちらも保存しない・1つ外すと保存できる → 次の記号は T3。
   - やさしい解説（PR 27。`e2e/easyExplanations.spec.ts`）: 架空のやさしい解説ファイルはテストの中で作る（`src/testing/fictionalEasyExplanations.ts`。ファイルにしない）。追加問題 T1（4問）を保存 → やさしい解説ファイル（3件。1件は正答の記号が違う、1件はまだ無い問題）を選ぶ → カード「3件中2件」と「T1-0002 取り込み済みの問題と正答の記号（correctKey）が違います」→「保存する（やさしい解説2問ぶん）」→ ホームの知らせ → S5 の解説の一番上に「やさしい解説」・本文・ひとことポイント・用語 → 断った問題には出ない → S7 の「やさしい解説 2問ぶん」→ 削除（確認ダイアログ）→ 出なくなる。アクセシビリティ（`a11y.spec.ts`）で取り込み・S5・削除の確認ダイアログを調べる。
   - 用語カード（PR 34。`e2e/terms.spec.ts`）: やさしい解説が無いうちはホームにカードが無く、S15 は案内 → 2問ぶん（と取り込んでいない科目の1問ぶん）を取り込む → ホームのカード → 範囲は2語 → 1枚目をめくって［まだ］→ 2枚目を［覚えた］→ 1枚目がもう一度出る →［覚えた］→「2語を見返しました」。
+  - 資格の切り替え（PR 35。`e2e/certification.spec.ts`）: G検定の冊を取り込んだ後に SG へ切り替え → 問題なしの案内 → S6 に PDF の欄が無く、`T1` のファイルは断る → `S1` を保存して解く → 開き直しても SG → G検定に戻すと途中の演習も SG の科目も無い。模試は15問で科目B が3問・科目ごとの得点が6科目、試験日は資格ごと。
   - 学習カレンダー（PR 19。`e2e/calendar.spec.ts`）: 答える前は「まだ記録がありません」→ 2問で「1日連続・今日 2問」→ 翌日に前面に戻ると「1日連続・今日はまだです」→ 続きから1問で「2日連続・今日 1問」→ S13 の見出し・最長・表のマスの読み上げの文（12/10 は 2問・12/11 は 1問・12/9 はなし）・期間のまとめ → 1日あくと「今日はまだ解いていません」（最長は残る）。
   - 解くペース（PR 21。`e2e/pace.spec.ts`）: 所要時間は `performance.now` で測るので時計を止めずに進める（`clock.install`・`fastForward`。問題が出て次の描画の後に進める）。答える前は案内だけ → 90秒で正解・90秒で不正解・30秒で正解 → S12 に「1問あたり 平均 1分10秒」「本番のペース（約41秒）より 29秒遅いです。」「時間がかかった問題 1問」と科目の行の平均 →［1問を解く］（途中の演習の確認）で1問目だけ → 20秒で正解すると 0問・ボタンが消える → S2 の対象「時間がかかった問題」も 0問。
   - 同じ小分類を続けて解く（PR 25。`e2e/sameMinor.spec.ts`）: 1問だけの小分類（0013）の詳細には出ない → 0019 の詳細に「架空の小分類A-1」と 2問 →［同じ小分類の2問を解く］で 0001 → 0019 の順 → ×でホームの「続きから」に「基礎・歴史・架空の小分類A-1」→ 途中の演習があれば確認ダイアログ。アクセシビリティは既存の問題の詳細の確認で見る。
@@ -2287,6 +2339,7 @@ mochimono-check は変更しない。必要なファイルを写して使う。�
 
 - **Q30. 弱点の提案に初回の正答率を使う**（2026-12-26。PR 33） → 進めてよい。しきい値（5割）、順番（正答率の低い分野の次、未回答の多い分野の前）、未回答か間違いノートの問題が残っている分野だけにすることは Claude が決めた（2.4）。
 - **Q31. 用語カード**（2026-12-26。PR 34） → 進めてよい。1回20語、「覚えた」「まだ」を保存しないこと（記録は回答だけの決まりを守るため）、置き場所（ホームの学習診断の下）は Claude が決めた（4.9・5.3 S15）。使ってみて、覚えていない用語だけを後日また出したくなったら、保存の形から検討する。
+- **Q32. 情報セキュリティマネジメント試験も勉強したい**（2026-12-26。PR 35） → 切り替えられるようにする。会話で見せてもらった公開の過去問から傾向だけをつかみ、問題は Claude が作る（利用者の指示）。資格ごとに DB を分けること、科目の分け方、模試の長さと比、科目B も4択にすること、バックアップを資格ごとにすることは Claude が決めた（4.10）。
 
 #### 未回答
 - なし

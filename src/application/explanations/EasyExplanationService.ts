@@ -1,4 +1,5 @@
 import { TERM_ROUND_SIZE } from '../../config/terms';
+import type { CertificationCode } from '../../domain/question/Certification';
 import type { ChoiceKey } from '../../domain/question/ChoiceKey';
 import type { EasyExplanation } from '../../domain/question/EasyExplanation';
 import { readEasyExplanationFile, type EasyExplanationFileReport } from '../../domain/question/easyExplanationFile';
@@ -29,12 +30,14 @@ export class EasyExplanationService {
     private readonly clock: Clock,
     private readonly serial: SerialExecutor,
     private readonly random: Random,
+    /** いま選んでいる資格（違う資格の問題のやさしい解説は取り込まない。PR 35） */
+    private readonly certification: CertificationCode = 'g-kentei',
   ) {}
 
   /** ファイルを検証する（保存はしない）。取り込み済みの問題と正答の記号が違うものは不合格にする */
   async read(file: { readonly name: string; readonly text: string }): Promise<EasyExplanationDraft> {
     const correctKeys = new Map<string, ChoiceKey>((await this.questions.findAll()).map((q) => [q.id, q.correctKey]));
-    return { fileName: file.name, report: readEasyExplanationFile(file.text, this.clock.now(), correctKeys) };
+    return { fileName: file.name, report: readEasyExplanationFile(file.text, this.clock.now(), correctKeys, this.certification) };
   }
 
   /**

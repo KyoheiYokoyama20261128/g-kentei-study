@@ -1,5 +1,5 @@
 import { ValidationError } from '../shared/errors';
-import { isSubjectCode, type SubjectCode } from './SubjectCode';
+import { isTextbookSubject, type SubjectCode } from './SubjectCode';
 
 export interface TextbookSnapshot {
   readonly subject: SubjectCode;
@@ -29,7 +29,7 @@ export class Textbook {
   ) {}
 
   static create(params: TextbookSnapshot): Textbook {
-    if (!isSubjectCode(params.subject)) throw new ValidationError('subject', '科目コードが違います');
+    if (!isTextbookSubject(params.subject)) throw new ValidationError('subject', '科目コードが違います');
     if (!(params.importedAt instanceof Date) || Number.isNaN(params.importedAt.getTime())) {
       throw new ValidationError('importedAt', '取り込んだ日時が違います');
     }

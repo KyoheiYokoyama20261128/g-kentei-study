@@ -178,3 +178,18 @@ describe('追加問題ファイル（design.md 4.8）', () => {
     expect(await questions.findAll()).toHaveLength(150);
   });
 });
+
+describe('情報セキュリティマネジメント試験（PR 35）', () => {
+  it('PDF は読まず、S の記号のファイルだけを保存する。科目は追加した問題から', async () => {
+    const questions = new InMemoryQuestionRepository();
+    const service = new TextbookImportService(readerOf({}), questions, new FixedClock(NOW), new SerialExecutor(), 'sg');
+    await expect(service.read(file('GK01.pdf'))).rejects.toThrow('この資格では PDF を取り込めません');
+    const other = await service.readPack({ name: 'T1.gkq.json', text: fictionalPackText({ code: 'T1' }) });
+    expect(other.report.issues.map((i) => i.kind)).toEqual(['other-certification']);
+    await expect(service.save([], [other])).rejects.toThrow();
+    expect(await service.importedSubjects()).toEqual([]);
+    const own = await service.readPack({ name: 'S1.gkq.json', text: fictionalPackText({ code: 'S1', count: 7 }) });
+    expect(await service.save([], [own])).toEqual({ textbooks: 0, packs: 1, questions: 7 });
+    expect((await service.importedSubjects()).map((s) => [s.subject, s.questionCount])).toEqual([['SG01', 2], ['SG02', 1], ['SG03', 1], ['SG04', 1], ['SG05', 1], ['SG06', 1]]);
+  });
+});

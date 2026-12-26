@@ -1,5 +1,5 @@
 import { SUBJECT_CODES, type SubjectCode } from '../question/SubjectCode';
-import type { MockExam, MockExamPreset, MockExamSubjectScore } from './MockExam';
+import type { MockExam, MockExamPreset, MockExamSubjectScore, SubjectLookup } from './MockExam';
 
 /** 推移の1回分（終わった模試の得点） */
 export interface MockExamTrendPoint {
@@ -33,13 +33,13 @@ function lowerRate(a: MockExamSubjectScore, b: MockExamSubjectScore): boolean {
  * 終わった模試（順は問わない。途中の模試は除く）から得点の推移を作る。
  * `pointLimit` は推移に並べる回数、`recentCount` は科目ごとにまとめる直近の回数（src/config/mockExam.ts）
  */
-export function mockExamTrend(exams: readonly MockExam[], options: { readonly pointLimit: number; readonly recentCount: number }): MockExamTrend {
+export function mockExamTrend(exams: readonly MockExam[], options: { readonly pointLimit: number; readonly recentCount: number; readonly subjectOf?: SubjectLookup }): MockExamTrend {
   const finished = exams
     .filter((exam) => exam.isFinished())
     .slice()
     .sort((a, b) => a.finishedAt!.getTime() - b.finishedAt!.getTime() || a.startedAt.getTime() - b.startedAt.getTime());
   const all = finished.map((exam) => {
-    const result = exam.result();
+    const result = exam.result(options.subjectOf);
     return { exam, point: { examId: exam.id, finishedAt: exam.finishedAt!, preset: exam.preset, total: result.total, correct: result.correct }, result };
   });
   const points = all.slice(Math.max(0, all.length - options.pointLimit)).map((entry) => entry.point);

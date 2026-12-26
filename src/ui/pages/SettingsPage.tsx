@@ -2,6 +2,7 @@ import { useEffect, useId, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router';
 import type { BackupSummary } from '../../application/backup/BackupService';
 import type { FontSize } from '../../application/settings/SettingsStore';
+import { CERTIFICATIONS } from '../../config/certifications';
 import { FINAL_REVIEW_DAYS } from '../../config/studyPlan';
 import { SUBJECT_NAMES } from '../../config/subjects';
 import type { ImportedPack } from '../../domain/question/ImportedPack';
@@ -106,7 +107,7 @@ function PreferenceSection() {
  * 選んだらすぐに保存する。今日より前の日付は選べない（設定済みの過ぎた日付はそのまま出し、ホームで設定し直しを案内する）
  */
 function ExamDateSection() {
-  const { settings } = useServices();
+  const { certification, settings } = useServices();
   const examDate = useSyncExternalStore(
     (listener) => settings.subscribe(listener),
     () => settings.get().examDate,
@@ -118,7 +119,7 @@ function ExamDateSection() {
   return (
     <section className="section" aria-labelledby="settings-exam-title">
       <h2 id="settings-exam-title" className="section__title">
-        試験日
+        試験日（{CERTIFICATIONS[certification].name}）
       </h2>
       <div className="settings-list">
         <div className="settings-row date-row">
@@ -157,7 +158,8 @@ function ExamDateSection() {
  * 追加問題ファイルは次に作るファイルの記号も出す（Claude に伝えて、記号が重ならないように）
  */
 function TextbookSection() {
-  const { textbookImport, learning, easyExplanations } = useServices();
+  const { certification, textbookImport, learning, easyExplanations } = useServices();
+  const usesPdf = CERTIFICATIONS[certification].material === 'textbook';
   const state = useTextbooks();
   const easy = useLoad(
     () => easyExplanations.findAll().then((all) => all.size),
@@ -186,7 +188,7 @@ function TextbookSection() {
       </h2>
       {state.status === 'loading' && <div aria-busy="true" />}
       {state.status === 'error' && <LoadError error={state.error} />}
-      {state.status === 'ready' && state.data.length === 0 && <p className="settings-row settings-row--muted">取り込んだ教材はありません</p>}
+      {usesPdf && state.status === 'ready' && state.data.length === 0 && <p className="settings-row settings-row--muted">取り込んだ教材はありません</p>}
       {state.status === 'ready' && state.data.length > 0 && (
         <ul className="settings-list" aria-label="取り込んだ教材">
           {state.data.map((textbook) => (
@@ -243,7 +245,7 @@ function TextbookSection() {
       {packs.status === 'ready' && recordedCodes.status !== 'loading' && (
         <p className="settings-row settings-row--muted">
           {packs.data.length === 0 && '取り込んだ追加問題ファイルはありません。'}次に作るファイルの記号:{' '}
-          {nextPackCode([...packs.data.map((pack) => pack.code), ...(recordedCodes.status === 'ready' ? recordedCodes.data : [])])}
+          {nextPackCode([...packs.data.map((pack) => pack.code), ...(recordedCodes.status === 'ready' ? recordedCodes.data : [])], certification)}
         </p>
       )}
       <h3 id="settings-easy-title" className="section__subtitle">
@@ -268,7 +270,7 @@ function TextbookSection() {
         </div>
       )}
       <Link to="/import" state={FORWARD} className="button button--primary button--block">
-        教材を取り込む
+        {usesPdf ? '教材を取り込む' : '問題を取り込む'}
       </Link>
       <ConfirmDialog
         open={deletingEasy}
@@ -319,7 +321,7 @@ type Notice = { kind: 'ok' | 'error'; text: string } | null;
  * 教材の問題は入れない。読み込みは中身を確かめてから確認ダイアログを出し、全部を置き換える（mochimono-check の設定の画面と同じ流れ）
  */
 function BackupSection() {
-  const { backup, backupFiles, settings } = useServices();
+  const { certification, backup, backupFiles, settings } = useServices();
   const lastBackupAt = useSyncExternalStore(
     (listener) => settings.subscribe(listener),
     () => settings.get().lastBackupAt,
@@ -374,7 +376,7 @@ function BackupSection() {
         バックアップ
       </h2>
       <p className="settings-row settings-row--muted">
-        学習の記録（回答・ブックマーク）と設定を1つのファイルに保存します。教材の問題は入りません。機種変更のときは、新しい端末で教材を取り込み、このファイルを読み込んでください。iPhone では共有メニューから「“ファイル”に保存」を選べます。
+        {CERTIFICATIONS[certification].name}の学習の記録（回答・ブックマーク）と設定を1つのファイルに保存します。ほかの資格の記録は入らないので、ホームの［資格］で切り替えて、資格ごとに書き出してください。教材の問題は入りません。機種変更のときは、新しい端末で教材を取り込み、このファイルを読み込んでください。iPhone では共有メニューから「“ファイル”に保存」を選べます。
       </p>
       <p className="settings-row settings-row--muted">{lastBackupText(lastBackupAt)}</p>
       {notice !== null && (

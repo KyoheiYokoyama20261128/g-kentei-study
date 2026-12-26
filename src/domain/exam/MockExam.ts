@@ -44,6 +44,14 @@ export interface MockExamSubjectScore {
   readonly correct: number;
 }
 
+/** 問題 ID の科目を答える（分からなければ null） */
+export type SubjectLookup = (id: QuestionId) => SubjectCode | null;
+
+/** いまある問題から科目を探す。消した問題は ID の科目（教材の問題だけ分かる。追加した問題は null で、科目ごとの得点に入らない） */
+export function subjectLookup(questions: ReadonlyMap<QuestionId, Question>): SubjectLookup {
+  return (id) => questions.get(id)?.subject ?? QuestionId.subjectOf(id);
+}
+
 /** 模試の結果（design.md 2.6）。未回答は不正解として数える */
 export interface MockExamResult {
   readonly total: number;
@@ -257,11 +265,15 @@ export class MockExam {
     return this.with({ timeSpentMs: this.addTimeSpent(elapsedMs), updatedAt: finishedAt, finishedAt, outcomes });
   }
 
-  /** 採点の結果（終わっていなければ DomainError） */
-  result(): MockExamResult {
+  /**
+   * 採点の結果（終わっていなければ DomainError）。科目ごとの得点の科目は subjectOf で決める
+   * （追加した問題は ID に科目が無いので、問題から探す subjectLookup を渡す。PR 35）
+   */
+  result(subjectOf: SubjectLookup = QuestionId.subjectOf): MockExamResult {
     const outcomes = this.requireOutcomes();
+    const subjectAt = this.questionIds.map((id) => subjectOf(id));
     const bySubject = SUBJECT_CODES.map((subject) => {
-      const indexes = this.questionIds.flatMap((id, i) => (QuestionId.subjectOf(id) === subject ? [i] : []));
+      const indexes = subjectAt.flatMap((s, i) => (s === subject ? [i] : []));
       return { subject, total: indexes.length, correct: indexes.filter((i) => outcomes[i] === 'correct').length };
     }).filter((score) => score.total > 0);
     return {

@@ -1,19 +1,20 @@
-import { MOCK_EXAM_PRESETS } from '../../config/mockExam';
+import { CERTIFICATIONS } from '../../config/certifications';
 import type { MockExamPreset } from '../../domain/exam/MockExam';
 import type { MockExamTrendPoint } from '../../domain/exam/MockExamTrend';
 import { shortDateText, trendChartLabel, trendPercent } from '../format/mockExam';
+import { useServices } from '../ServiceContext';
 
 /**
  * 模試の正答率の推移のグラフ（S9。PR 23。design.md 5.3）。1本の折れ線で、長さの違う模試も正答率でまとめて並べる。
- * 点の形で長さを見分ける（29問 ● / 58問 ■ / 145問 ◆。色だけに頼らない）。数は最新の点だけに添え、
+ * 点の形で長さを見分ける（短い順に ●・■・◆。G検定は 29問 ● / 58問 ■ / 145問 ◆。色だけに頼らない）。数は最新の点だけに添え、
  * 1回ずつの数は下の「これまでの結果」（表の代わり）で読める。読み上げはグラフ全体を1つの文で
  */
 
 type Shape = 'circle' | 'square' | 'diamond';
 const SHAPES: readonly Shape[] = ['circle', 'square', 'diamond'];
 
-function shapeOf(preset: MockExamPreset): Shape {
-  const index = MOCK_EXAM_PRESETS.findIndex((p) => p.questionCount === preset.questionCount && p.timeLimitMs === preset.timeLimitMs);
+function shapeIn(presets: readonly MockExamPreset[], preset: MockExamPreset): Shape {
+  const index = presets.findIndex((p) => p.questionCount === preset.questionCount && p.timeLimitMs === preset.timeLimitMs);
   return SHAPES[index] ?? 'circle';
 }
 
@@ -33,6 +34,9 @@ function Marker({ shape, x, y }: { shape: Shape; x: number; y: number }) {
 }
 
 export function MockExamTrendChart({ points }: { points: readonly MockExamTrendPoint[] }) {
+  const { certification } = useServices();
+  const { presets } = CERTIFICATIONS[certification].mockExam;
+  const shapeOf = (preset: MockExamPreset) => shapeIn(presets, preset);
   const span = RIGHT - LEFT;
   const xOf = (i: number) => (points.length === 1 ? LEFT + span / 2 : LEFT + (span * i) / (points.length - 1));
   const yOf = (percent: number) => BOTTOM - ((BOTTOM - TOP) * percent) / 100;
@@ -79,7 +83,7 @@ export function MockExamTrendChart({ points }: { points: readonly MockExamTrendP
               <svg viewBox="0 0 16 16" width="16" height="16">
                 <Marker shape={shape} x={8} y={8} />
               </svg>
-              {MOCK_EXAM_PRESETS[SHAPES.indexOf(shape)]?.questionCount}問
+              {presets[SHAPES.indexOf(shape)]?.questionCount}問
             </span>
           ))}
         </figcaption>

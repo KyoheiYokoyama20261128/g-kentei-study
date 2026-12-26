@@ -1,5 +1,6 @@
 import { useEffect, useId, useReducer, useRef, useState, type MouseEvent } from 'react';
 import { useNavigate } from 'react-router';
+import { CERTIFICATIONS } from '../../config/certifications';
 import { detectJsonFileKind } from '../../domain/question/easyExplanationFile';
 import { isPackFileName } from '../../domain/question/questionPack';
 import type { SubjectCode } from '../../domain/question/SubjectCode';
@@ -31,10 +32,12 @@ const OFFLINE_MESSAGE = '取り込みにはインターネット接続が必要�
 /**
  * S6 教材の取り込み（design.md 4.1・4.5・4.8・5.3）。
  * PDF・追加問題ファイルを選ぶ（複数可）→ 1つずつ順に、この端末の中で解析・検証 → 冊・ファイルごとの結果 → 保存してホームへ。
+ * 教材の PDF が無い資格（情報セキュリティマネジメント試験）では、PDF の欄を出さない（PR 35）。
  * 画面を離れたら解析を中止する（保存の前なら何も変わらない）
  */
 export function ImportPage() {
-  const { textbookImport, easyExplanations } = useServices();
+  const { certification, textbookImport, easyExplanations } = useServices();
+  const usesPdf = CERTIFICATIONS[certification].material === 'textbook';
   const navigate = useNavigate();
   const [state, dispatch] = useReducer(importReducer, INITIAL_IMPORT_STATE);
   const [notice, setNotice] = useState<string | null>(null);
@@ -164,25 +167,33 @@ export function ImportPage() {
 
   return (
     <div className={`page${state.books.length > 0 ? ' page--with-bar' : ''}`}>
-      <PageHeader title="教材の取り込み" back={{ parent: '/settings', label: '戻る' }} />
+      <PageHeader title={usesPdf ? '教材の取り込み' : '問題の取り込み'} back={{ parent: '/settings', label: '戻る' }} />
       <main className="page__content">
-        <p>教材の PDF を選んでください（複数可）。解析はこの端末の中だけで行い、教材はどこにも送りません。</p>
-        <label htmlFor={inputId} className="button button--secondary button--block" onClick={choose}>
-          PDF を選ぶ
-        </label>
-        <input
-          id={inputId}
-          className="visually-hidden"
-          type="file"
-          accept="application/pdf,.pdf"
-          multiple
-          onChange={(e) => {
-            addFiles(e.currentTarget.files);
-            // 同じファイルをもう一度選べるように
-            e.currentTarget.value = '';
-          }}
-        />
-        <p className="import-pack-note">追加問題ファイル（.gkq.json）・やさしい解説ファイル（.gke.json）も、ここで取り込めます。</p>
+        {usesPdf ? (
+          <>
+            <p>教材の PDF を選んでください（複数可）。解析はこの端末の中だけで行い、教材はどこにも送りません。</p>
+            <label htmlFor={inputId} className="button button--secondary button--block" onClick={choose}>
+              PDF を選ぶ
+            </label>
+            <input
+              id={inputId}
+              className="visually-hidden"
+              type="file"
+              accept="application/pdf,.pdf"
+              multiple
+              onChange={(e) => {
+                addFiles(e.currentTarget.files);
+                // 同じファイルをもう一度選べるように
+                e.currentTarget.value = '';
+              }}
+            />
+            <p className="import-pack-note">追加問題ファイル（.gkq.json）・やさしい解説ファイル（.gke.json）も、ここで取り込めます。</p>
+          </>
+        ) : (
+          <p>
+            {CERTIFICATIONS[certification].name}の追加問題ファイル（.gkq.json）と、やさしい解説ファイル（.gke.json）を選んでください（複数可）。中身はこの端末の中だけで読み、どこにも送りません。
+          </p>
+        )}
         <label htmlFor={packInputId} className="button button--secondary button--block" onClick={() => setNotice(null)}>
           追加問題・やさしい解説のファイルを選ぶ
         </label>

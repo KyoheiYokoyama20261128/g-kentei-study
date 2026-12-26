@@ -2,8 +2,8 @@ import { MOCK_EXAM_WARNING_MS } from '../../config/mockExam';
 import { SUBJECT_SHORT_NAMES } from '../../config/subjects';
 import type { MockExam, MockExamOutcome, MockExamPreset, MockExamResult, MockExamSubjectScore } from '../../domain/exam/MockExam';
 import type { MockExamTrendPoint } from '../../domain/exam/MockExamTrend';
+import { subjectsOf, type CertificationCode } from '../../domain/question/Certification';
 import type { SubjectCode } from '../../domain/question/SubjectCode';
-import { SUBJECT_CODES } from '../../domain/question/SubjectCode';
 import { percentText } from './quiz';
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -107,10 +107,10 @@ export function gridCellLabel(index: number, answered: boolean, flagged: boolean
 /**
  * 準備の画面の、出せる問題についての知らせ（取り込んでいない科目がある・数が足りない）。問題が1問も無ければ空
  */
-export function poolNotes(pool: readonly { subject: SubjectCode; count: number }[], preset: MockExamPreset): string[] {
+export function poolNotes(pool: readonly { subject: SubjectCode; count: number }[], preset: MockExamPreset, certification: CertificationCode = 'g-kentei'): string[] {
   if (pool.length === 0) return [];
   const notes: string[] = [];
-  if (pool.length < SUBJECT_CODES.length) notes.push(`取り込んだ ${pool.length}科目（${pool.map((p) => p.subject).join('・')}）だけから出します。`);
+  if (pool.length < subjectsOf(certification).length) notes.push(`取り込んだ ${pool.length}科目（${pool.map((p) => p.subject).join('・')}）だけから出します。`);
   const total = pool.reduce((sum, p) => sum + p.count, 0);
   if (total < preset.questionCount) notes.push(`出せる問題が ${total}問なので、${total}問で出します（時間は ${usedTimeText(preset.timeLimitMs)}のまま）。`);
   return notes;

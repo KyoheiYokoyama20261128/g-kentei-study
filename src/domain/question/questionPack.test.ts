@@ -222,3 +222,27 @@ describe('ImportedPack', () => {
     }
   });
 });
+
+describe('資格の違うファイル（PR 35）', () => {
+  it('S の記号は情報セキュリティマネジメント試験の科目だけ', () => {
+    const report = readQuestionPack(fictionalPackText({ code: 'S1', count: 6 }), [], 'sg');
+    expect(report.issues).toEqual([]);
+    expect(report.isComplete()).toBe(true);
+    expect(report.questions.map((q) => q.subject)).toEqual(['SG01', 'SG02', 'SG03', 'SG04', 'SG05', 'SG06']);
+    const mixed = readQuestionPack(fictionalPackText({ code: 'S1', count: 2, subjects: ['SG01', 'GK01'] }), [], 'sg');
+    expect(problemsOf(mixed)).toEqual(['S1-0002 invalid-field subject']);
+  });
+
+  it('選んでいる資格と違えば保存できない（資格を決めない check:pack では断らない）', () => {
+    expect(issuesOf(readQuestionPack(fictionalPackText({ code: 'S1' }), [], 'g-kentei'))).toEqual(['other-certification']);
+    expect(issuesOf(readQuestionPack(fictionalPackText({ code: 'T1' }), [], 'sg'))).toEqual(['other-certification']);
+    expect(readQuestionPack(fictionalPackText({ code: 'S1' }), [], 'g-kentei').canSave()).toBe(false);
+    expect(readQuestionPack(fictionalPackText({ code: 'S1' })).canSave()).toBe(true);
+  });
+
+  it('次に作るファイルの記号は資格ごとに数える', () => {
+    expect(nextPackCode([], 'sg')).toBe('S1');
+    expect(nextPackCode(['T4', 'S1', 'S2'], 'sg')).toBe('S3');
+    expect(nextPackCode(['T4', 'S9'])).toBe('T5');
+  });
+});

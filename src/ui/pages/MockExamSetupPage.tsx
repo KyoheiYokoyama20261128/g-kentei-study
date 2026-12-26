@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { DEFAULT_MOCK_EXAM_PRESET, MOCK_EXAM_PRESETS } from '../../config/mockExam';
+import { CERTIFICATIONS } from '../../config/certifications';
 import type { MockExam } from '../../domain/exam/MockExam';
 import type { MockExamTrend } from '../../domain/exam/MockExamTrend';
 import { BottomActionBar } from '../components/BottomActionBar';
@@ -67,11 +67,12 @@ function TrendSection({ trend }: { trend: MockExamTrend }) {
 }
 
 /**
- * S9 模試の準備（design.md 5.3）。長さ（29問20分・58問40分・145問100分）を選んで始める。途中の模試があれば「続きから」、
+ * S9 模試の準備（design.md 5.3）。長さ（資格ごと。G検定は29問20分・58問40分・145問100分）を選んで始める。途中の模試があれば「続きから」、
  * 終わった模試は「これまでの結果」（新しい順。押すと S11）
  */
 export function MockExamSetupPage() {
-  const { mockExam } = useServices();
+  const { certification, mockExam } = useServices();
+  const { material, mockExam: rules } = CERTIFICATIONS[certification];
   const navigate = useNavigate();
   const state = useLoad(
     async () => {
@@ -83,11 +84,11 @@ export function MockExamSetupPage() {
     (listener) => mockExam.subscribe(listener),
     [mockExam],
   );
-  const [presetIndex, setPresetIndex] = useState(() => MOCK_EXAM_PRESETS.indexOf(DEFAULT_MOCK_EXAM_PRESET));
+  const [presetIndex, setPresetIndex] = useState(() => rules.presets.indexOf(rules.defaultPreset));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [confirming, setConfirming] = useState(false);
-  const preset = MOCK_EXAM_PRESETS[presetIndex] ?? DEFAULT_MOCK_EXAM_PRESET;
+  const preset = rules.presets[presetIndex] ?? rules.defaultPreset;
 
   const start = async () => {
     setPending(true);
@@ -130,9 +131,9 @@ export function MockExamSetupPage() {
             <h2 id="exam-empty-title" className="empty-state__title">
               模試に出せる問題がありません
             </h2>
-            <p>教材の PDF を取り込むと、取り込んだ科目から本番と同じ形式で出します。</p>
+            <p>{material === 'textbook' ? '教材の PDF' : '追加問題ファイル'}を取り込むと、取り込んだ科目から本番と同じ形式で出します。</p>
             <Link to="/import" state={FORWARD} className="button button--primary">
-              教材を取り込む
+              {material === 'textbook' ? '教材を取り込む' : '問題を取り込む'}
             </Link>
           </section>
         )}
@@ -144,16 +145,17 @@ export function MockExamSetupPage() {
             <SegmentedControl
               legend="長さ"
               name="exam-preset"
-              options={MOCK_EXAM_PRESETS.map((p, i) => ({ value: String(i), label: `${p.questionCount}問`, detail: `${p.timeLimitMs / 60_000}分` }))}
+              options={rules.presets.map((p, i) => ({ value: String(i), label: `${p.questionCount}問`, detail: `${p.timeLimitMs / 60_000}分` }))}
               value={String(presetIndex)}
               onChange={(value) => setPresetIndex(Number(value))}
             />
             <ul className="exam-notes">
-              <li>本番（145問・100分）と同じく、1問あたり約41秒です。</li>
-              <li>6科目から均等に、教材の PDF の問題だけで出します。</li>
+              {rules.notes.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
               <li>時間は止まりません（アプリを閉じても進みます）。</li>
               <li>選ぶだけで、正解と解説は終わってからまとめて出します。</li>
-              {poolNotes(data.pool, preset).map((note) => (
+              {poolNotes(data.pool, preset, certification).map((note) => (
                 <li key={note} className="exam-notes__warning">
                   {note}
                 </li>

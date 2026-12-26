@@ -64,7 +64,7 @@ test('書き出したファイルに教材は入っていない。読み込む�
   const { path, json } = await exportBackup(page);
   // 学習記録と設定だけ。問題の文・選択肢・解説・分類（架空の教材の文字）は入っていない
   const root = JSON.parse(json);
-  expect(Object.keys(root).sort()).toEqual(['answerMarks', 'answers', 'app', 'bookmarks', 'exportedAt', 'schemaVersion', 'settings']);
+  expect(Object.keys(root).sort()).toEqual(['answerMarks', 'answers', 'app', 'bookmarks', 'certification', 'exportedAt', 'schemaVersion', 'settings']);
   // 時刻は固定なので2つの回答は同じ時刻（並びは ID の順で決まる）。順には頼らずに確かめる
   expect(root.answers.map((a: { questionId: string }) => a.questionId).sort()).toEqual(['GK01-0001', 'GK01-0002']);
   expect(root.bookmarks).toEqual([{ questionId: 'GK01-0002', bookmarked: true, updatedAt: NOW.toISOString() }]);

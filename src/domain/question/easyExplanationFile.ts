@@ -1,4 +1,5 @@
 import { ValidationError } from '../shared/errors';
+import { certificationOfQuestion, type CertificationCode } from './Certification';
 import { isChoiceKey, type ChoiceKey } from './ChoiceKey';
 import { EasyExplanation } from './EasyExplanation';
 import { isPackId } from './ImportedPack';
@@ -27,7 +28,7 @@ export type EasyFileIssue =
   | { readonly kind: 'no-items' };
 
 /** 1件の問題点（その件は保存しない） */
-export const EASY_ITEM_PROBLEM_KINDS = ['not-object', 'id-format', 'duplicate-id', 'invalid-field', 'correct-key-mismatch'] as const;
+export const EASY_ITEM_PROBLEM_KINDS = ['not-object', 'id-format', 'other-certification', 'duplicate-id', 'invalid-field', 'correct-key-mismatch'] as const;
 export type EasyItemProblemKind = (typeof EASY_ITEM_PROBLEM_KINDS)[number];
 
 export interface EasyItemProblem {
@@ -102,6 +103,7 @@ function checkItem(
   fileId: string,
   importedAt: Date,
   correctKeys: ReadonlyMap<string, ChoiceKey>,
+  selected: CertificationCode | null,
 ): EasyItemProblem | EasyExplanation {
   const problem = (kind: EasyItemProblemKind, id: string | null, field: string | null = null): EasyItemProblem => ({
     index,
@@ -112,6 +114,7 @@ function checkItem(
   if (!isRecord(raw)) return problem('not-object', null);
   const id = typeof raw.questionId === 'string' ? raw.questionId : null;
   if (id === null || !QuestionId.isValid(id)) return problem('id-format', id);
+  if (selected !== null && certificationOfQuestion(id) !== selected) return problem('other-certification', id);
   let explanation: EasyExplanation;
   try {
     explanation = EasyExplanation.create({
@@ -138,12 +141,13 @@ const PLACEHOLDER_FILE_ID = '00000000-0000-4000-8000-000000000000';
 
 /**
  * 読み込んだ JSON を検証する（design.md 4.9）。correctKeys は取り込み済みの問題の正答の記号（正答が違うものを断る。
- * まだ取り込んでいない問題は見ない）。importedAt は保存するときの日時
+ * まだ取り込んでいない問題は見ない）。selected はいま選んでいる資格（違う資格の問題を断る。null なら見ない）。importedAt は保存するときの日時
  */
 export function validateEasyExplanationFile(
   raw: unknown,
   importedAt: Date,
   correctKeys: ReadonlyMap<string, ChoiceKey> = new Map(),
+  selected: CertificationCode | null = null,
 ): EasyExplanationFileReport {
   if (!isRecord(raw)) return buildReport({}, [{ kind: 'not-object' }]);
   if (raw.format !== EASY_EXPLANATION_FORMAT) return buildReport({}, [{ kind: 'format' }]);
@@ -159,7 +163,7 @@ export function validateEasyExplanationFile(
   if (!Array.isArray(raw.items) || raw.items.length === 0) issues.push({ kind: 'no-items' });
 
   const list: readonly unknown[] = Array.isArray(raw.items) ? raw.items : [];
-  const checked = list.map((item, index) => checkItem(item, index, fileId ?? PLACEHOLDER_FILE_ID, importedAt, correctKeys));
+  const checked = list.map((item, index) => checkItem(item, index, fileId ?? PLACEHOLDER_FILE_ID, importedAt, correctKeys, selected));
   // 同じ問題が2回出たら、どちらが正しいか分からないので両方とも保存しない
   const ids = checked.flatMap((c) => (c instanceof EasyExplanation ? [c.questionId] : []));
   const duplicated = new Set(ids.filter((id, i) => ids.indexOf(id) !== i));
@@ -181,6 +185,7 @@ export function readEasyExplanationFile(
   text: string,
   importedAt: Date,
   correctKeys: ReadonlyMap<string, ChoiceKey> = new Map(),
+  selected: CertificationCode | null = null,
 ): EasyExplanationFileReport {
   let raw: unknown;
   try {
@@ -188,5 +193,5 @@ export function readEasyExplanationFile(
   } catch {
     return buildReport({}, [{ kind: 'not-json' }]);
   }
-  return validateEasyExplanationFile(raw, importedAt, correctKeys);
+  return validateEasyExplanationFile(raw, importedAt, correctKeys, selected);
 }

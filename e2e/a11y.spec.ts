@@ -313,3 +313,20 @@ test('見つからない画面', async ({ page }) => {
   await expect(heading(page)).toBeVisible();
   await expectAccessible(page, '見つからない画面');
 });
+
+test('資格の切り替え・情報セキュリティマネジメント試験の画面（PR 35）', async ({ page }) => {
+  await page.goto('./#/');
+  await page.getByRole('button', { name: '資格', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '資格を切り替える' })).toBeVisible();
+  await expectAccessible(page, '資格の切り替え');
+  await page.getByRole('dialog').getByRole('button', { name: '情報セキュリティマネジメント試験' }).click();
+  await expect(page.getByRole('heading', { name: '問題がまだありません' })).toBeVisible();
+  await expectAccessible(page, 'ホーム（情報セキュリティマネジメント試験・問題なし）');
+  await page.getByRole('link', { name: '問題を取り込む' }).click();
+  await choosePacks(page, [packFile('S1.gkq.json', fictionalPackText({ code: 'S1' }))]);
+  await expect(page.getByRole('button', { name: /^保存する（/ })).toBeEnabled();
+  await expectAccessible(page, '問題の取り込み');
+  await page.getByRole('button', { name: /^保存する（/ }).click();
+  await expectSaved(page, /を保存しました$/);
+  await expectAccessible(page, 'ホーム（情報セキュリティマネジメント試験）');
+});

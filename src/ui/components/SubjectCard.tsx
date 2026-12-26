@@ -1,8 +1,8 @@
 import { Link } from 'react-router';
 import { SUBJECT_NAMES } from '../../config/subjects';
 import type { SubjectOverview } from '../../domain/learning/LearningRecords';
+import type { ImportedSubject } from '../../domain/question/ImportedSubject';
 import type { SubjectCode } from '../../domain/question/SubjectCode';
-import type { Textbook } from '../../domain/question/Textbook';
 import { accuracyText, subjectProgressText } from '../format/home';
 import { FORWARD } from '../navigation';
 import { ProgressBar } from './ProgressBar';
@@ -13,11 +13,11 @@ import { ProgressBar } from './ProgressBar';
  */
 export function SubjectCard({
   subject,
-  textbook,
+  imported,
   overview,
 }: {
   subject: SubjectCode;
-  textbook: Textbook | undefined;
+  imported: ImportedSubject | undefined;
   overview: SubjectOverview | undefined;
 }) {
   const title = (
@@ -25,7 +25,7 @@ export function SubjectCard({
       <span className="subject-card__code">{subject}</span> {SUBJECT_NAMES[subject]}
     </span>
   );
-  if (textbook === undefined) {
+  if (imported === undefined) {
     return (
       <div className="card subject-card">
         {title}
@@ -38,7 +38,7 @@ export function SubjectCard({
       </div>
     );
   }
-  const counts = overview ?? { answeredCount: 0, questionCount: textbook.questionCount, latestCorrectCount: 0 };
+  const counts = overview ?? { answeredCount: 0, questionCount: imported.questionCount, latestCorrectCount: 0 };
   return (
     <Link to={`/quiz/new?subject=${subject}`} state={FORWARD} className="card subject-card subject-card--link">
       <span className="subject-card__head">
@@ -52,10 +52,10 @@ export function SubjectCard({
         <span className="subject-card__accuracy">{accuracyText(counts)}</span>
       </span>
       <ProgressBar value={counts.answeredCount} max={counts.questionCount} />
-      {!textbook.isComplete() && (
+      {imported.problemCount > 0 && (
         <span className="subject-card__warning">
           <span aria-hidden="true">⚠ </span>
-          {textbook.problemCount}問を読めませんでした。設定から取り込み直せます
+          {imported.problemCount}問を読めませんでした。設定から取り込み直せます
         </span>
       )}
     </Link>

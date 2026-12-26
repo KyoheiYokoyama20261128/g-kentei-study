@@ -1,3 +1,4 @@
+import { CERTIFICATIONS } from '../../config/certifications';
 import type { PackIssue, PackProblem, PackProblemKind, QuestionPackReport } from '../../domain/question/questionPack';
 
 /**
@@ -20,7 +21,7 @@ export function packIssueText(issue: PackIssue): string {
     case 'pack-id':
       return 'packId が UUID の形ではありません';
     case 'code':
-      return '記号（code）が「T と数字」（T1 など）の形ではありません';
+      return '記号（code）が「T か S と数字」（T1・S1 など）の形ではありません';
     case 'title':
       return '名前（title）が空です';
     case 'created-at':
@@ -31,6 +32,8 @@ export function packIssueText(issue: PackIssue): string {
       return `記号 ${issue.code} は取り込み済みのほかのファイルが使っています。別の記号で作り直してください`;
     case 'code-changed':
       return `このファイルは記号 ${issue.code} で取り込み済みです。同じ記号で作り直してください`;
+    case 'other-certification':
+      return `${CERTIFICATIONS[issue.certification].name}の追加問題ファイルです。ホームの［資格］で切り替えてから選んでください`;
   }
 }
 

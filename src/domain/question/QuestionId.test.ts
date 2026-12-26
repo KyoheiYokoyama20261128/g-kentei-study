@@ -81,3 +81,17 @@ describe('QuestionId', () => {
     });
   });
 });
+
+describe('情報セキュリティマネジメント試験の問題（S1-0001。PR 35）', () => {
+  it('記号は S と数字。G検定の追加した問題とは混ざらない並びになる', () => {
+    expect(QuestionId.added('S1', 2)).toBe('S1-0002');
+    expect(QuestionId.parse('S12-0003')).toBe('S12-0003');
+    for (const text of ['S0-0001', 'S01-0001', 'U1-0001', 'SG01-0001']) expect(() => QuestionId.parse(text)).toThrow(ValidationError);
+    const ids = ['T1-0001', 'S10-0001', 'S2-0002', 'S2-0001'].map((id) => QuestionId.parse(id));
+    expect([...ids].sort(QuestionId.compare)).toEqual(['S2-0001', 'S2-0002', 'S10-0001', 'T1-0001']);
+  });
+
+  it('教材の PDF の問題の ID は G検定の科目だけ', () => {
+    expect(() => QuestionId.of('SG01', 1)).toThrow(ValidationError);
+  });
+});

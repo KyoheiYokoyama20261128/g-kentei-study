@@ -1,6 +1,8 @@
 import { firstAttemptAccuracy, type FirstAttemptCounts, type FirstAttemptWeek } from '../../domain/learning/FirstAttemptStats';
 import { latestAccuracy } from '../../domain/learning/LearningRecords';
 import { allAttemptsAccuracy, averageElapsedMs, type RecommendationReason, type StatsCounts } from '../../domain/learning/LearningStats';
+import { SG_CASE_SLOW_ANSWER_MS, SG_SLOW_ANSWER_MS, SLOW_ANSWER_MS } from '../../domain/learning/slowAnswer';
+import type { CertificationCode } from '../../domain/question/Certification';
 import { elapsedText, ratioText } from './quiz';
 
 /**
@@ -59,9 +61,9 @@ export function repeatedRuleText(times: number): string {
   return `間違いノートにある問題のうち、同じ誤りの肢を${times}回以上選んだ問題です。思い込みで間違えているかもしれません。間違いノートを卒業すると外れます。`;
 }
 
-/** 時間がかかった問題の決まり（しきい値は SLOW_ANSWER_MS） */
-export function slowRuleText(slowAfterMs: number): string {
-  const limit = `${Math.round(slowAfterMs / 1000)}秒`;
+/** 時間がかかった問題の決まり（しきい値は domain/learning/slowAnswer.ts。科目B のある資格は「2分00秒（科目B は 7分30秒）」と両方を書く） */
+export function slowRuleText(certification: CertificationCode): string {
+  const limit = certification === 'sg' ? `${elapsedText(SG_SLOW_ANSWER_MS)}（科目B は ${elapsedText(SG_CASE_SLOW_ANSWER_MS)}）` : `${Math.round(SLOW_ANSWER_MS / 1000)}秒`;
   return `正解したけれど、最後に答えたときに${limit}より長くかかった問題です。次に${limit}以内で正解すると外れます。`;
 }
 

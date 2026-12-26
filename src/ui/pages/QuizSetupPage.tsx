@@ -1,22 +1,24 @@
 import { useState, useSyncExternalStore } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { useSearchParams } from 'react-router';
+import { CERTIFICATIONS } from '../../config/certifications';
 import { QUESTION_COUNT_OPTIONS } from '../../config/quiz';
 import { SUBJECT_NAMES, SUBJECT_SHORT_NAMES } from '../../config/subjects';
 import { DIFFICULTIES } from '../../domain/question/Difficulty';
-import { SUBJECT_CODES, type SubjectCode } from '../../domain/question/SubjectCode';
+import { subjectsOf } from '../../domain/question/Certification';
+import type { SubjectCode } from '../../domain/question/SubjectCode';
 import { quizCriteria, type QuizCriteria, type QuizOrder, type QuizSource, type QuizStatus } from '../../domain/quiz/QuizCriteria';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { ChoiceChips, ToggleChips, type ChipOption } from '../components/Chips';
+import { EmptyMaterial } from '../components/EmptyMaterial';
 import { LoadError } from '../components/LoadError';
 import { PageHeader } from '../components/PageHeader';
 import { StartQuizConfirm } from '../components/StartQuizConfirm';
 import { errorMessage } from '../format/errorMessage';
 import { difficultyName, matchingText, plannedCount, questionCountLabel } from '../format/quiz';
+import { useImportedSubjects } from '../hooks/useImportedSubjects';
 import { useLoad } from '../hooks/useLoad';
 import { initialSetup, toggled } from '../hooks/quizSetup';
 import { useStartQuiz } from '../hooks/useStartQuiz';
-import { useTextbooks } from '../hooks/useTextbooks';
-import { FORWARD } from '../navigation';
 import { useServices } from '../ServiceContext';
 
 const STATUS_OPTIONS: readonly ChipOption<QuizStatus>[] = [
@@ -48,7 +50,7 @@ const COUNT_OPTIONS: readonly ChipOption<number | null>[] = QUESTION_COUNT_OPTIO
  * 初期値は前回選んだ条件（設定の lastCriteria）。科目のカードから来たら（?subject=GK02）その科目を選んだ状態で開く
  */
 export function QuizSetupPage() {
-  const state = useTextbooks();
+  const state = useImportedSubjects();
   return (
     <div className={`page${state.status === 'ready' && state.data.length > 0 ? ' page--with-bar' : ''}`}>
       <PageHeader title="問題を解く" back={{ parent: '/', label: 'ホーム' }} />
@@ -64,15 +66,7 @@ export function QuizSetupPage() {
       )}
       {state.status === 'ready' && state.data.length === 0 && (
         <main className="page__content">
-          <section className="empty-state" aria-labelledby="setup-empty-title">
-            <h2 id="setup-empty-title" className="empty-state__title">
-              教材がまだありません
-            </h2>
-            <p>まず教材の PDF を取り込みます。解析はこの端末の中だけで行います。</p>
-            <Link to="/import" state={FORWARD} className="button button--primary">
-              教材を取り込む
-            </Link>
-          </section>
+          <EmptyMaterial />
         </main>
       )}
       {state.status === 'ready' && state.data.length > 0 && <SetupForm imported={state.data.map((t) => t.subject)} />}
@@ -81,14 +75,14 @@ export function QuizSetupPage() {
 }
 
 function SetupForm({ imported }: { imported: readonly SubjectCode[] }) {
-  const { quiz, settings, textbookImport } = useServices();
-  // 追加問題ファイルがあるときだけ「出どころ」を出す（無ければ、前回の条件にあってもすべてにする）
+  const { certification, quiz, settings, textbookImport } = useServices();
+  // 追加問題ファイルがあるときだけ「出どころ」を出す（追加した問題しか無い資格では出さない。無ければ、前回の条件にあってもすべてにする）
   const packs = useLoad(
     () => textbookImport.listPacks(),
     (listener) => textbookImport.subscribe(listener),
     [textbookImport],
   );
-  const hasPacks = packs.status === 'ready' && packs.data.length > 0;
+  const hasPacks = CERTIFICATIONS[certification].material === 'textbook' && packs.status === 'ready' && packs.data.length > 0;
   const [params] = useSearchParams();
   const lastCriteria = useSyncExternalStore(
     (listener) => settings.subscribe(listener),
@@ -115,7 +109,7 @@ function SetupForm({ imported }: { imported: readonly SubjectCode[] }) {
     void startQuiz.begin(effective);
   };
 
-  const subjectOptions: ChipOption<SubjectCode>[] = SUBJECT_CODES.map((subject) => ({
+  const subjectOptions: ChipOption<SubjectCode>[] = subjectsOf(certification).map((subject) => ({
     value: subject,
     label: SUBJECT_SHORT_NAMES[subject],
     // 読み上げの名前は見えている短い名前から始める（音声で操作するときに見えている名前で押せるように）

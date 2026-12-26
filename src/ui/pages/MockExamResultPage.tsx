@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
-import type { MockExam, MockExamOutcome } from '../../domain/exam/MockExam';
+import { subjectLookup, type MockExam, type MockExamOutcome } from '../../domain/exam/MockExam';
 import type { ChoiceKey } from '../../domain/question/ChoiceKey';
 import type { ChoiceOrder } from '../../domain/question/ChoiceOrder';
 import type { Question } from '../../domain/question/Question';
@@ -84,7 +84,7 @@ function MockExamResult({ id }: { id: string }) {
     );
   }
 
-  const result = exam.result();
+  const result = exam.result(subjectLookup(questions));
   const outcomes = exam.outcomes!;
   const missed = result.wrong + result.unanswered;
   const indexes = exam.questionIds.flatMap((_, i) => (filter === 'all' || outcomes[i] !== 'correct' ? [i] : []));
@@ -100,25 +100,27 @@ function MockExamResult({ id }: { id: string }) {
           <p className="result-summary__skipped">{examBreakdownText(result)}</p>
           <p className="result-summary__skipped">{examTimeText(result, exam.preset)}</p>
         </section>
-        <section className="section" aria-labelledby="exam-subjects-title">
-          <h2 id="exam-subjects-title" className="section__title">
-            科目ごと
-          </h2>
-          <ul className="card exam-subjects">
-            {result.bySubject.map((score) => {
-              const row = subjectScoreText(score);
-              return (
-                <li key={score.subject} className="exam-subjects__row">
-                  <span className="exam-subjects__name">
-                    <span className="subject-card__code">{score.subject}</span> {row.name}
-                  </span>
-                  <span className="exam-subjects__score">{row.score}</span>
-                  <ProgressBar value={score.correct} max={score.total} />
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+        {result.bySubject.length > 0 && (
+          <section className="section" aria-labelledby="exam-subjects-title">
+            <h2 id="exam-subjects-title" className="section__title">
+              科目ごと
+            </h2>
+            <ul className="card exam-subjects">
+              {result.bySubject.map((score) => {
+                const row = subjectScoreText(score);
+                return (
+                  <li key={score.subject} className="exam-subjects__row">
+                    <span className="exam-subjects__name">
+                      <span className="subject-card__code">{score.subject}</span> {row.name}
+                    </span>
+                    <span className="exam-subjects__score">{row.score}</span>
+                    <ProgressBar value={score.correct} max={score.total} />
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
         <section className="section" aria-labelledby="exam-review-title">
           <h2 id="exam-review-title" className="section__title">
             問題ごと（開くと正解と解説）

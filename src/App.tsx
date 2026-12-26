@@ -1,8 +1,9 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Outlet, ScrollRestoration, createHashRouter } from 'react-router';
 // react-router/dom の RouterProvider は react-dom の flushSync を使える（間違いノートのタブを押した瞬間に切り替える。NotebookPage）
 import { RouterProvider } from 'react-router/dom';
-import type { Services } from './composition';
+import type { ServicesByCertification } from './composition';
+import { CERTIFICATIONS } from './config/certifications';
 import { DataVersionScreen } from './ui/components/DataVersionScreen';
 import { HomePage } from './ui/pages/HomePage';
 import { NotebookPage } from './ui/pages/NotebookPage';
@@ -77,9 +78,18 @@ const router = createHashRouter([
   },
 ]);
 
-export function App({ services }: { services: Services }) {
+/**
+ * 選んでいる資格のサービスを配る（PR 35）。切り替えたら key で画面をすべて作り直す（前の資格の途中の入力・読み込みを残さない）。
+ * 切り替えるのはホームだけなので、切り替えた後もホームに居る
+ */
+export function App({ services }: { services: ServicesByCertification }) {
+  const [certification, setCertification] = useState(services.initial);
+  useEffect(() => services.onSwitch(setCertification), [services]);
+  useEffect(() => {
+    document.title = CERTIFICATIONS[certification].title;
+  }, [certification]);
   return (
-    <ServiceProvider services={services}>
+    <ServiceProvider key={certification} services={services.of(certification)}>
       <RouterProvider router={router} />
     </ServiceProvider>
   );

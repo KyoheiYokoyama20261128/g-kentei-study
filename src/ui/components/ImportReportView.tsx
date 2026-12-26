@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { SUBJECT_NAMES } from '../../config/subjects';
-import { SUBJECT_CODES, isSubjectCode, type SubjectCode } from '../../domain/question/SubjectCode';
+import { TEXTBOOK_SUBJECT_CODES, isSubjectCode, type SubjectCode } from '../../domain/question/SubjectCode';
 import { errorMessage } from '../format/errorMessage';
 import { bookIssueLines, countText, noteLines, pageCheckLines, problemLines, unsavableText } from '../format/importReport';
 import type { ImportBook } from '../hooks/importBooks';
@@ -92,7 +92,7 @@ export function ImportReportView({ book, duplicate, onSubject, onPrefer, onRemov
                 選んでください
               </option>
             )}
-            {SUBJECT_CODES.map((code) => (
+            {TEXTBOOK_SUBJECT_CODES.map((code) => (
               <option key={code} value={code}>
                 {code} {SUBJECT_NAMES[code]}
               </option>

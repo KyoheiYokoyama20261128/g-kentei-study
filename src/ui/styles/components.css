@@ -491,6 +491,46 @@
   flex: 1;
 }
 
+/* ---- 資格の切り替え（ホームの［資格］。design.md 5.3 D3） ---- */
+.certification__note {
+  color: var(--color-text-muted);
+}
+
+.certification__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.certification__option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  width: 100%;
+  min-height: 56px;
+  padding: var(--space-3) var(--space-4);
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-weight: 700;
+  text-align: left;
+}
+
+.certification__option--current {
+  border-color: var(--color-accent-strong);
+}
+
+.certification__mark {
+  color: var(--color-accent-strong);
+  font-size: 0.9rem;
+}
+
 /* ---- ホームの科目のカード（design.md 5.3 S1） ---- */
 .subject-card {
   gap: var(--space-2);

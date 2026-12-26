@@ -5,6 +5,7 @@ import { SUBJECT_CODES, type SubjectCode } from '../question/SubjectCode';
 import { isSameCategory, quizCriteria, type QuizCategory, type QuizCriteria } from '../quiz/QuizCriteria';
 import type { LearningRecord } from './LearningRecord';
 import type { LearningRecords } from './LearningRecords';
+import { slowAnswerMsOf } from './slowAnswer';
 
 /**
  * 集計の数（design.md 2.4 LearningStats）。正答率は「回答済みの問題のうち最新の回答が正解の割合」（latestAccuracy。8.2 Q12）と、
@@ -70,7 +71,7 @@ export function unansweredCount(counts: Pick<StatsCounts, 'questionCount' | 'ans
   return counts.questionCount - counts.answeredCount;
 }
 
-function countOf(records: readonly LearningRecord[]): StatsCounts {
+function countOf(entries: readonly { readonly question: Question; readonly record: LearningRecord }[]): StatsCounts {
   let answeredCount = 0;
   let latestCorrectCount = 0;
   let firstCorrectCount = 0;
@@ -80,7 +81,7 @@ function countOf(records: readonly LearningRecord[]): StatsCounts {
   let totalElapsedMs = 0;
   let slowCount = 0;
   let repeatedMistakeCount = 0;
-  for (const record of records) {
+  for (const { question, record } of entries) {
     if (record.isAnswered()) answeredCount += 1;
     if (record.isLatestCorrect()) latestCorrectCount += 1;
     if (record.first()?.isCorrect === true) firstCorrectCount += 1;
@@ -88,10 +89,10 @@ function countOf(records: readonly LearningRecord[]): StatsCounts {
     correctAttemptCount += record.correctCount();
     if (record.isInMistakeNotebook()) mistakeCount += 1;
     totalElapsedMs += record.totalElapsedMs();
-    if (record.isSlowCorrect()) slowCount += 1;
+    if (record.isSlowCorrect(slowAnswerMsOf(question.subject))) slowCount += 1;
     if (record.hasRepeatedMistake()) repeatedMistakeCount += 1;
   }
-  return { questionCount: records.length, answeredCount, latestCorrectCount, firstCorrectCount, attemptCount, correctAttemptCount, mistakeCount, totalElapsedMs, slowCount, repeatedMistakeCount };
+  return { questionCount: entries.length, answeredCount, latestCorrectCount, firstCorrectCount, attemptCount, correctAttemptCount, mistakeCount, totalElapsedMs, slowCount, repeatedMistakeCount };
 }
 
 /**
@@ -100,7 +101,7 @@ function countOf(records: readonly LearningRecord[]): StatsCounts {
  */
 export function learningStats(questions: readonly Question[], records: LearningRecords): LearningStats {
   const sorted = [...questions].sort((a, b) => QuestionId.compare(a.id, b.id));
-  const recordsOf = (list: readonly Question[]) => list.map((q) => records.of(q.id));
+  const recordsOf = (list: readonly Question[]) => list.map((question) => ({ question, record: records.of(question.id) }));
   const subjects = SUBJECT_CODES.flatMap((subject): SubjectStats[] => {
     const inSubject = sorted.filter((q) => q.subject === subject);
     if (inSubject.length === 0) return [];

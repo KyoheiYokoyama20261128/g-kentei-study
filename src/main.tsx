@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import type { PdfReader } from './application/import/PdfReader';
-import { createServices } from './composition';
+import { createServicesByCertification } from './composition';
 import { requestPersistentStorage } from './infrastructure/persistentStorage';
 import { ErrorBoundary } from './ui/components/ErrorBoundary';
 import { installStaleVersionReload } from './ui/staleVersion';
@@ -22,9 +22,9 @@ const pdfReaderPromise: Promise<PdfReader | undefined> =
     : Promise.resolve(undefined);
 
 void pdfReaderPromise.then((pdfReader) => {
-  const services = createServices({ pdfReader, persistentStorage });
+  const services = createServicesByCertification({ pdfReader, persistentStorage });
   // 設定の文字の大きさは最初の描画の前に反映する（取り込み・設定の画面を直接開いたときの読み込みの間も。App の中でも追う）
-  document.documentElement.dataset.fontSize = services.settings.get().fontSize;
+  document.documentElement.dataset.fontSize = services.of(services.initial).settings.get().fontSize;
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <ErrorBoundary>

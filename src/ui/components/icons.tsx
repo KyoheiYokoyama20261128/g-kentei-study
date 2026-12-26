@@ -42,6 +42,12 @@ export const SearchIcon = (p: IconProps) => (
     <path d="M16 16l4.5 4.5" />
   </Svg>
 );
+/** 左右の矢印（ホームの［資格］の切り替え。PR 35） */
+export const SwitchIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M7 4L3.5 7.5 7 11M4 7.5h15M17 13l3.5 3.5L17 20M20 16.5H5" />
+  </Svg>
+);
 export const CloseIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M6 6l12 12M18 6L6 18" />

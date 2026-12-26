@@ -1,6 +1,7 @@
 import { BACKUP_REMINDER_AFTER_DAYS } from '../../config/backup';
 import { backupReminder, type BackupReminder } from '../../domain/learning/BackupReminder';
 import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
+import type { CertificationCode } from '../../domain/question/Certification';
 import type { Clock } from '../../domain/shared/Clock';
 import type { LocalDate } from '../../domain/shared/LocalDate';
 import type { SerialExecutor } from '../SerialExecutor';
@@ -9,11 +10,11 @@ import { BackupImportError, type BackupFile, type BackupSerializer } from './Bac
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
 
-/** g-kentei-study-backup-YYYYMMDD-HHmm.json（端末のローカルの日時。design.md 3.7） */
-export function backupFileName(now: Date): string {
+/** g-kentei-study-backup-YYYYMMDD-HHmm.json（端末のローカルの日時。G検定のほかは資格も入れる。design.md 3.7） */
+export function backupFileName(now: Date, certification: CertificationCode = 'g-kentei'): string {
   const date = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}`;
   const time = `${pad2(now.getHours())}${pad2(now.getMinutes())}`;
-  return `g-kentei-study-backup-${date}-${time}.json`;
+  return `g-kentei-study-backup-${certification === 'g-kentei' ? '' : `${certification}-`}${date}-${time}.json`;
 }
 
 /** バックアップの中身の数（確認ダイアログ・結果の知らせに出す） */
@@ -44,6 +45,8 @@ export class BackupService {
     private readonly clock: Clock,
     private readonly serializer: BackupSerializer,
     private readonly serial: SerialExecutor,
+    /** いま選んでいる資格（書き出すのはこの資格の記録だけ。違う資格のファイルは読み込まない。PR 35） */
+    private readonly certification: CertificationCode = 'g-kentei',
   ) {}
 
   /** 学習記録と設定を JSON にする（問題は入れない） */
@@ -51,8 +54,8 @@ export class BackupService {
     const now = this.clock.now();
     const [answers, bookmarks, answerMarks] = await Promise.all([this.records.findAnswers(), this.records.findBookmarks(), this.records.findAnswerMarks()]);
     const { shuffleChoices, fontSize, examDate } = this.settings.get();
-    const contents = { answers, bookmarks, answerMarks, settings: { shuffleChoices, fontSize, examDate } };
-    return { fileName: backupFileName(now), json: this.serializer.serialize(contents, now), summary: summaryOf({ ...contents, exportedAt: now }) };
+    const contents = { certification: this.certification, answers, bookmarks, answerMarks, settings: { shuffleChoices, fontSize, examDate } };
+    return { fileName: backupFileName(now, this.certification), json: this.serializer.serialize(contents, now), summary: summaryOf({ ...contents, exportedAt: now }) };
   }
 
   /**
@@ -100,11 +103,14 @@ export class BackupService {
   }
 
   private parse(json: string): BackupFile {
+    let file: BackupFile;
     try {
-      return this.serializer.deserialize(json);
+      file = this.serializer.deserialize(json);
     } catch (e) {
       if (e instanceof BackupImportError) throw e;
       throw new BackupImportError('corrupt', { cause: e });
     }
+    if (file.certification !== this.certification) throw new BackupImportError('other-certification');
+    return file;
   }
 }
