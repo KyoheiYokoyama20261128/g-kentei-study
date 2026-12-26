@@ -20,6 +20,7 @@ import { ReviewCard } from '../components/ReviewCard';
 import { StatsCard } from '../components/StatsCard';
 import { StudyGoalCard } from '../components/StudyGoalCard';
 import { SubjectCard } from '../components/SubjectCard';
+import { TermsCard } from '../components/TermsCard';
 import { TodayMenuCard } from '../components/TodayMenuCard';
 import { skippedRecordsLines } from '../format/home';
 import { lapHomeLine } from '../format/studyPlan';
@@ -36,12 +37,12 @@ const UNANSWERED = quizCriteria({ subjects: [], difficulties: [], status: 'unans
 /**
  * S1 ホーム（design.md 5.3）。一番上に「続きから」（途中の演習が無ければ今日のメニュー → 「すぐに解く」。PR 29）、その下に今日のメニューとバックアップの知らせ（PR 18）、
  * 今日の復習（復習の日が来た問題・間違いノート・ブックマーク）、
- * 試験までの日数と今日の目標（「今日」は端末ローカルの0時と、アプリが前面に戻ったときに切り替える）、模試、学習診断、学習カレンダー（PR 19）、科目ごとの進み具合と正答率。
+ * 試験までの日数と今日の目標（「今日」は端末ローカルの0時と、アプリが前面に戻ったときに切り替える）、模試、学習診断、用語カード（PR 34）、学習カレンダー（PR 19）、科目ごとの進み具合と正答率。
  * 下部の［問題を解く］と科目のカードから出題条件（S2）へ
  */
 export function HomePage() {
   const state = useTextbooks();
-  const { quiz, learning, mockExam, skippedRecords, backup, settings } = useServices();
+  const { quiz, learning, easyExplanations, mockExam, skippedRecords, backup, settings } = useServices();
   const examDate = useExamDate();
   // 日付が変わったときだけ読み直す（前面に戻るたびに now は新しくなる）
   const today = LocalDate.fromDate(useNow()).toString();
@@ -50,7 +51,7 @@ export function HomePage() {
       // 途中の模試を先に確かめる（締め切りを過ぎていれば終わらせて回答を記録するので、その後で記録を読む）
       const activeExam = await mockExam.active();
       const day = LocalDate.parse(today);
-      const [active, unanswered, overview, notebook, due, goal, recommendations, backupReminder, calendar, lap] = await Promise.all([
+      const [active, unanswered, overview, notebook, due, goal, recommendations, backupReminder, calendar, lap, terms] = await Promise.all([
         quiz.activeSession(),
         quiz.countMatching(UNANSWERED),
         learning.overview(),
@@ -62,6 +63,7 @@ export function HomePage() {
         learning.calendar(day),
         // 1周の見通しは試験日と比べるときだけ出す（PR 26）
         examDate === null ? null : learning.lapForecast(day, examDate),
+        easyExplanations.termCards(),
       ]);
       return {
         active,
@@ -77,16 +79,17 @@ export function HomePage() {
         review: { due: due.length, mistakes: notebook.mistakes.length, bookmarks: notebook.bookmarks.length },
         goal,
         lap,
+        termCount: terms.length,
       };
     },
     (listener) => {
       // 設定も購読する（バックアップを書き出した日時で知らせを消す）
-      const unsubscribes = [quiz.subscribe(listener), learning.subscribe(listener), mockExam.subscribe(listener), settings.subscribe(listener)];
+      const unsubscribes = [quiz.subscribe(listener), learning.subscribe(listener), mockExam.subscribe(listener), settings.subscribe(listener), easyExplanations.subscribe(listener)];
       return () => {
         for (const unsubscribe of unsubscribes) unsubscribe();
       };
     },
-    [quiz, learning, mockExam, backup, settings, examDate, today],
+    [quiz, learning, easyExplanations, mockExam, backup, settings, examDate, today],
   );
   const hasBooks = state.status === 'ready' && state.data.length > 0;
   // カードと科目の一覧は、両方を読み終えてから出す（後からカードが出て一覧が下にずれないように）
@@ -173,6 +176,7 @@ export function HomePage() {
             <StudyGoalCard goal={quizState.data.goal} lapLine={lapHomeLine(quizState.data.lap, LAP_PACE_WINDOW_DAYS)} />
             <MockExamCard active={quizState.data.activeExam} />
             <StatsCard />
+            {quizState.data.termCount > 0 && <TermsCard count={quizState.data.termCount} />}
             <CalendarCard calendar={quizState.data.calendar} />
           </>
         )}
