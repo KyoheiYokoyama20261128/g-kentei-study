@@ -1,5 +1,5 @@
 import { compareAnswers, type Answer } from '../../domain/learning/Answer';
-import type { AnswerMark } from '../../domain/learning/AnswerMark';
+import { withoutRetracted, type AnswerMark } from '../../domain/learning/AnswerMark';
 import type { Bookmark } from '../../domain/learning/Bookmark';
 import type { LearningRecordData, LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
 import { QuestionId } from '../../domain/question/QuestionId';
@@ -189,7 +189,7 @@ export class IndexedDbLearningRecordRepository implements LearningRecordReposito
       this.pendingSkipped = skipped;
     }
     // ブックマークのストアのキーは問題 ID なので、読んだ順が問題 ID の順
-    return { answers: answers.sort(compareAnswers), bookmarks, marks };
+    return { answers: withoutRetracted(answers, marks).sort(compareAnswers), bookmarks, marks };
   }
 
   private changed(): void {

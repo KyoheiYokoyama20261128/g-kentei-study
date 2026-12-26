@@ -188,7 +188,7 @@ export class QuizSession {
     return this.position === this.questionIds.length - 1;
   }
 
-  /** いまの位置に回答の結果を入れる。終わっている・答え済み・違う問題の回答なら DomainError（答えは変えられない） */
+  /** いまの位置に回答の結果を入れる。終わっている・答え済み・違う問題の回答なら DomainError（変えるには retract で取り消す） */
   answer(answer: Answer, now: Date): QuizSession {
     this.assertOpen();
     if (this.currentResult() !== null) throw new DomainError('この問題にはもう答えています');
@@ -197,6 +197,13 @@ export class QuizSession {
       results: this.replaceResult({ kind: 'answered', answerId: answer.id, chosenKey: answer.chosenKey, isCorrect: answer.isCorrect }),
       ...this.touch(now),
     });
+  }
+
+  /** いまの位置の回答を取り消して、答える前に戻す（押し間違い。PR 32）。答えていない・終わっていれば DomainError */
+  retract(now: Date): QuizSession {
+    this.assertOpen();
+    if (this.currentResult()?.kind !== 'answered') throw new DomainError('取り消す回答がありません');
+    return this.with({ results: this.replaceResult(null), ...this.touch(now) });
   }
 
   /** 答えずに次へ（記録しない。design.md 8.2 Q6）。最後の問題なら終わる。答えた問題はとばせない */
@@ -286,7 +293,7 @@ export class QuizSession {
     if (this.isFinished()) throw new DomainError('終わった演習です');
   }
 
-  private replaceResult(result: SessionResult): (SessionResult | null)[] {
+  private replaceResult(result: SessionResult | null): (SessionResult | null)[] {
     return this.results.map((r, i) => (i === this.position ? result : r));
   }
 

@@ -97,6 +97,19 @@ describe('QuizSession', () => {
     expect(() => started().next(t(1))).toThrow(DomainError);
   });
 
+  it('取り消すと同じ問題の答える前に戻り、答え直せる。答えていない・次へ進んだ後は取り消せない（PR 32）', () => {
+    const answered = started().answer(answerTo(questions[0]!, { at: t(1), correct: false }), t(1));
+    const retracted = answered.retract(t(2));
+    expect(retracted.position).toBe(0);
+    expect(retracted.currentResult()).toBeNull();
+    expect(retracted.updatedAt).toEqual(t(2));
+    const again = retracted.answer(answerTo(questions[0]!, { at: t(3), correct: true }), t(3));
+    expect(again.progress()).toMatchObject({ answered: 1, correct: 1 });
+    expect(() => started().retract(t(1))).toThrow(DomainError);
+    expect(() => again.next(t(4)).retract(t(5))).toThrow(DomainError);
+    expect(() => answered.finish(t(4)).retract(t(5))).toThrow(DomainError);
+  });
+
   it('終わった演習は操作できない。finish は何度でも同じ', () => {
     const finished = started().finish(t(9));
     expect(finished.isFinished()).toBe(true);

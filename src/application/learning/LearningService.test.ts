@@ -172,7 +172,7 @@ describe('LearningService', () => {
     await service.setUnsure('a-1', question.id, false);
     expect((await service.notebook()).mistakes).toEqual([]);
     expect((await records.findAnswerMarks()).map((m) => m.toSnapshot())).toEqual([
-      { answerId: 'a-1', questionId: question.id, unsure: false, updatedAt: new Date('2026-12-17T03:05:00.000Z') },
+      { answerId: 'a-1', questionId: question.id, unsure: false, retracted: false, updatedAt: new Date('2026-12-17T03:05:00.000Z') },
     ]);
   });
 

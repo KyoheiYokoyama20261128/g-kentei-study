@@ -28,6 +28,7 @@ const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.
  * S3 演習（design.md 5.3）。1つの画面の中で問題を切り替える（いまの問題はセッションにあり、URL には入れない）。
  * タップで即採点して解説を出し、［次へ］はいつでも押せる。答える前の下のボタンは［とばす］（記録しない）。
  * 下のバーの［自信なし］は答える前にも後にも押せる（答える前に押したら回答と一緒に保存する。PR 20）。
+ * 間違えたときは、次へ進む前だけ［押し間違えたので答え直す］で答える前に戻せる（PR 32）。
  * 最後の問題を終えたら（「5分だけ解く」は時間が来た後の［次へ］で。PR 31）結果の画面へ。×でいつでもホームに戻る（答えた分も位置も保存済み）
  */
 export function QuizPage() {
@@ -41,7 +42,10 @@ export function QuizPage() {
   const [answeredAt, setAnsweredAt] = useState<string | null>(null);
   /** 答える前に押した［自信なし］と、そのときの位置（位置が変わったら押していないことにする） */
   const [unsureDraft, setUnsureDraft] = useState<{ at: string | null; value: boolean }>({ at: null, value: false });
+  /** 最初に選ぶまでの所要時間と、そのときの位置（取り消して答え直すときに使う。解説を見ていた時間を入れないため。PR 32） */
+  const [firstChoice, setFirstChoice] = useState<{ at: string | null; ms: number } | null>(null);
   const verdictRef = useRef<HTMLDivElement>(null);
+  const choicesRef = useRef<HTMLOListElement>(null);
 
   const view = state.status === 'ready' ? state.data : null;
   const session = view !== null && !view.session.isFinished() ? view.session : null;
@@ -82,8 +86,17 @@ export function QuizPage() {
   const choose = async (key: ChoiceKey) => {
     if (session === null) return;
     const at = positionKey;
-    const ms = elapsed();
-    if ((await act((quiz) => quiz.answer(session.id, key, ms, draft))) !== null) setAnsweredAt(at);
+    const ms = firstChoice !== null && firstChoice.at === at ? firstChoice.ms : elapsed();
+    if ((await act((quiz) => quiz.answer(session.id, key, ms, draft))) === null) return;
+    setAnsweredAt(at);
+    setFirstChoice({ at, ms });
+  };
+  const retract = async () => {
+    if (session === null || (await act((quiz) => quiz.retract(session.id))) === null) return;
+    setAnsweredAt(null);
+    // 押したボタンは消えるので、選択肢へフォーカスを移す
+    choicesRef.current?.focus({ preventScroll: true });
+    choicesRef.current?.scrollIntoView({ behavior: 'auto', block: 'nearest' });
   };
   const error = failure !== null && failure.at === positionKey ? failure.error : null;
 
@@ -156,7 +169,9 @@ export function QuizPage() {
             chosenKey={answered ? result.chosenKey : null}
             pending={pending}
             onChoose={(key) => void choose(key)}
+            onRetract={() => void retract()}
             verdictRef={verdictRef}
+            choicesRef={choicesRef}
           />
         )}
         {error !== null && (
@@ -202,14 +217,18 @@ function QuestionBody({
   chosenKey,
   pending,
   onChoose,
+  onRetract,
   verdictRef,
+  choicesRef,
 }: {
   question: Question;
   session: QuizSession;
   chosenKey: ChoiceKey | null;
   pending: boolean;
   onChoose: (key: ChoiceKey) => void;
+  onRetract: () => void;
   verdictRef: Ref<HTMLDivElement>;
+  choicesRef: Ref<HTMLOListElement>;
 }) {
   const order = session.currentOrder();
   const answered = chosenKey !== null;
@@ -222,7 +241,7 @@ function QuestionBody({
     <>
       <QuestionMeta question={question} />
       <p className="quiz__stem">{question.stem}</p>
-      <ol className="choice-list" aria-label="選択肢">
+      <ol ref={choicesRef} tabIndex={-1} className="choice-list" aria-label="選択肢">
         {order.keys.map((key) => (
           <li key={key}>
             <ChoiceButton
@@ -240,6 +259,11 @@ function QuestionBody({
       {answered && (
         <>
           <AnswerVerdict ref={verdictRef} isCorrect={question.isCorrect(chosenKey)} correctLabel={order.labelOf(question.correctKey)} />
+          {!question.isCorrect(chosenKey) && (
+            <button type="button" className="text-button quiz__retract" disabled={pending} onClick={onRetract}>
+              押し間違えたので答え直す
+            </button>
+          )}
           {!question.isCorrect(chosenKey) && <RepeatedChoiceNote questionId={question.id} chosenKey={chosenKey} label={order.labelOf(chosenKey)} />}
           <ExplanationList question={question} blocks={question.explanationsInReadingOrder(chosenKey, order)} order={order} syllabusNote={question.syllabusNote} reference={question.reference} headingLevel={2} />
         </>
