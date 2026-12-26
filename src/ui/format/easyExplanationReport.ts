@@ -36,6 +36,7 @@ const PROBLEM_TEXT: Readonly<Record<Exclude<EasyItemProblemKind, 'invalid-field'
   'not-object': '形が正しくありません',
   'id-format': '問題 ID（questionId）の形が正しくありません',
   'duplicate-id': '同じ問題のやさしい解説が2つあります',
+  'other-certification': 'いま選んでいる資格と違う資格の問題です。ホームの［資格］で切り替えてから選んでください',
   'correct-key-mismatch': '取り込み済みの問題と正答の記号（correctKey）が違います',
 };
 

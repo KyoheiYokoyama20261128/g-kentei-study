@@ -3,10 +3,12 @@ import { answerTo } from '../../testing/answers';
 import { fictionalQuestionModel } from '../../testing/fictionalTextbook';
 import type { ChoiceKey } from '../question/ChoiceKey';
 import { QuestionId } from '../question/QuestionId';
+import { SUBJECT_CODES } from '../question/SubjectCode';
 import { ValidationError } from '../shared/errors';
 import { AnswerMark } from './AnswerMark';
 import { Bookmark } from './Bookmark';
-import { LearningRecord, MISTAKE_GRADUATION_STREAK, REPEATED_MISTAKE_COUNT, SLOW_ANSWER_MS } from './LearningRecord';
+import { LearningRecord, MISTAKE_GRADUATION_STREAK, REPEATED_MISTAKE_COUNT } from './LearningRecord';
+import { SLOW_ANSWER_MS } from './slowAnswer';
 import { LearningRecords, latestAccuracy } from './LearningRecords';
 
 const q1 = fictionalQuestionModel('GK01', 1);
@@ -166,12 +168,12 @@ describe('LearningRecord', () => {
     expect(SLOW_ANSWER_MS).toBe(60_000);
     const recordOf = (...list: [boolean, number][]) =>
       LearningRecord.of(q1.id, list.map(([correct, elapsedMs], i) => answerTo(q1, { at: `2026-12-0${i + 1}T00:00:00Z`, correct, elapsedMs })));
-    expect(LearningRecord.of(q1.id, []).isSlowCorrect()).toBe(false);
-    expect(recordOf([true, 60_001]).isSlowCorrect()).toBe(true);
-    expect(recordOf([true, 60_000]).isSlowCorrect()).toBe(false);
-    expect(recordOf([false, 90_000]).isSlowCorrect()).toBe(false);
-    expect(recordOf([true, 90_000], [true, 30_000]).isSlowCorrect()).toBe(false);
-    expect(recordOf([true, 30_000], [true, 90_000]).isSlowCorrect()).toBe(true);
+    expect(LearningRecord.of(q1.id, []).isSlowCorrect(SLOW_ANSWER_MS)).toBe(false);
+    expect(recordOf([true, 60_001]).isSlowCorrect(SLOW_ANSWER_MS)).toBe(true);
+    expect(recordOf([true, 60_000]).isSlowCorrect(SLOW_ANSWER_MS)).toBe(false);
+    expect(recordOf([false, 90_000]).isSlowCorrect(SLOW_ANSWER_MS)).toBe(false);
+    expect(recordOf([true, 90_000], [true, 30_000]).isSlowCorrect(SLOW_ANSWER_MS)).toBe(false);
+    expect(recordOf([true, 30_000], [true, 90_000]).isSlowCorrect(SLOW_ANSWER_MS)).toBe(true);
     expect(recordOf([true, 30_000], [true, 90_000]).totalElapsedMs()).toBe(120_000);
   });
 
@@ -203,7 +205,7 @@ describe('LearningRecords', () => {
 
   it('科目ごとに、問題の数・回答済み・最新の回答が正解の数を数える（いまある問題だけ）', () => {
     const overview = records.overview([q1, q2, q3, fictionalQuestionModel('GK02', 2)]);
-    expect(overview.subjects.map((s) => s.subject)).toEqual(['GK01', 'GK02', 'GK03', 'GK04', 'GK05', 'GK06']);
+    expect(overview.subjects.map((s) => s.subject)).toEqual([...SUBJECT_CODES]);
     expect(overview.subjects[0]).toEqual({ subject: 'GK01', questionCount: 2, answeredCount: 2, latestCorrectCount: 1 });
     expect(overview.subjects[1]).toEqual({ subject: 'GK02', questionCount: 2, answeredCount: 1, latestCorrectCount: 1 });
     expect(overview.subjects[4]).toEqual({ subject: 'GK05', questionCount: 0, answeredCount: 0, latestCorrectCount: 0 });

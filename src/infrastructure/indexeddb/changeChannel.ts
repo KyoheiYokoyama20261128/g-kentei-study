@@ -26,7 +26,11 @@ export class BroadcastChangeChannel implements ChangeChannel {
   private readonly listeners = new Set<(topic: ChangeTopic) => void>();
 
   /** create が無い（BroadcastChannel が使えない）ときは何もしない */
-  constructor(private readonly create: ((name: string) => BroadcastChannelLike) | undefined) {}
+  constructor(
+    private readonly create: ((name: string) => BroadcastChannelLike) | undefined,
+    /** 資格ごとに分ける（storageKeys の名前。PR 35） */
+    private readonly name: string = storageKeys.changeChannel,
+  ) {}
 
   post(topic: ChangeTopic): void {
     try {
@@ -47,7 +51,7 @@ export class BroadcastChangeChannel implements ChangeChannel {
 
   private open(): BroadcastChannelLike | null {
     if (this.channel !== null || this.create === undefined) return this.channel;
-    this.channel = this.create(storageKeys.changeChannel);
+    this.channel = this.create(this.name);
     this.channel.onmessage = (event) => {
       const topic = (event.data as { topic?: unknown } | null)?.topic;
       if (!isTopic(topic)) return;

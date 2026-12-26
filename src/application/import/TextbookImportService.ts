@@ -1,4 +1,6 @@
+import type { CertificationCode } from '../../domain/question/Certification';
 import type { ImportedPack } from '../../domain/question/ImportedPack';
+import { importedSubjects, type ImportedSubject } from '../../domain/question/ImportedSubject';
 import { duplicateCodes, packConflicts, packFromReport, readQuestionPack, type QuestionPackReport } from '../../domain/question/questionPack';
 import type { QuestionRepository } from '../../domain/question/QuestionRepository';
 import type { SubjectCode } from '../../domain/question/SubjectCode';
@@ -9,6 +11,7 @@ import { duplicateSubjects, textbookFromReport } from '../../domain/textbook/imp
 import { parseTextbook, type ParsedTextbook } from '../../domain/textbook/TextbookParser';
 import { validateTextbook, type TextbookReport } from '../../domain/textbook/TextbookValidator';
 import type { SerialExecutor } from '../SerialExecutor';
+import { PdfNotSupportedError } from './importErrors';
 import type { PdfReader, ReadProgress } from './PdfReader';
 
 /** 選んだファイル（中身はこの端末の中だけで読む） */
@@ -48,13 +51,16 @@ export class TextbookImportService {
     private readonly questions: QuestionRepository,
     private readonly clock: Clock,
     private readonly serial: SerialExecutor,
+    /** いま選んでいる資格（PDF の冊は G検定だけ。違う資格の追加問題ファイルは断る。PR 35） */
+    private readonly certification: CertificationCode = 'g-kentei',
   ) {}
 
   /**
    * 1冊を読んで解析・検証する（保存はしない）。開けなければ FileReadError、pdf.js を読み込めなければ PdfLibraryLoadError、
-   * 中止したら signal.reason
+   * 中止したら signal.reason。PDF の冊の無い資格なら PdfNotSupportedError
    */
   async read(file: ImportFile, onProgress?: ReadProgress, signal?: AbortSignal): Promise<ImportDraft> {
+    if (this.certification !== 'g-kentei') throw new PdfNotSupportedError();
     const pages = await this.reader.readPages(file.data, onProgress, signal);
     const parsed = parseTextbook(pages, { fileName: file.name });
     return { fileName: file.name, parsed, report: parsed.subject === null ? null : validateTextbook(parsed, parsed.subject) };
@@ -70,7 +76,7 @@ export class TextbookImportService {
    * 中身はこの端末の中だけで読む
    */
   async readPack(file: { readonly name: string; readonly text: string }): Promise<PackDraft> {
-    return { fileName: file.name, report: readQuestionPack(file.text, await this.questions.listPacks()) };
+    return { fileName: file.name, report: readQuestionPack(file.text, await this.questions.listPacks(), this.certification) };
   }
 
   /**
@@ -124,6 +130,12 @@ export class TextbookImportService {
 
   listTextbooks(): Promise<Textbook[]> {
     return this.questions.listTextbooks();
+  }
+
+  /** 解ける問題のある科目（科目の順。ホームの科目のカード・出題条件） */
+  async importedSubjects(): Promise<ImportedSubject[]> {
+    const [textbooks, questions] = await Promise.all([this.questions.listTextbooks(), this.questions.findAll()]);
+    return importedSubjects(this.certification, textbooks, questions);
   }
 
   /** 問題・冊の情報が変わったら知らせる（別のタブでの変更も）。戻り値で購読をやめる */

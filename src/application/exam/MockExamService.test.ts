@@ -1,11 +1,14 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it, vi } from 'vitest';
-import type { MockExam, MockExamPreset } from '../../domain/exam/MockExam';
+import { CERTIFICATIONS } from '../../config/certifications';
+import { subjectLookup, type MockExam, type MockExamPreset } from '../../domain/exam/MockExam';
 import type { MockExamRepository } from '../../domain/exam/MockExamRepository';
 import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
+import { subjectsOf } from '../../domain/question/Certification';
+import { ImportedPack } from '../../domain/question/ImportedPack';
 import { QuestionId } from '../../domain/question/QuestionId';
 import type { QuestionRepository } from '../../domain/question/QuestionRepository';
-import { SUBJECT_CODES } from '../../domain/question/SubjectCode';
+import { TEXTBOOK_SUBJECT_CODES } from '../../domain/question/SubjectCode';
 import { DomainError, ValidationError } from '../../domain/shared/errors';
 import { openAppDatabase } from '../../infrastructure/indexeddb/database';
 import { IndexedDbLearningRecordRepository } from '../../infrastructure/indexeddb/IndexedDbLearningRecordRepository';
@@ -15,6 +18,7 @@ import { InMemoryLearningRecordRepository } from '../../infrastructure/repositor
 import { InMemoryMockExamRepository } from '../../infrastructure/repository/InMemoryMockExamRepository';
 import { InMemoryQuestionRepository } from '../../infrastructure/repository/InMemoryQuestionRepository';
 import { FixedClock, SequentialIdGenerator } from '../../testing/fakes';
+import { FICTIONAL_PACK_ID, fictionalAddedQuestionModel } from '../../testing/fictionalPack';
 import { InMemorySettingsStore } from '../../testing/InMemorySettingsStore';
 import { fictionalBook } from '../../testing/questionRepositoryContract';
 import { SeededRandom } from '../../testing/SeededRandom';
@@ -54,7 +58,7 @@ function serviceOf(repos: Repositories, settings: Partial<Settings> = {}) {
 
 /** 6科目すべて（1〜10）を取り込んだ状態 */
 async function setup(settings: Partial<Settings> = {}, repos = inMemory()) {
-  for (const subject of SUBJECT_CODES) {
+  for (const subject of TEXTBOOK_SUBJECT_CODES) {
     const book = fictionalBook(subject, numbers);
     await repos.questions.saveTextbook(book.textbook, book.questions);
   }
@@ -73,7 +77,7 @@ describe('MockExamService', () => {
     const exam = await service.start(PRESET_29);
     expect(exam.id).toBe('exam-1');
     expect(exam.questionIds).toHaveLength(29);
-    const counts = SUBJECT_CODES.map((s) => exam.questionIds.filter((id) => QuestionId.subjectOf(id) === s).length);
+    const counts = TEXTBOOK_SUBJECT_CODES.map((s) => exam.questionIds.filter((id) => QuestionId.subjectOf(id) === s).length);
     expect([...counts].sort((a, b) => b - a)).toEqual([5, 5, 5, 5, 5, 4]);
     expect(exam.choiceOrders.every((o) => o.toString() === 'abcd')).toBe(true);
     expect(exam.startedAt).toEqual(START);
@@ -249,3 +253,32 @@ describe('MockExamService', () => {
     expect((await second.records.findAnswers()).map((a) => a.id)).toEqual([`${exam.id}:1`]);
   });
 });
+
+describe('情報セキュリティマネジメント試験の模試（PR 35）', () => {
+  it('追加した問題から出し、科目ごとの得点・推移の科目は問題から探す', async () => {
+    const repos = inMemory();
+    const { pack, questions } = fictionalSgPack(12);
+    await repos.questions.savePack(pack, questions);
+    const { rule } = CERTIFICATIONS.sg.mockExam;
+    const service = new MockExamService(
+      repos.questions, repos.records, repos.exams, new InMemorySettingsStore(), new FixedClock(START), new SequentialIdGenerator('exam'), new SeededRandom(7), new SerialExecutor(), rule,
+    );
+    expect(await service.pool()).toHaveLength(6);
+    const exam = await service.start({ questionCount: 12, timeLimitMs: 60_000 });
+    const finished = await service.finish(exam.id, 0);
+    const lookup = subjectLookup(await service.questionsOf(finished.questionIds));
+    expect(finished.result(lookup).bySubject.map((s) => [s.subject, s.total])).toEqual([['SG01', 2], ['SG02', 2], ['SG03', 2], ['SG04', 2], ['SG05', 2], ['SG06', 2]]);
+    expect((await service.trend()).bySubject).toHaveLength(6);
+    // 問題を消した後は、科目が分からないので科目ごとの得点に入れない（合計はそのまま）
+    await repos.questions.deletePack(pack.packId);
+    expect((await service.trend()).bySubject).toEqual([]);
+    expect(finished.result(subjectLookup(new Map())).total).toBe(12);
+  });
+});
+
+function fictionalSgPack(count: number) {
+  const subjects = subjectsOf('sg');
+  const questions = Array.from({ length: count }, (_, i) => fictionalAddedQuestionModel('S1', i + 1, subjects[i % subjects.length]!));
+  const pack = ImportedPack.create({ packId: FICTIONAL_PACK_ID, code: 'S1', title: '架空のファイル S1', questionCount: count, problemCount: 0, importedAt: START });
+  return { pack, questions };
+}

@@ -1,6 +1,7 @@
 import type { LearningRecord } from '../learning/LearningRecord';
 import type { LearningRecords } from '../learning/LearningRecords';
 import { isDueForReview, type ReviewContext } from '../learning/ReviewPolicy';
+import { slowAnswerMsOf } from '../learning/slowAnswer';
 import type { Question } from '../question/Question';
 import { QuestionId } from '../question/QuestionId';
 import { SUBJECT_CODES } from '../question/SubjectCode';
@@ -8,7 +9,7 @@ import { shuffle, type Random } from '../shared/Random';
 import { categoryIncludes, type QuizCriteria, type QuizStatus } from './QuizCriteria';
 
 /** 対象に入るか（すべて・未回答だけ・間違いノート・ブックマーク・復習の日が来た問題・今日のメニュー・時間がかかった問題・同じ誤りを繰り返した問題） */
-function statusFilter(status: QuizStatus, review: ReviewContext): (record: LearningRecord) => boolean {
+function statusFilter(status: QuizStatus, review: ReviewContext): (record: LearningRecord, question: Question) => boolean {
   switch (status) {
     case 'all':
       return () => true;
@@ -27,7 +28,7 @@ function statusFilter(status: QuizStatus, review: ReviewContext): (record: Learn
     case 'short':
       return (record) => isDueForReview(review.policy, record, review.today) || !record.isAnswered();
     case 'slow':
-      return (record) => record.isSlowCorrect();
+      return (record, question) => record.isSlowCorrect(slowAnswerMsOf(question.subject));
     case 'repeated':
       return (record) => record.hasRepeatedMistake();
   }
@@ -41,7 +42,7 @@ function matching(questions: readonly Question[], records: LearningRecords, crit
     .filter((q) => criteria.subjects.length === 0 || criteria.subjects.includes(q.subject))
     .filter((q) => criteria.categories.length === 0 || criteria.categories.some((c) => categoryIncludes(c, q)))
     .filter((q) => criteria.difficulties.length === 0 || criteria.difficulties.includes(q.difficulty))
-    .filter((q) => inStatus(records.of(q.id)))
+    .filter((q) => inStatus(records.of(q.id), q))
     .sort((a, b) => QuestionId.compare(a.id, b.id));
 }
 

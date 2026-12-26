@@ -8,12 +8,6 @@ import type { Bookmark } from './Bookmark';
 /** 間違いノートから卒業する連続正解の数（最後に間違えた後に2回続けて正解したら卒業。design.md 2.4・8.2 Q7） */
 export const MISTAKE_GRADUATION_STREAK = 2;
 
-/**
- * 「時間がかかった問題」とみなす所要時間（これより長いと時間がかかった。design.md 2.4・8.2。PR 21）。
- * 本番は1問あたり約41秒（100分・145問）で、その約1.5倍。少し遅れただけの問題は入れず、迷った問題だけを残す
- */
-export const SLOW_ANSWER_MS = 60_000;
-
 /** 同じ誤りとみなす、同じ誤りの肢を選んだ回数（2回目から。design.md 2.4・8.2 Q19。PR 22） */
 export const REPEATED_MISTAKE_COUNT = 2;
 
@@ -148,12 +142,12 @@ export class LearningRecord {
   }
 
   /**
-   * 時間がかかった問題か（PR 21）: 最新の回答が正解で、所要時間が SLOW_ANSWER_MS より長い。
+   * 時間がかかった問題か（PR 21）: 最新の回答が正解で、所要時間が slowAfterMs（科目ごと。slowAnswerMsOf）より長い。
    * 間違えた問題は間違いノートに入るので入れない。次に速く正解すれば外れ、間違えても外れる（間違いノートへ）
    */
-  isSlowCorrect(): boolean {
+  isSlowCorrect(slowAfterMs: number): boolean {
     const latest = this.latest();
-    return latest !== null && latest.isCorrect && latest.elapsedMs > SLOW_ANSWER_MS;
+    return latest !== null && latest.isCorrect && latest.elapsedMs > slowAfterMs;
   }
 
   /** すべての回答の所要時間の合計（ミリ秒。学習診断の平均に使う） */

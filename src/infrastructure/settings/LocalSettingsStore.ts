@@ -29,6 +29,8 @@ export type StorageEventTarget = Pick<Window, 'addEventListener' | 'removeEventL
 export interface LocalSettingsStoreOptions {
   readonly events?: StorageEventTarget;
   readonly logger?: Pick<Console, 'warn'>;
+  /** localStorage のキー（既定は `g-kentei-study:settings:v1`。ほかの資格の設定は別のキー。PR 35） */
+  readonly key?: string;
 }
 
 const isFontSize = (value: unknown): value is FontSize => typeof value === 'string' && (FONT_SIZES as readonly string[]).includes(value);
@@ -56,6 +58,7 @@ export class LocalSettingsStore implements SettingsStore {
   private readonly listeners = new Set<() => void>();
   private readonly logger: Pick<Console, 'warn'>;
   private readonly events: StorageEventTarget | undefined;
+  private readonly key: string;
 
   constructor(
     private readonly storage: SettingsStorageLike | null,
@@ -64,6 +67,7 @@ export class LocalSettingsStore implements SettingsStore {
   ) {
     this.logger = options.logger ?? console;
     this.events = options.events;
+    this.key = options.key ?? storageKeys.settings;
   }
 
   get(): Settings {
@@ -90,7 +94,7 @@ export class LocalSettingsStore implements SettingsStore {
   private readonly onStorage = (event: Event): void => {
     const key = (event as StorageEvent).key;
     // key が null は別のタブでの localStorage の全消去（このアプリは使わないが、読み直す）
-    if (key !== null && key !== storageKeys.settings) return;
+    if (key !== null && key !== this.key) return;
     this.cached = undefined;
     this.emit();
   };
@@ -98,7 +102,7 @@ export class LocalSettingsStore implements SettingsStore {
   private read(): Settings {
     let text: string | null;
     try {
-      text = this.storage?.getItem(storageKeys.settings) ?? null;
+      text = this.storage?.getItem(this.key) ?? null;
     } catch (e) {
       this.logger.warn('設定を読めませんでした（既定値で動きます）', e instanceof Error ? e.message : '');
       return DEFAULT_SETTINGS;
@@ -160,7 +164,7 @@ export class LocalSettingsStore implements SettingsStore {
       updatedAt: this.clock.now().toISOString(),
     };
     try {
-      this.storage?.setItem(storageKeys.settings, JSON.stringify(record));
+      this.storage?.setItem(this.key, JSON.stringify(record));
     } catch (e) {
       this.logger.warn('設定を保存できませんでした（この起動の間は選んだ値を使います）', e instanceof Error ? e.message : '');
     }

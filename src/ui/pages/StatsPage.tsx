@@ -1,10 +1,10 @@
 import { Link } from 'react-router';
-import { EXAM_PACE_MS } from '../../config/mockExam';
+import { CERTIFICATIONS } from '../../config/certifications';
 import { LAP_PACE_WINDOW_DAYS } from '../../config/studyPlan';
 import { SUBJECT_NAMES, SUBJECT_SHORT_NAMES } from '../../config/subjects';
 import type { FirstAttemptStats } from '../../domain/learning/FirstAttemptStats';
 import type { LapForecast } from '../../domain/learning/LapForecast';
-import { REPEATED_MISTAKE_COUNT, SLOW_ANSWER_MS } from '../../domain/learning/LearningRecord';
+import { REPEATED_MISTAKE_COUNT } from '../../domain/learning/LearningRecord';
 import { averageElapsedMs, type LearningStats, type Recommendation, type StatsCounts } from '../../domain/learning/LearningStats';
 import { LocalDate } from '../../domain/shared/LocalDate';
 import { repeatedMistakesCriteria, slowQuestionsCriteria, type QuizCriteria } from '../../domain/quiz/QuizCriteria';
@@ -48,7 +48,7 @@ interface StatsData {
  * 科目を開くと大分類ごとの正答率が出る。正答率は最新の回答で数え、すべての回答の正答率を参考に添える（8.2 Q12）
  */
 export function StatsPage() {
-  const { learning } = useServices();
+  const { certification, learning } = useServices();
   const examDate = useExamDate();
   // 日付が変わったときだけ読み直す（1周の見通しのペースは今日で決まる。PR 26）
   const today = LocalDate.fromDate(useNow()).toString();
@@ -78,17 +78,18 @@ export function StatsPage() {
   }
   const { stats, recommendations, lap, firstAttempts } = state.data;
   if (stats.total.questionCount === 0) {
+    const usesPdf = CERTIFICATIONS[certification].material === 'textbook';
     return (
       <div className="page">
         {header}
         <main className="page__content">
           <section className="empty-state" aria-labelledby="stats-empty-title">
             <h2 id="stats-empty-title" className="empty-state__title">
-              教材がまだありません
+              {usesPdf ? '教材がまだありません' : '問題がまだありません'}
             </h2>
-            <p>教材を取り込んで問題を解くと、科目・分野ごとの正答率と、次にやるべき分野を出します。</p>
+            <p>{usesPdf ? '教材' : '問題'}を取り込んで問題を解くと、科目・分野ごとの正答率と、次にやるべき分野を出します。</p>
             <Link to="/import" state={FORWARD} className="button button--primary">
-              教材を取り込む
+              {usesPdf ? '教材を取り込む' : '問題を取り込む'}
             </Link>
           </section>
         </main>
@@ -288,6 +289,7 @@ function FirstAttemptSection({ stats, latest }: { stats: FirstAttemptStats; late
 
 /** 解くペース（PR 21）: 1問あたりの平均と本番のペースとの比べ、時間がかかった問題と［n問を解く］ */
 function PaceSection({ counts, pending, onStart }: { counts: StatsCounts; pending: boolean; onStart: () => void }) {
+  const { certification } = useServices();
   const average = averageElapsedMs(counts);
   return (
     <section className="section" aria-labelledby="stats-pace-title">
@@ -299,9 +301,9 @@ function PaceSection({ counts, pending, onStart }: { counts: StatsCounts; pendin
       ) : (
         <div className="card pace">
           <p className="pace__average">{averageText(counts)}</p>
-          <p className="pace__compare">{paceComparisonText(average, EXAM_PACE_MS)}</p>
+          <p className="pace__compare">{paceComparisonText(average, CERTIFICATIONS[certification].examPaceMs)}</p>
           <div className="pace__slow">
-            <CountBody countText={`時間がかかった問題 ${counts.slowCount}問`} ruleText={slowRuleText(SLOW_ANSWER_MS)} count={counts.slowCount} pending={pending} onStart={onStart} />
+            <CountBody countText={`時間がかかった問題 ${counts.slowCount}問`} ruleText={slowRuleText(certification)} count={counts.slowCount} pending={pending} onStart={onStart} />
           </div>
         </div>
       )}

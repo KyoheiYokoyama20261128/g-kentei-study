@@ -7,7 +7,8 @@ import { CHOICE_KEYS, type ChoiceKey } from '../domain/question/ChoiceKey';
 import type { Difficulty } from '../domain/question/Difficulty';
 import { Question } from '../domain/question/Question';
 import { QUESTION_PACK_FORMAT, QUESTION_PACK_SCHEMA_VERSION } from '../domain/question/questionPack';
-import { SUBJECT_CODES, type SubjectCode } from '../domain/question/SubjectCode';
+import { certificationOfPackCode, subjectsOf } from '../domain/question/Certification';
+import type { SubjectCode } from '../domain/question/SubjectCode';
 
 export const FICTIONAL_PACK_ID = '7a0c3f52-1e4b-4c8d-9f60-2b5d8e1a4c37';
 
@@ -21,7 +22,7 @@ export interface FictionalPackOptions {
   readonly title?: string;
   /** 問題の数（番号は 1 から） */
   readonly count?: number;
-  /** 問題の科目（順に割り当てる）。省けば GK01〜GK06 を順に */
+  /** 問題の科目（順に割り当てる）。省けば記号の資格の科目を順に（T1 なら GK01〜GK06、S1 なら SG01〜SG06） */
   readonly subjects?: readonly SubjectCode[];
   /** 正解の肢の文に入れる言葉（通しのテストで正解の肢を見つける）。既定は「一度だけ出す」 */
   readonly correctWord?: string;
@@ -53,7 +54,7 @@ export function fictionalPackQuestion(code: string, number: number, subject: Sub
 /** 架空の追加問題ファイルの中身（JSON にする前のオブジェクト） */
 export function fictionalPack(options: FictionalPackOptions = {}) {
   const code = options.code ?? 'T1';
-  const subjects = options.subjects ?? SUBJECT_CODES;
+  const subjects = options.subjects ?? subjectsOf(certificationOfPackCode(code));
   const count = options.count ?? 6;
   return {
     format: QUESTION_PACK_FORMAT,

@@ -1,7 +1,8 @@
 import { ValidationError } from '../shared/errors';
+import { certificationOfPackCode, type CertificationCode } from './Certification';
 import { ImportedPack, isPackId } from './ImportedPack';
 import { Question, type Choice, type QuestionParams } from './Question';
-import { isPackCode, packCodeNumber, QuestionId } from './QuestionId';
+import { isPackCode, packCodeLetter, packCodeNumber, QuestionId } from './QuestionId';
 import type { SubjectCode } from './SubjectCode';
 
 /**
@@ -38,7 +39,9 @@ export type PackIssue =
   /** 同じ記号を別のファイル（別の packId）がすでに使っている */
   | { readonly kind: 'code-in-use'; readonly code: string }
   /** 同じファイル（packId）を前は別の記号で取り込んだ */
-  | { readonly kind: 'code-changed'; readonly code: string };
+  | { readonly kind: 'code-changed'; readonly code: string }
+  /** いま選んでいる資格と違う資格のファイル（記号の文字で分かる。PR 35） */
+  | { readonly kind: 'other-certification'; readonly certification: CertificationCode };
 
 export type PackIssueKind = PackIssue['kind'];
 
@@ -123,12 +126,13 @@ export function packConflicts(packId: string, code: string, imported: readonly P
   return issues;
 }
 
-function fileIssues(raw: Record<string, unknown>, imported: readonly ImportedPack[]): PackIssue[] {
+function fileIssues(raw: Record<string, unknown>, imported: readonly ImportedPack[], selected: CertificationCode | null): PackIssue[] {
   const issues: PackIssue[] = [];
   const packId = raw.packId;
   const code = raw.code;
   if (!nonEmptyString(packId) || !isPackId(packId)) issues.push({ kind: 'pack-id' });
   if (!nonEmptyString(code) || !isPackCode(code)) issues.push({ kind: 'code' });
+  else if (selected !== null && certificationOfPackCode(code) !== selected) issues.push({ kind: 'other-certification', certification: certificationOfPackCode(code) });
   if (!nonEmptyString(raw.title)) issues.push({ kind: 'title' });
   if (!nonEmptyString(raw.createdAt) || Number.isNaN(new Date(raw.createdAt).getTime())) issues.push({ kind: 'created-at' });
   if (!Array.isArray(raw.questions) || raw.questions.length === 0) issues.push({ kind: 'no-questions' });
@@ -177,9 +181,10 @@ function buildReport(fields: ReportFields, issues: readonly PackIssue[]): Questi
 
 /**
  * 読み込んだ JSON を検証する（design.md 4.8）。imported は取り込み済みのファイル（記号の重なりを断る）。
+ * selected はいま選んでいる資格（違う資格のファイルを断る。null なら見ない＝`npm run check:pack`）。
  * ファイルの問題点があれば保存しない。問題ごとの問題点がある問題は保存せず、合格した問題は保存できる（4.5 と同じ）
  */
-export function validateQuestionPack(raw: unknown, imported: readonly ImportedPack[] = []): QuestionPackReport {
+export function validateQuestionPack(raw: unknown, imported: readonly ImportedPack[] = [], selected: CertificationCode | null = null): QuestionPackReport {
   if (!isRecord(raw)) return buildReport({}, [{ kind: 'not-object' }]);
   if (raw.format !== QUESTION_PACK_FORMAT) return buildReport({}, [{ kind: 'format' }]);
   const version = raw.schemaVersion;
@@ -187,7 +192,7 @@ export function validateQuestionPack(raw: unknown, imported: readonly ImportedPa
   // 新しい版のファイルは形が変わっているかもしれないので、中は読まない
   if (version > QUESTION_PACK_SCHEMA_VERSION) return buildReport({}, [{ kind: 'newer-version', version }]);
 
-  const issues = fileIssues(raw, imported);
+  const issues = fileIssues(raw, imported, selected);
   const code = typeof raw.code === 'string' && isPackCode(raw.code) ? raw.code : null;
   const list: readonly unknown[] = Array.isArray(raw.questions) ? raw.questions : [];
   const checked = list.map((item, index) => checkQuestion(item, index, code));
@@ -215,14 +220,14 @@ export function validateQuestionPack(raw: unknown, imported: readonly ImportedPa
 }
 
 /** ファイルの文字列から検証する（JSON として読めなければ not-json。先頭の BOM は外す） */
-export function readQuestionPack(text: string, imported: readonly ImportedPack[] = []): QuestionPackReport {
+export function readQuestionPack(text: string, imported: readonly ImportedPack[] = [], selected: CertificationCode | null = null): QuestionPackReport {
   let raw: unknown;
   try {
     raw = JSON.parse(text.replace(/^\uFEFF/, ''));
   } catch {
     return buildReport({}, [{ kind: 'not-json' }]);
   }
-  return validateQuestionPack(raw, imported);
+  return validateQuestionPack(raw, imported, selected);
 }
 
 /** 検証の結果から、保存するファイルの情報を作る（保存できる結果だけ。problemCount は今回保存しなかった問題の数） */
@@ -241,13 +246,14 @@ export function packFromReport(report: QuestionPackReport, importedAt: Date): Im
 }
 
 /**
- * 次に作るファイルの記号（使った記号の数字のいちばん大きいものの次。無ければ T1）。
+ * 次に作るファイルの記号（その資格の使った記号の数字のいちばん大きいものの次。無ければ T1。情報セキュリティマネジメント試験は S1）。
  * 使った記号は、取り込み済みのファイルの記号と、学習記録に残っている追加した問題の記号（`packCodesOf`）。
  * 消したファイルの記号を別のファイルに使うと、前の問題への回答が新しい問題に結びついてしまうので、記録に残る記号も避ける
  */
-export function nextPackCode(usedCodes: readonly string[]): string {
-  const max = usedCodes.reduce((m, code) => Math.max(m, isPackCode(code) ? packCodeNumber(code) : 0), 0);
-  return `T${max + 1}`;
+export function nextPackCode(usedCodes: readonly string[], certification: CertificationCode = 'g-kentei'): string {
+  const letter = certification === 'sg' ? 'S' : 'T';
+  const max = usedCodes.reduce((m, code) => Math.max(m, isPackCode(code) && packCodeLetter(code) === letter ? packCodeNumber(code) : 0), 0);
+  return `${letter}${max + 1}`;
 }
 
 /** 問題 ID の中の追加した問題の記号（重なりなし。教材の問題の ID は入れない） */

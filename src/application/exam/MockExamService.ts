@@ -1,8 +1,8 @@
 import { MOCK_EXAM_TREND_POINTS, MOCK_EXAM_TREND_RECENT } from '../../config/mockExam';
-import { MockExam, type MockExamPreset } from '../../domain/exam/MockExam';
+import { MockExam, subjectLookup, type MockExamPreset } from '../../domain/exam/MockExam';
 import type { MockExamRepository } from '../../domain/exam/MockExamRepository';
 import { mockExamTrend, type MockExamTrend } from '../../domain/exam/MockExamTrend';
-import { mockExamPool, selectForMockExam } from '../../domain/exam/selectForMockExam';
+import { mockExamPool, selectForMockExam, type MockExamRule } from '../../domain/exam/selectForMockExam';
 import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
 import type { ChoiceKey } from '../../domain/question/ChoiceKey';
 import { ChoiceOrder } from '../../domain/question/ChoiceOrder';
@@ -32,11 +32,13 @@ export class MockExamService {
     private readonly ids: IdGenerator,
     private readonly random: Random,
     private readonly serial: SerialExecutor,
+    /** 問題の選び方（資格ごと。省けば G検定の、教材の PDF から6科目均等） */
+    private readonly rule?: MockExamRule,
   ) {}
 
   /** 模試に出せる問題の数（科目ごと。準備の画面で、取り込んでいない科目・問題が無いことを知らせる） */
   async pool(): Promise<{ readonly subject: SubjectCode; readonly count: number }[]> {
-    return mockExamPool(await this.questions.findAll());
+    return mockExamPool(await this.questions.findAll(), this.rule);
   }
 
   /**
@@ -45,7 +47,7 @@ export class MockExamService {
    */
   start(preset: MockExamPreset): Promise<MockExam> {
     return this.serial.run(async () => {
-      const questionIds = selectForMockExam(await this.questions.findAll(), preset, this.random);
+      const questionIds = selectForMockExam(await this.questions.findAll(), preset, this.random, this.rule);
       if (questionIds.length === 0) throw new ValidationError('questionIds', '模試に出せる問題がありません');
       const now = this.clock.now();
       const previous = await this.exams.findActive();
@@ -93,7 +95,10 @@ export class MockExamService {
 
   /** 得点の推移（準備の画面。PR 23）。回数は src/config/mockExam.ts */
   async trend(): Promise<MockExamTrend> {
-    return mockExamTrend(await this.exams.findFinished(), { pointLimit: MOCK_EXAM_TREND_POINTS, recentCount: MOCK_EXAM_TREND_RECENT });
+    const exams = await this.exams.findFinished();
+    // 追加した問題の科目は ID から分からないので、問題から探す（PR 35）
+    const questions = await this.questions.findByIds([...new Set(exams.flatMap((exam) => exam.questionIds))]);
+    return mockExamTrend(exams, { pointLimit: MOCK_EXAM_TREND_POINTS, recentCount: MOCK_EXAM_TREND_RECENT, subjectOf: subjectLookup(questions) });
   }
 
   /** 見つかった問題だけ（模試の画面・結果の画面） */

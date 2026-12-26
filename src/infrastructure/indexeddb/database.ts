@@ -86,7 +86,7 @@ export function createUpgrade(
   };
 }
 
-/** このアプリの DB（必要になったときに開く） */
-export function openAppDatabase(factory: IDBFactory | undefined, onVersionChange?: () => void): Database {
-  return new Database({ factory, name: DB_NAME, version: DB_VERSION, upgrade: createUpgrade(), onVersionChange });
+/** このアプリの DB（必要になったときに開く）。資格ごとに分け、ストアと版は同じ（name は storageKeys の DB 名。PR 35） */
+export function openAppDatabase(factory: IDBFactory | undefined, onVersionChange?: () => void, name: string = DB_NAME): Database {
+  return new Database({ factory, name, version: DB_VERSION, upgrade: createUpgrade(), onVersionChange });
 }

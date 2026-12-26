@@ -80,3 +80,16 @@ describe('EasyExplanationService', () => {
     expect(listener).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('資格の違うやさしい解説（PR 35）', () => {
+  it('選んでいる資格と違う資格の問題のファイルは保存できない', async () => {
+    const service = new EasyExplanationService(
+      new InMemoryEasyExplanationRepository(), new InMemoryQuestionRepository(), new FixedClock(NOW), new SerialExecutor(), new SeededRandom(), 'sg',
+    );
+    const other = await service.read({ name: 'E1.gke.json', text: fictionalEasyFileText([{ questionId: 'GK01-0001', correctKey: 'a' }]) });
+    expect(other.report.canSave()).toBe(false);
+    await expect(service.save([other])).rejects.toThrow();
+    const own = await service.read({ name: 'S1.gke.json', text: fictionalEasyFileText([{ questionId: 'S1-0001', correctKey: 'a' }]) });
+    expect(await service.save([own])).toBe(1);
+  });
+});

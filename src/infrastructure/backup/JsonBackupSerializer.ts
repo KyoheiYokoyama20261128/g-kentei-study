@@ -3,6 +3,7 @@ import { FONT_SIZES, type FontSize } from '../../application/settings/SettingsSt
 import type { Answer } from '../../domain/learning/Answer';
 import type { AnswerMark } from '../../domain/learning/AnswerMark';
 import type { Bookmark } from '../../domain/learning/Bookmark';
+import { DEFAULT_CERTIFICATION, isCertificationCode, type CertificationCode } from '../../domain/question/Certification';
 import { DB_VERSION } from '../indexeddb/database';
 import { answerFromRecord, answerToRecord, type AnswerRecord } from '../serialization/AnswerMapper';
 import { answerMarkFromRecord, answerMarkToRecord, type AnswerMarkRecord } from '../serialization/AnswerMarkMapper';
@@ -22,6 +23,8 @@ export const BACKUP_APP = 'g-kentei-study';
 export interface BackupRoot {
   readonly app: typeof BACKUP_APP;
   readonly schemaVersion: number;
+  /** 資格（PR 35 で足した。前のファイルには無い。無ければ G検定） */
+  readonly certification: CertificationCode;
   readonly exportedAt: string;
   readonly answers: readonly AnswerRecord[];
   readonly bookmarks: readonly BookmarkRecord[];
@@ -48,6 +51,7 @@ export class JsonBackupSerializer implements BackupSerializer {
     const root: BackupRoot = {
       app: BACKUP_APP,
       schemaVersion: this.currentVersion,
+      certification: contents.certification,
       exportedAt: exportedAt.toISOString(),
       answers: contents.answers.map(answerToRecord),
       bookmarks: contents.bookmarks.map(bookmarkToRecord),
@@ -83,6 +87,8 @@ export class JsonBackupSerializer implements BackupSerializer {
   }
 
   private read(root: Record<string, unknown>, version: number): BackupFile {
+    const certification = root.certification ?? DEFAULT_CERTIFICATION;
+    if (!isCertificationCode(certification)) throw new CorruptDataError('資格（certification）が不正です');
     const exportedAt = parseDate(root, 'exportedAt', 'backup');
     const answers = requireArray(root, 'answers', 'backup').map((raw, i): Answer => {
       try {
@@ -112,7 +118,7 @@ export class JsonBackupSerializer implements BackupSerializer {
             }
           });
     if (new Set(answerMarks.map((m) => m.answerId)).size !== answerMarks.length) throw new CorruptDataError('印の回答 ID が重複しています');
-    return { exportedAt, answers, bookmarks, answerMarks, settings: this.readSettings(root.settings, version) };
+    return { certification, exportedAt, answers, bookmarks, answerMarks, settings: this.readSettings(root.settings, version) };
   }
 
   private readSettings(raw: unknown, version: number): BackupSettings {

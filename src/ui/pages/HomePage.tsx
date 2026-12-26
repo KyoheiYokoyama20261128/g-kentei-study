@@ -1,17 +1,20 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import type { SkippedRecordsReport } from '../../application/learning/SkippedRecordsService';
+import { CERTIFICATIONS } from '../../config/certifications';
 import { QUICK_START_LIMIT } from '../../config/quiz';
 import { LAP_PACE_WINDOW_DAYS } from '../../config/studyPlan';
 import { todayMenu } from '../../domain/learning/StudyPlan';
-import { SUBJECT_CODES } from '../../domain/question/SubjectCode';
+import { subjectsOf } from '../../domain/question/Certification';
 import { quickStartCriteria, quizCriteria } from '../../domain/quiz/QuizCriteria';
 import { LocalDate } from '../../domain/shared/LocalDate';
 import { BackupReminderCard } from '../components/BackupReminderCard';
 import { BottomActionBar } from '../components/BottomActionBar';
 import { CalendarCard } from '../components/CalendarCard';
+import { CertificationSheet } from '../components/CertificationSheet';
 import { ContinueCard } from '../components/ContinueCard';
-import { GearIcon, SearchIcon } from '../components/icons';
+import { EmptyMaterial } from '../components/EmptyMaterial';
+import { GearIcon, SearchIcon, SwitchIcon } from '../components/icons';
 import { LoadError } from '../components/LoadError';
 import { MockExamCard } from '../components/MockExamCard';
 import { PageHeader } from '../components/PageHeader';
@@ -26,9 +29,9 @@ import { skippedRecordsLines } from '../format/home';
 import { lapHomeLine } from '../format/studyPlan';
 import { importedNotice } from '../format/textbookSummary';
 import { useExamDate } from '../hooks/useExamDate';
+import { useImportedSubjects } from '../hooks/useImportedSubjects';
 import { useLoad } from '../hooks/useLoad';
 import { useNow } from '../hooks/useNow';
-import { useTextbooks } from '../hooks/useTextbooks';
 import { FORWARD, type NavState } from '../navigation';
 import { useServices } from '../ServiceContext';
 
@@ -38,11 +41,12 @@ const UNANSWERED = quizCriteria({ subjects: [], difficulties: [], status: 'unans
  * S1 ホーム（design.md 5.3）。一番上に「続きから」（途中の演習が無ければ今日のメニュー → 「すぐに解く」。PR 29）、その下に今日のメニューとバックアップの知らせ（PR 18）、
  * 今日の復習（復習の日が来た問題・間違いノート・ブックマーク）、
  * 試験までの日数と今日の目標（「今日」は端末ローカルの0時と、アプリが前面に戻ったときに切り替える）、模試、学習診断、用語カード（PR 34）、学習カレンダー（PR 19）、科目ごとの進み具合と正答率。
+ * 左上の［資格］で勉強する資格を切り替える（PR 35。記録・試験日は資格ごと）。
  * 下部の［問題を解く］と科目のカードから出題条件（S2）へ
  */
 export function HomePage() {
-  const state = useTextbooks();
-  const { quiz, learning, easyExplanations, mockExam, skippedRecords, backup, settings } = useServices();
+  const state = useImportedSubjects();
+  const { certification, quiz, learning, easyExplanations, mockExam, skippedRecords, backup, settings } = useServices();
   const examDate = useExamDate();
   // 日付が変わったときだけ読み直す（前面に戻るたびに now は新しくなる）
   const today = LocalDate.fromDate(useNow()).toString();
@@ -91,6 +95,7 @@ export function HomePage() {
     },
     [quiz, learning, easyExplanations, mockExam, backup, settings, examDate, today],
   );
+  const [switching, setSwitching] = useState(false);
   const hasBooks = state.status === 'ready' && state.data.length > 0;
   // カードと科目の一覧は、両方を読み終えてから出す（後からカードが出て一覧が下にずれないように）
   const ready = hasBooks && quizState.status !== 'loading';
@@ -118,7 +123,13 @@ export function HomePage() {
   return (
     <div className={`page${hasBooks ? ' page--with-bar' : ''}`}>
       <PageHeader
-        title="G検定 学習"
+        title={CERTIFICATIONS[certification].title}
+        leading={
+          <button type="button" className="header-button" aria-haspopup="dialog" onClick={() => setSwitching(true)}>
+            <SwitchIcon />
+            <span>資格</span>
+          </button>
+        }
         action={
           <>
             <Link to="/search" state={FORWARD} className="header-button header-button--icon" aria-label="問題を探す">
@@ -144,17 +155,7 @@ export function HomePage() {
           ))}
         {(state.status === 'loading' || (hasBooks && quizState.status === 'loading')) && <div aria-busy="true" />}
         {state.status === 'error' && <LoadError error={state.error} />}
-        {state.status === 'ready' && state.data.length === 0 && (
-          <section className="empty-state" aria-labelledby="home-empty-title">
-            <h2 id="home-empty-title" className="empty-state__title">
-              教材がまだありません
-            </h2>
-            <p>まず教材の PDF を取り込みます。解析はこの端末の中だけで行います。</p>
-            <Link to="/import" state={FORWARD} className="button button--primary">
-              教材を取り込む
-            </Link>
-          </section>
-        )}
+        {state.status === 'ready' && state.data.length === 0 && <EmptyMaterial />}
         {hasBooks && quizState.status === 'ready' && (
           <>
             {quizState.data.active !== null && <ContinueCard session={quizState.data.active} />}
@@ -186,11 +187,11 @@ export function HomePage() {
               科目
             </h2>
             <ul className="card-list">
-              {SUBJECT_CODES.map((subject) => (
+              {subjectsOf(certification).map((subject) => (
                 <li key={subject}>
                   <SubjectCard
                     subject={subject}
-                    textbook={state.data.find((t) => t.subject === subject)}
+                    imported={state.data.find((t) => t.subject === subject)}
                     overview={quizState.status === 'ready' ? quizState.data.overview.subjects.find((o) => o.subject === subject) : undefined}
                   />
                 </li>
@@ -206,6 +207,7 @@ export function HomePage() {
           </Link>
         </BottomActionBar>
       )}
+      <CertificationSheet open={switching} onClose={() => setSwitching(false)} />
     </div>
   );
 }

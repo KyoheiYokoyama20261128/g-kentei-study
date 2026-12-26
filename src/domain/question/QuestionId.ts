@@ -1,17 +1,18 @@
 import { ValidationError } from '../shared/errors';
-import { isSubjectCode, type SubjectCode } from './SubjectCode';
+import { isTextbookSubject, type SubjectCode } from './SubjectCode';
 
 /**
  * 問題 ID（design.md 2.2）。教材の PDF の問題は `GK02-0003`（科目コード＋`-`＋4桁の番号）、
  * 追加した問題は `T1-0001`（追加問題ファイルの記号＋`-`＋4桁の番号。科目は入れない。design.md 4.8）。
+ * 情報セキュリティマネジメント試験の追加した問題は `S1-0001`（記号の文字で資格を分ける。PR 35）。
  * IndexedDB・Map のキーにそのまま使えるよう、中身は文字列（ブランド付き）
  */
 export type QuestionId = string & { readonly __brand: 'QuestionId' };
 
 const TEXTBOOK_PATTERN = /^(GK0[1-6])-(\d{4})$/;
-const ADDED_PATTERN = /^(T[1-9]\d{0,2})-(\d{4})$/;
-/** 追加問題ファイルの記号（`T` と数字。T1〜T999） */
-const PACK_CODE_PATTERN = /^T[1-9]\d{0,2}$/;
+const ADDED_PATTERN = /^([TS][1-9]\d{0,2})-(\d{4})$/;
+/** 追加問題ファイルの記号（G検定は `T`、情報セキュリティマネジメント試験は `S` と数字。T1〜T999・S1〜S999） */
+const PACK_CODE_PATTERN = /^[TS][1-9]\d{0,2}$/;
 const MAX_NUMBER = 9999;
 
 function assertNumber(number: number): void {
@@ -29,6 +30,11 @@ export function isPackCode(text: string): boolean {
   return PACK_CODE_PATTERN.test(text);
 }
 
+/** 記号の文字（T12 → 'T'）。資格を表す（certificationOfPackCode） */
+export function packCodeLetter(code: string): string {
+  return code.slice(0, 1);
+}
+
 /** 記号の数字（T12 → 12） */
 export function packCodeNumber(code: string): number {
   return Number(code.slice(1));
@@ -37,7 +43,7 @@ export function packCodeNumber(code: string): number {
 export const QuestionId = {
   /** 教材の PDF の問題の ID */
   of(subject: SubjectCode, number: number): QuestionId {
-    if (!isSubjectCode(subject)) throw new ValidationError('subject', `科目コードが違います（${String(subject)}）`);
+    if (!isTextbookSubject(subject)) throw new ValidationError('subject', `科目コードが違います（${String(subject)}）`);
     assertNumber(number);
     return `${subject}-${String(number).padStart(4, '0')}` as QuestionId;
   },
@@ -97,6 +103,9 @@ export const QuestionId = {
     const addedB = QuestionId.isAdded(b);
     if (addedA !== addedB) return addedA ? 1 : -1;
     if (addedA) {
+      const letterA = packCodeLetter(a);
+      const letterB = packCodeLetter(b);
+      if (letterA !== letterB) return letterA < letterB ? -1 : 1;
       const byCode = packCodeNumber(QuestionId.codeOf(a)) - packCodeNumber(QuestionId.codeOf(b));
       if (byCode !== 0) return byCode;
       return QuestionId.numberOf(a) - QuestionId.numberOf(b);

@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { fictionalAddedQuestionModel } from '../../testing/fictionalPack';
 import { fictionalQuestionModel } from '../../testing/fictionalTextbook';
 import { SeededRandom } from '../../testing/SeededRandom';
+import { CERTIFICATIONS } from '../../config/certifications';
+import { subjectsOf } from '../question/Certification';
+import type { Question } from '../question/Question';
 import { QuestionId } from '../question/QuestionId';
-import { SUBJECT_CODES, type SubjectCode } from '../question/SubjectCode';
+import { TEXTBOOK_SUBJECT_CODES, type SubjectCode } from '../question/SubjectCode';
 import { mockExamPool, selectForMockExam } from './selectForMockExam';
 
 const book = (subject: SubjectCode, count: number) => Array.from({ length: count }, (_, i) => fictionalQuestionModel(subject, i + 1));
-const allBooks = SUBJECT_CODES.flatMap((s) => book(s, 150));
+const allBooks = TEXTBOOK_SUBJECT_CODES.flatMap((s) => book(s, 150));
 /** 追加した問題（科目は subject） */
 const addedOf = (subject: SubjectCode, count: number) => Array.from({ length: count }, (_, i) => fictionalAddedQuestionModel('T1', i + 1, subject));
 const countBySubject = (ids: readonly QuestionId[]) => {
@@ -79,5 +82,43 @@ describe('mockExamPool', () => {
       { subject: 'GK05', count: 3 },
     ]);
     expect(mockExamPool([])).toEqual([]);
+  });
+});
+
+describe('比で選ぶ模試（情報セキュリティマネジメント試験。PR 35）', () => {
+  const { rule } = CERTIFICATIONS.sg.mockExam;
+  const sgOf = (subject: SubjectCode, count: number, from = 1) =>
+    Array.from({ length: count }, (_, i) => fictionalAddedQuestionModel('S1', from + i, subject));
+  const all = subjectsOf('sg').flatMap((s, i) => sgOf(s, 30, i * 100 + 1));
+  const subjectsIn = (questions: readonly Question[], count: number, seed = 1) => {
+    const byId = new Map(questions.map((q) => [q.id, q.subject]));
+    return selectForMockExam(questions, { questionCount: count, timeLimitMs: 1 }, new SeededRandom(seed), rule).map((id) => byId.get(id)!);
+  };
+  const counts = (subjects: readonly SubjectCode[]) => subjectsOf('sg').map((s) => subjects.filter((x) => x === s).length);
+
+  it('60問は本番と同じ科目A 48問・科目B 12問で、科目B は最後', () => {
+    const subjects = subjectsIn(all, 60);
+    expect(counts(subjects)).toEqual([8, 8, 10, 6, 16, 12]);
+    expect(subjects.slice(48).every((s) => s === 'SG06')).toBe(true);
+  });
+
+  it('短い長さも同じ比（端数の大きい科目から足す）', () => {
+    expect(counts(subjectsIn(all, 30))).toEqual([4, 4, 5, 3, 8, 6]);
+    for (const seed of [1, 2, 3]) {
+      const c = counts(subjectsIn(all, 15, seed));
+      expect(c.reduce((a, b) => a + b, 0)).toBe(15);
+      expect(c[4]).toBe(4);
+      expect(c[5]).toBe(3);
+    }
+  });
+
+  it('足りない科目の分はほかの科目から足し、全部で足りなければある分だけ', () => {
+    const few = [...sgOf('SG01', 20), ...sgOf('SG06', 2, 101)];
+    expect(counts(subjectsIn(few, 15))).toEqual([13, 0, 0, 0, 0, 2]);
+    expect(subjectsIn(few, 60)).toHaveLength(22);
+    expect(mockExamPool(few, rule)).toEqual([
+      { subject: 'SG01', count: 20 },
+      { subject: 'SG06', count: 2 },
+    ]);
   });
 });

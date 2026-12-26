@@ -29,3 +29,15 @@ export const MOCK_EXAM_TREND_POINTS = 10;
 
 /** 得点の推移で、科目ごとの正答率をまとめる直近の回数（PR 23。1回の科目の問題が少なくてもぶれにくいように） */
 export const MOCK_EXAM_TREND_RECENT = 5;
+
+/**
+ * 情報セキュリティマネジメント試験の模試の長さ（短い順。PR 35）。本番は60問・120分（科目A 48問・科目B 12問）で、短縮版も同じペース
+ */
+export const SG_MOCK_EXAM_PRESETS: readonly MockExamPreset[] = Object.freeze([
+  Object.freeze({ questionCount: 15, timeLimitMs: 30 * 60_000 }),
+  Object.freeze({ questionCount: 30, timeLimitMs: 60 * 60_000 }),
+  Object.freeze({ questionCount: 60, timeLimitMs: 120 * 60_000 }),
+]);
+
+/** 情報セキュリティマネジメント試験の本番の1問あたりの時間（120分・60問で2分） */
+export const SG_EXAM_PACE_MS = (120 * 60_000) / 60;

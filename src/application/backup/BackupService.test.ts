@@ -190,3 +190,19 @@ describe('BackupService', () => {
     });
   });
 });
+
+describe('資格ごとのバックアップ（PR 35）', () => {
+  it('ファイル名と中身に資格を入れ、違う資格のファイルは何も変えずに断る', async () => {
+    const { backup: gk, records } = await setup();
+    const sgRecords = new InMemoryLearningRecordRepository();
+    const sg = new BackupService(sgRecords, new InMemorySettingsStore(), new FixedClock(new Date('2026-12-17T12:05:00.000Z')), new JsonBackupSerializer(), new SerialExecutor(), 'sg');
+    const exported = await sg.exportAll();
+    expect(exported.fileName).toBe('g-kentei-study-backup-sg-20261217-2105.json');
+    expect(JSON.parse(exported.json).certification).toBe('sg');
+    const before = await snapshots(records);
+    await expect(gk.importReplacingAll(exported.json)).rejects.toMatchObject({ problem: 'other-certification' });
+    expect(await snapshots(records)).toEqual(before);
+    await expect(sg.importReplacingAll((await gk.exportAll()).json)).rejects.toMatchObject({ problem: 'other-certification' });
+    expect(await sgRecords.findAnswers()).toEqual([]);
+  });
+});

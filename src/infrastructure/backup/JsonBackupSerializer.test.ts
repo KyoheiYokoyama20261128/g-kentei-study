@@ -13,6 +13,7 @@ const EXPORTED_AT = new Date('2026-12-17T12:00:00.000Z');
 
 function contents(): BackupContents {
   return {
+    certification: 'g-kentei',
     answers: [
       answerTo(q1, { at: '2026-12-16T03:00:00.000Z', id: 'a-1', correct: false, sessionId: 's-1' }),
       answerTo(q2, { at: '2026-12-17T03:00:00.000Z', id: 'a-2', mode: 'mock' }),
@@ -51,7 +52,7 @@ function problemOf(json: string): BackupProblem | 'none' {
 describe('JsonBackupSerializer', () => {
   it('書き出しは設計どおりの形（app・schemaVersion・exportedAt・回答・ブックマーク・印・設定）', () => {
     const root = exported();
-    expect(Object.keys(root).sort()).toEqual(['answerMarks', 'answers', 'app', 'bookmarks', 'exportedAt', 'schemaVersion', 'settings']);
+    expect(Object.keys(root).sort()).toEqual(['answerMarks', 'answers', 'app', 'bookmarks', 'certification', 'exportedAt', 'schemaVersion', 'settings']);
     expect(root.app).toBe(BACKUP_APP);
     expect(root.schemaVersion).toBe(3);
     expect(root.exportedAt).toBe('2026-12-17T12:00:00.000Z');
@@ -183,5 +184,13 @@ describe('JsonBackupSerializer', () => {
     expect(file.answers.map((a) => a.chosenKey)).toEqual(contents().answers.map((a) => a.chosenKey));
     // 書き出すときは今の版
     expect(JSON.parse(v3.serialize(contents(), EXPORTED_AT)).schemaVersion).toBe(3);
+  });
+});
+
+describe('バックアップの資格（PR 35）', () => {
+  it('資格の無い前のファイルは G検定として読み、知らない資格は壊れているとして断る', () => {
+    expect(serializer.deserialize(JSON.stringify(without(exported(), 'certification'))).certification).toBe('g-kentei');
+    expect(serializer.deserialize(JSON.stringify({ ...exported(), certification: 'sg' })).certification).toBe('sg');
+    expect(problemOf(JSON.stringify({ ...exported(), certification: 'fe' }))).toBe('corrupt');
   });
 });

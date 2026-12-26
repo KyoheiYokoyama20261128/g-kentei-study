@@ -4,7 +4,8 @@ import { FINAL_REVIEW_DAYS } from '../../config/studyPlan';
 import { SUBJECT_SHORT_NAMES } from '../../config/subjects';
 import type { LearningRecord } from '../../domain/learning/LearningRecord';
 import type { NotebookEntry } from '../../domain/learning/LearningRecords';
-import { SUBJECT_CODES, type SubjectCode } from '../../domain/question/SubjectCode';
+import { subjectsOf } from '../../domain/question/Certification';
+import type { SubjectCode } from '../../domain/question/SubjectCode';
 import { quizCriteria, type QuizStatus } from '../../domain/quiz/QuizCriteria';
 import { LocalDate } from '../../domain/shared/LocalDate';
 import { BottomActionBar } from '../components/BottomActionBar';
@@ -61,7 +62,7 @@ type Row = NotebookEntry & { readonly dueOn?: LocalDate };
  * 復習の日は端末ローカルの「今日」で決める（0時とアプリが前面に戻ったときに切り替える）
  */
 export function NotebookPage() {
-  const { learning } = useServices();
+  const { certification, learning } = useServices();
   const examDate = useExamDate();
   const [params, setParams] = useSearchParams();
   const location = useLocation();
@@ -105,7 +106,7 @@ export function NotebookPage() {
     bookmarks: state.data.bookmarks,
   };
   const entries = lists[tab];
-  const counts = countBySubject(entries, SUBJECT_CODES);
+  const counts = countBySubject(entries, subjectsOf(certification));
   // URL の科目がこのタブに無ければ（外れた・別のタブで選んだ）全科目にする
   const requested = params.get('subject');
   const subject = counts.find((c) => c.subject === requested)?.subject ?? null;
