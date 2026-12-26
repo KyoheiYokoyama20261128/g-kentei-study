@@ -45,8 +45,15 @@ export function reviewRuleText(intervals: readonly number[]): string {
 /** 「自信なし」の印の扱い（復習の日・間違いノートのタブの説明に続けて出す。design.md 2.4。PR 20） */
 export const UNSURE_REVIEW_RULE = '「自信なし」で答えた正解も、間違えたときと同じに扱います。';
 
-/** 試験日に合わせた復習の日の決まり（復習の日のタブの説明に続けて出す。design.md 2.4。PR 18） */
-export const EXAM_DATE_REVIEW_RULE = '試験日を設定していれば、試験日以降になる予定日は試験日の前日に早めます。';
+/** 一度も間違えていない問題の確認の決まり（復習の日のタブの説明に続けて出す。design.md 2.4。PR 28） */
+export function confirmRuleText(afterDays: number): string {
+  return `一度も間違えていない問題も、初めて正解した日の${afterDays}日後に1回だけ確認します。`;
+}
+
+/** 試験日に合わせた復習の日の決まり（復習の日のタブの説明に続けて出す。design.md 2.4。PR 18・PR 28） */
+export function examDateRuleText(finalDays: number): string {
+  return `試験日を設定していれば、間違えたことのある問題を試験の直前${finalDays}日にもう一度解けるよう、予定日を分けて早めます。`;
+}
 
 /** 間違いノートの行の「連続正解 1 / 2」（「自信なし」を付けずに2回続けて正解すると外れる） */
 export function streakText(record: Pick<LearningRecord, 'consecutiveCorrect'>): string {

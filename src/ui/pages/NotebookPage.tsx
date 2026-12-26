@@ -1,5 +1,6 @@
 import { Link, useLocation, useSearchParams } from 'react-router';
-import { REVIEW_INTERVALS_DAYS } from '../../config/reviewIntervals';
+import { CONFIRM_AFTER_DAYS, REVIEW_INTERVALS_DAYS } from '../../config/reviewIntervals';
+import { FINAL_REVIEW_DAYS } from '../../config/studyPlan';
 import { SUBJECT_SHORT_NAMES } from '../../config/subjects';
 import type { LearningRecord } from '../../domain/learning/LearningRecord';
 import type { NotebookEntry } from '../../domain/learning/LearningRecords';
@@ -13,9 +14,10 @@ import { PageHeader } from '../components/PageHeader';
 import { StartQuizConfirm } from '../components/StartQuizConfirm';
 import { errorMessage } from '../format/errorMessage';
 import {
+  confirmRuleText,
   countBySubject,
   dueText,
-  EXAM_DATE_REVIEW_RULE,
+  examDateRuleText,
   UNSURE_REVIEW_RULE,
   lastResult,
   NOTEBOOK_TAB_LABEL_PARTS,
@@ -34,7 +36,7 @@ import { useStartQuiz } from '../hooks/useStartQuiz';
 import { FORWARD, type NavState } from '../navigation';
 import { useServices } from '../ServiceContext';
 
-const REVIEW_RULE = `${reviewRuleText(REVIEW_INTERVALS_DAYS)}${UNSURE_REVIEW_RULE}${EXAM_DATE_REVIEW_RULE}`;
+const REVIEW_RULE = `${reviewRuleText(REVIEW_INTERVALS_DAYS)}${UNSURE_REVIEW_RULE}${confirmRuleText(CONFIRM_AFTER_DAYS)}${examDateRuleText(FINAL_REVIEW_DAYS)}`;
 const MISTAKES_RULE = `${UNSURE_REVIEW_RULE}「自信なし」を付けずに2回続けて正解すると外れます。`;
 
 const EMPTY_TEXTS: Readonly<Record<NotebookTab, { title: string; text: string }>> = {

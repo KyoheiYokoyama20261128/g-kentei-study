@@ -82,6 +82,15 @@ export const QuestionId = {
     return Number(id.slice(id.indexOf('-') + 1));
   },
 
+  /**
+   * 問題を groups 個の組に分けるときの組（0〜groups−1）。ID だけで決まり、同じ科目の続いた番号は順に別の組になる。
+   * 科目（記号）ごとに始まりをずらす（どの科目も同じ組から始まらないように）
+   */
+  spreadIndex(id: QuestionId, groups: number): number {
+    const offset = [...QuestionId.codeOf(id)].reduce((sum, c) => sum + c.charCodeAt(0), 0);
+    return (offset + QuestionId.numberOf(id)) % groups;
+  },
+
   /** 教材の問題（科目 → 番号の順）→ 追加した問題（記号の数字 → 番号の順。T2 は T10 より前） */
   compare(a: QuestionId, b: QuestionId): number {
     const addedA = QuestionId.isAdded(a);

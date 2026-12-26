@@ -66,7 +66,7 @@ describe('1周の見通し（PR 26）', () => {
     expect(lapHomeLine(progress(), 7)).toBeNull();
     expect(lapHomeLine(progress({ exam: exam({}) }), 7)).toBe('このままだと 1/20ごろに1周。1日あと 9問で間に合います');
     expect(lapHomeLine(progress({ finishOn: LocalDate.of(2027, 1, 5), exam: exam({ onTrack: true, extraPerDay: 0 }) }), 7)).toBe('このペースなら 1/5ごろに1周（間に合います）');
-    expect(lapHomeLine(progress({ pacePerDay: 0, finishOn: null, exam: exam({ extraPerDay: 27 }) }), 7)).toBe('直近7日は新しい問題を解いていません。1周には1日 27問が必要です');
+    expect(lapHomeLine(progress({ pacePerDay: 0, finishOn: null, exam: exam({ extraPerDay: 27 }) }), 7)).toBe('直近7日は新しい問題を解いていません。試験までに1周するには1日 27問が必要です');
   });
 
   it('学習診断の見出しと説明', () => {

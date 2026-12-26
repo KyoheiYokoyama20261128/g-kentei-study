@@ -23,7 +23,7 @@ function recordOf(...answers: readonly [string, boolean][]): LearningRecord {
 const due = (record: LearningRecord) => policy.dueOn(record)?.toString() ?? null;
 
 describe('IntervalReviewPolicy', () => {
-  it('一度も間違えていなければ対象外（答えていなくても）', () => {
+  it('確認までの日数を渡さなければ、一度も間違えていない問題は対象外（答えていなくても）', () => {
     expect(due(recordOf())).toBeNull();
     expect(due(recordOf(['2026-12-01T10:00:00', true], ['2026-12-05T10:00:00', true]))).toBeNull();
   });
@@ -75,6 +75,30 @@ describe('IntervalReviewPolicy', () => {
   });
 });
 
+describe('IntervalReviewPolicy: 一度も間違えていない問題の確認（PR 28）', () => {
+  const confirming = new IntervalReviewPolicy([1, 3, 7, 14, 30], 21);
+  const confirmDue = (record: LearningRecord) => confirming.dueOn(record)?.toString() ?? null;
+
+  it('初めて正解した日の 21日後に1回だけ。その日より前の正解では変わらず、その日以降に正解したら終わる', () => {
+    expect(confirmDue(recordOf())).toBeNull();
+    expect(confirmDue(recordOf(['2026-12-01T10:00:00', true]))).toBe('2026-12-22');
+    expect(confirmDue(recordOf(['2026-12-01T10:00:00', true], ['2026-12-10T10:00:00', true]))).toBe('2026-12-22');
+    expect(confirmDue(recordOf(['2026-12-01T10:00:00', true], ['2026-12-22T00:10:00', true]))).toBeNull();
+    expect(confirmDue(recordOf(['2026-12-01T10:00:00', true], ['2026-12-30T10:00:00', true], ['2027-02-01T10:00:00', true]))).toBeNull();
+  });
+
+  it('確認で間違えたら（自信なしの正解も）翌日から。間違えたことのある問題はいつもの間隔のまま', () => {
+    expect(confirmDue(recordOf(['2026-12-01T10:00:00', true], ['2026-12-22T10:00:00', false]))).toBe('2026-12-23');
+    const mark = AnswerMark.create({ answerId: 'a-0', questionId: question.id, unsure: true, now: new Date('2026-12-01T03:00:00Z') });
+    expect(confirmDue(recordOf(['2026-12-01T10:00:00', true]).withMark(mark))).toBe('2026-12-02');
+    expect(confirmDue(recordOf(['2026-12-01T10:00:00', false], ['2026-12-02T10:00:00', true]))).toBe('2026-12-05');
+  });
+
+  it.each([[0], [2.5], [-1]])('日数 %d は ValidationError', (days) => {
+    expect(() => new IntervalReviewPolicy([1], days)).toThrow(ValidationError);
+  });
+});
+
 describe('IntervalReviewPolicy: 「自信なし」の印（PR 20）', () => {
   it('自信なしの正解は間違いと同じに数える（翌日から。進んでいた段階も戻る）。印を外せば普通の正解', () => {
     const unsure = (answerId: string, value: boolean) =>
@@ -118,43 +142,76 @@ describe('dueForReview', () => {
 });
 
 describe('ExamDateReviewPolicy', () => {
-  const exam = LocalDate.of(2026, 12, 20);
-  const capped = new ExamDateReviewPolicy(policy, exam);
-  const cappedDue = (record: LearningRecord) => capped.dueOn(record)?.toString() ?? null;
+  // 試験日 1/20・仕上げの期間 10日（1/10〜1/19）
+  const exam = LocalDate.of(2027, 1, 20);
+  const adjusted = new ExamDateReviewPolicy(new IntervalReviewPolicy([1, 3, 7, 14, 30], 21), exam, 10);
+  const adjustedDue = (record: LearningRecord) => adjusted.dueOn(record)?.toString() ?? null;
+  /** 1/7 に正解して、もとの予定日が 1/21（14日後。試験日の後）になる記録 */
+  const beyondExam: readonly [string, boolean][] = [
+    ['2026-12-20T10:00:00', false],
+    ['2026-12-21T10:00:00', true],
+    ['2026-12-24T10:00:00', true],
+    ['2027-01-07T10:00:00', true],
+  ];
 
   it('予定日が試験日の前日までなら、もとの方式のまま', () => {
-    expect(cappedDue(recordOf(['2026-12-10T10:00:00', false]))).toBe('2026-12-11');
-    expect(cappedDue(recordOf(['2026-12-10T10:00:00', false], ['2026-12-11T10:00:00', true]))).toBe('2026-12-14');
-    expect(cappedDue(recordOf(['2026-12-01T10:00:00', true]))).toBeNull();
+    expect(adjustedDue(recordOf(['2027-01-05T10:00:00', false]))).toBe('2027-01-06');
+    expect(adjustedDue(recordOf(['2027-01-18T10:00:00', false]))).toBe('2027-01-19');
+    expect(adjustedDue(recordOf(['2026-12-29T10:00:00', true]))).toBe('2027-01-19');
+    expect(adjustedDue(recordOf())).toBeNull();
   });
 
-  it('予定日が試験日以降になるなら、試験日の前日に詰める', () => {
-    // 12/15 に正解 → もとは 12/22（7日後）。試験日 12/20 の前日 12/19 に詰める
-    expect(due(recordOf(['2026-12-10T10:00:00', false], ['2026-12-11T10:00:00', true], ['2026-12-15T10:00:00', true]))).toBe('2026-12-22');
-    expect(cappedDue(recordOf(['2026-12-10T10:00:00', false], ['2026-12-11T10:00:00', true], ['2026-12-15T10:00:00', true]))).toBe('2026-12-19');
-    // 前日に間違えた → もとは翌日（試験日）。前日に答えたので詰めない
-    expect(cappedDue(recordOf(['2026-12-19T10:00:00', false]))).toBe('2026-12-20');
+  it('間違えたことのある問題の予定日が試験日以降になるなら、仕上げの期間のうち ID で決まる日に早める', () => {
+    expect(due(recordOf(...beyondExam))).toBe('2027-01-21');
+    // GK02-0003 は 7番目の組（0から）→ 1/10 の 7日後
+    expect(adjustedDue(recordOf(...beyondExam))).toBe('2027-01-17');
   });
 
-  it('試験日の前日に解いた問題は、同じ日にまた出さない（もとの予定日のまま）', () => {
-    const record = recordOf(['2026-12-10T10:00:00', false], ['2026-12-11T10:00:00', true], ['2026-12-15T10:00:00', true], ['2026-12-19T08:00:00', true]);
-    expect(cappedDue(record)).toBe('2026-12-22');
-    expect(isDueForReview(capped, record, LocalDate.of(2026, 12, 19))).toBe(false);
+  it('早めた問題は仕上げの期間に均等に分かれ、前日に集まらない', () => {
+    const counts = new Map<string, number>();
+    for (let n = 1; n <= 150; n++) {
+      const q = fictionalQuestionModel('GK02', n);
+      const record = LearningRecord.of(
+        q.id,
+        beyondExam.map(([at, correct], i) => answerTo(q, { at: `${at}+09:00`, correct, id: `${q.id}-${i}` })),
+      );
+      const day = adjustedDue(record)!;
+      counts.set(day, (counts.get(day) ?? 0) + 1);
+    }
+    expect([...counts.keys()].sort()).toEqual(Array.from({ length: 10 }, (_, i) => LocalDate.of(2027, 1, 10 + i).toString()));
+    expect(new Set(counts.values())).toEqual(new Set([15]));
+  });
+
+  it('仕上げの期間に入ってから答えた問題は早めない（同じ日にまた出さない）', () => {
+    const reviewed = recordOf(...beyondExam, ['2027-01-17T08:00:00', true]);
+    expect(adjustedDue(reviewed)).toBe('2027-01-21');
+    expect(isDueForReview(adjusted, reviewed, LocalDate.of(2027, 1, 17))).toBe(false);
+    // 前日に間違えた → 翌日（試験日）のまま
+    expect(adjustedDue(recordOf(['2027-01-19T10:00:00', false]))).toBe('2027-01-20');
+  });
+
+  it('一度も間違えていない問題の確認は早めない', () => {
+    expect(adjustedDue(recordOf(['2027-01-05T10:00:00', true]))).toBe('2027-01-26');
+  });
+
+  it.each([[0], [1.5]])('仕上げの期間 %d は ValidationError', (days) => {
+    expect(() => new ExamDateReviewPolicy(policy, exam, days)).toThrow(ValidationError);
   });
 });
 
 describe('reviewContextFor', () => {
-  const record = recordOf(['2026-12-10T10:00:00', false], ['2026-12-11T10:00:00', true], ['2026-12-15T10:00:00', true]);
+  const record = recordOf(['2026-12-20T10:00:00', false], ['2026-12-21T10:00:00', true], ['2026-12-24T10:00:00', true], ['2027-01-07T10:00:00', true]);
+  const exam = LocalDate.of(2027, 1, 20);
 
   it('試験日より前なら試験日に合わせる', () => {
-    const context = reviewContextFor(policy, LocalDate.of(2026, 12, 16), LocalDate.of(2026, 12, 20));
-    expect(context.today.toString()).toBe('2026-12-16');
-    expect(context.policy.dueOn(record)?.toString()).toBe('2026-12-19');
+    const context = reviewContextFor(policy, LocalDate.of(2027, 1, 8), exam, 10);
+    expect(context.today.toString()).toBe('2027-01-08');
+    expect(context.policy.dueOn(record)?.toString()).toBe('2027-01-17');
   });
 
   it('試験日が無い・当日・過ぎた後は、もとの方式のまま', () => {
-    expect(reviewContextFor(policy, LocalDate.of(2026, 12, 16), null).policy).toBe(policy);
-    expect(reviewContextFor(policy, LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 20)).policy).toBe(policy);
-    expect(reviewContextFor(policy, LocalDate.of(2026, 12, 25), LocalDate.of(2026, 12, 20)).policy).toBe(policy);
+    expect(reviewContextFor(policy, LocalDate.of(2027, 1, 8), null, 10).policy).toBe(policy);
+    expect(reviewContextFor(policy, exam, exam, 10).policy).toBe(policy);
+    expect(reviewContextFor(policy, LocalDate.of(2027, 1, 25), exam, 10).policy).toBe(policy);
   });
 });

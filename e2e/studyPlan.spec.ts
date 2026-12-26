@@ -3,7 +3,8 @@ import { fakePdf, importFictionalBooks, setUp } from './support';
 
 /**
  * 試験日と今日の目標の通しのテスト（design.md 7.1・7章の12）。架空の教材（1冊150問）だけを使う。
- * 時刻は 2026-12-10(木) 20:00（日本時間）。試験日を 12/20 にすると、残りは 10日（12/10〜12/19）で、目標は 150 ÷ 10 = 15問
+ * 時刻は 2026-12-10(木) 20:00（日本時間）。試験日を 12/20 にすると、残りは 10日（12/10〜12/19）で、
+ * 目標は復習に使う日を残して 150 ÷ 5 = 30問（残りが少ないときは残りの日数の半分で割る。design.md 2.4 の freshDays）
  */
 
 /** ホームの「試験まで◯日・今日の目標◯問（済◯）」の行（折り返す区切りごとに span に分かれているので、行の p で探す） */
@@ -46,11 +47,11 @@ test.describe('時刻を固定して', () => {
     await examDateInput(page).fill('2026-12-20');
     await page.getByRole('button', { name: 'ホーム' }).click();
 
-    await expect(goal(page)).toHaveText('試験まで 10日・今日の目標 15問（済 0）');
+    await expect(goal(page)).toHaveText('試験まで 10日・今日の目標 30問（済 0）');
     await answer(page, 3);
-    await expect(goal(page)).toHaveText('試験まで 10日・今日の目標 15問（済 3）');
+    await expect(goal(page)).toHaveText('試験まで 10日・今日の目標 30問（済 3）');
     await page.reload();
-    await expect(goal(page)).toHaveText('試験まで 10日・今日の目標 15問（済 3）');
+    await expect(goal(page)).toHaveText('試験まで 10日・今日の目標 30問（済 3）');
 
     // 試験日を消すと案内に戻る
     await page.goto('./#/settings');
@@ -62,11 +63,11 @@ test.describe('時刻を固定して', () => {
   });
 
   test('前面に戻ったときに日付が変わっていれば、昨日答えた分を除いて出し直す。試験日の当日と過ぎた後は目標を出さない', async ({ page }) => {
-    // 残り 2日（12/10・12/11）: 150 ÷ 2 = 75問
+    // 残り 2日（12/10・12/11）: 前日は復習に残すので、今日で 150問
     await setExamDate(page, '2026-12-12');
-    await expect(goal(page)).toHaveText('試験まで 2日・今日の目標 75問（済 0）');
+    await expect(goal(page)).toHaveText('試験まで 2日・今日の目標 150問（済 0）');
     await answer(page, 2);
-    await expect(goal(page)).toHaveText('試験まで 2日・今日の目標 75問（済 2）');
+    await expect(goal(page)).toHaveText('試験まで 2日・今日の目標 150問（済 2）');
 
     // 翌朝にアプリが前面に戻る → 残り 1日・昨日答えた 2問を除いた 148問
     await page.clock.setFixedTime(new Date('2026-12-11T07:00:00+09:00'));
@@ -85,11 +86,11 @@ test.describe('時刻を固定して', () => {
   });
 
   test('目標の数に届くと「達成」と出る', async ({ page }) => {
-    // 残り 150日（〜2027-05-09）: 目標は 1問
-    await setExamDate(page, '2027-05-09');
-    await expect(goal(page)).toHaveText('試験まで 150日・今日の目標 1問（済 0）');
+    // 残り 160日（〜2027-05-18）: 仕上げの 10日を除いた 150日で割って、目標は 1問
+    await setExamDate(page, '2027-05-19');
+    await expect(goal(page)).toHaveText('試験まで 160日・今日の目標 1問（済 0）');
     await answer(page, 1);
-    await expect(goal(page)).toHaveText('試験まで 150日・今日の目標 1問（済 1・達成）');
+    await expect(goal(page)).toHaveText('試験まで 160日・今日の目標 1問（済 1・達成）');
   });
 });
 
@@ -110,9 +111,9 @@ test.describe('今日のメニュー（PR 18）', () => {
     await expect(menu(page)).toHaveCount(0);
 
     await setExamDate(page, '2026-12-20');
-    await expect(menu(page)).toContainText('新しい問題 15問');
+    await expect(menu(page)).toContainText('新しい問題 30問');
     await menu(page).getByRole('button', { name: '今日の分を解く' }).click();
-    await expect(heading(page)).toHaveText('1 / 15');
+    await expect(heading(page)).toHaveText('1 / 30');
     await wrongChoice(page).click();
     await expect(page.getByRole('status')).toHaveText(/不正解/);
     await page.getByRole('button', { name: '演習を中断してホームへ' }).click();
@@ -120,16 +121,16 @@ test.describe('今日のメニュー（PR 18）', () => {
     // 今日始めたメニューの途中は「続きから」で続ける
     await expect(page.getByRole('link', { name: /続きから/ }).filter({ hasText: '今日のメニュー' })).toBeVisible();
     await expect(menu(page)).toHaveCount(0);
-    await expect(goal(page)).toHaveText('試験まで 10日・今日の目標 15問（済 1）');
+    await expect(goal(page)).toHaveText('試験まで 10日・今日の目標 30問（済 1）');
 
-    // 翌朝: 昨日間違えた1問の復習と、149問 ÷ 9日 = 17問
+    // 翌朝: 昨日間違えた1問の復習と、149問 ÷ 5日 = 30問
     await page.clock.setFixedTime(new Date('2026-12-11T07:00:00+09:00'));
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await expect(menu(page)).toContainText('復習 1問＋新しい問題 17問');
+    await expect(menu(page)).toContainText('復習 1問＋新しい問題 30問');
     await menu(page).getByRole('button', { name: '今日の分を解く' }).click();
     // 昨日のメニューが途中なので確かめる
     await page.getByRole('dialog', { name: '新しく始めますか？' }).getByRole('button', { name: '始める' }).click();
-    await expect(heading(page)).toHaveText('1 / 18');
+    await expect(heading(page)).toHaveText('1 / 31');
     // 復習の問題（昨日間違えた 0001。架空の問題の文は「架空のアルゴリズム「みかん法1」について…」）が先に出る
     await expect(page.getByText(/^架空のアルゴリズム「みかん法1」/)).toBeVisible();
   });
@@ -144,11 +145,11 @@ test('ホームを開いたまま0時を過ぎると、「今日」が変わっ�
   );
   await importFictionalBooks(page, [fakePdf('first.pdf', 'fake:GK01')]);
   await setExamDate(page, '2026-12-20');
-  await expect(goal(page)).toHaveText('試験まで 10日・今日の目標 15問（済 0）');
+  await expect(goal(page)).toHaveText('試験まで 10日・今日の目標 30問（済 0）');
   await answer(page, 1);
-  await expect(goal(page)).toHaveText('試験まで 10日・今日の目標 15問（済 1）');
+  await expect(goal(page)).toHaveText('試験まで 10日・今日の目標 30問（済 1）');
 
-  // 0時を過ぎる（0時の予約で読み直す）→ 残り 9日・昨日答えた 1問を除いた 149問 ÷ 9 = 17問
+  // 0時を過ぎる（0時の予約で読み直す）→ 残り 9日・昨日答えた 1問を除いた 149問 ÷ 5 = 30問
   await page.clock.fastForward('15:00');
-  await expect(goal(page)).toHaveText('試験まで 9日・今日の目標 17問（済 0）');
+  await expect(goal(page)).toHaveText('試験まで 9日・今日の目標 30問（済 0）');
 });

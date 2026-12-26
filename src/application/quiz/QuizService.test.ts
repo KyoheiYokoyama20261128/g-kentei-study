@@ -102,18 +102,23 @@ describe('QuizService.start', () => {
     expect((await service.start(testCriteria({ status: 'due' }))).questionIds).toEqual(['GK02-0001']);
   });
 
-  it('試験日があれば、復習の予定日を試験日の前日までに詰める（設定の試験日で決める）', async () => {
-    // 日本時間 12/10 に間違え、12/11 に正解 → もとの予定日は 12/14。試験日 12/13 なら前日の 12/12 に来る
-    const repos = await setup({ examDate: LocalDate.of(2026, 12, 13) });
+  it('試験日があれば、試験日以降になる復習を仕上げの期間に早める（設定の試験日で決める。PR 28）', async () => {
+    // 日本時間 12/10 に間違え、予定日の 12/11・12/14・12/21 に正解 → もとの予定日は 1/4（試験日）。
+    // 仕上げの期間は 12/25〜1/3 で、GK02-0001 はその6日目の 12/30 に来る
+    const repos = await setup({ examDate: LocalDate.of(2027, 1, 4) });
     const { service, clock } = repos;
     const correct = await correctKeyOf(repos, 'GK02-0001');
     clock.set(new Date('2026-12-10T03:00:00.000Z'));
     const first = await service.start(testCriteria({ subjects: ['GK02'], limit: 1 }));
     await service.answer(first.id, (['a', 'b', 'c', 'd'] as const).find((k) => k !== correct)!, 1000);
-    clock.set(new Date('2026-12-11T03:00:00.000Z'));
-    const second = await service.start(testCriteria({ status: 'due' }));
-    await service.answer(second.id, correct, 1000);
-    clock.set(new Date('2026-12-12T03:00:00.000Z'));
+    for (const day of ['11', '14', '21']) {
+      clock.set(new Date(`2026-12-${day}T03:00:00.000Z`));
+      const review = await service.start(testCriteria({ status: 'due' }));
+      await service.answer(review.id, correct, 1000);
+    }
+    clock.set(new Date('2026-12-29T03:00:00.000Z'));
+    expect(await service.countMatching(testCriteria({ status: 'due' }))).toBe(0);
+    clock.set(new Date('2026-12-30T03:00:00.000Z'));
     expect(await service.countMatching(testCriteria({ status: 'due' }))).toBe(1);
   });
 
