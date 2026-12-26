@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { ValidationError } from '../../domain/shared/errors';
 import { InMemoryEasyExplanationRepository } from '../../infrastructure/repository/InMemoryEasyExplanationRepository';
 import { InMemoryQuestionRepository } from '../../infrastructure/repository/InMemoryQuestionRepository';
 import { FixedClock } from '../../testing/fakes';
 import { fictionalEasyFileText } from '../../testing/fictionalEasyExplanations';
+import { SeededRandom } from '../../testing/SeededRandom';
 import { fictionalBook } from '../../testing/questionRepositoryContract';
 import { SerialExecutor } from '../SerialExecutor';
 import { EasyExplanationService } from './EasyExplanationService';
@@ -14,9 +16,9 @@ async function setup() {
   const book = fictionalBook('GK01', [1, 2]);
   await questions.saveTextbook(book.textbook, book.questions);
   const repo = new InMemoryEasyExplanationRepository();
-  const service = new EasyExplanationService(repo, questions, new FixedClock(NOW), new SerialExecutor());
+  const service = new EasyExplanationService(repo, questions, new FixedClock(NOW), new SerialExecutor(), new SeededRandom());
   const [q1, q2] = book.questions;
-  return { service, repo, q1: q1!, q2: q2! };
+  return { service, repo, questions, q1: q1!, q2: q2! };
 }
 
 describe('EasyExplanationService', () => {
@@ -57,5 +59,24 @@ describe('EasyExplanationService', () => {
     await service.save([ok]);
     await service.deleteAll();
     expect((await service.findAll()).size).toBe(0);
+  });
+
+  it('用語カード: いまある問題の用語だけを科目で絞って束にする。問題・やさしい解説が変わると知らせる（PR 34）', async () => {
+    const { service, questions, q1, q2 } = await setup();
+    const listener = vi.fn();
+    const unsubscribe = service.subscribeTerms(listener);
+    const items = [q1, q2].map((q) => ({ questionId: q.id, correctKey: q.correctKey }));
+    await service.save([await service.read({ name: 'a.gke.json', text: fictionalEasyFileText([...items, { questionId: 'GK05-0001', correctKey: 'c' }]) })]);
+    expect(listener).toHaveBeenCalledTimes(1);
+    const cards = await service.termCards();
+    expect(cards.map((c) => c.term)).toEqual([`架空の用語${q1.id}`, `架空の用語${q2.id}`]);
+    expect(service.startTermDeck(cards, 'GK01').roundCount).toBe(2);
+    expect(() => service.startTermDeck(cards, 'GK02')).toThrow(ValidationError);
+    await questions.deleteTextbook('GK01');
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(await service.termCards()).toEqual([]);
+    unsubscribe();
+    await service.deleteAll();
+    expect(listener).toHaveBeenCalledTimes(2);
   });
 });

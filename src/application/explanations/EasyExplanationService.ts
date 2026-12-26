@@ -1,11 +1,15 @@
+import { TERM_ROUND_SIZE } from '../../config/terms';
 import type { ChoiceKey } from '../../domain/question/ChoiceKey';
 import type { EasyExplanation } from '../../domain/question/EasyExplanation';
 import { readEasyExplanationFile, type EasyExplanationFileReport } from '../../domain/question/easyExplanationFile';
 import type { EasyExplanationRepository } from '../../domain/question/EasyExplanationRepository';
 import type { QuestionId } from '../../domain/question/QuestionId';
 import type { QuestionRepository } from '../../domain/question/QuestionRepository';
+import type { SubjectCode } from '../../domain/question/SubjectCode';
+import { TermDeck, termCards, termCardsOf, type TermCard } from '../../domain/question/TermDeck';
 import type { Clock } from '../../domain/shared/Clock';
 import { ValidationError } from '../../domain/shared/errors';
+import type { Random } from '../../domain/shared/Random';
 import type { SerialExecutor } from '../SerialExecutor';
 
 /** やさしい解説ファイル（`.gke.json`）を読んで検証した結果（保存の前。design.md 4.9） */
@@ -24,6 +28,7 @@ export class EasyExplanationService {
     private readonly questions: QuestionRepository,
     private readonly clock: Clock,
     private readonly serial: SerialExecutor,
+    private readonly random: Random,
   ) {}
 
   /** ファイルを検証する（保存はしない）。取り込み済みの問題と正答の記号が違うものは不合格にする */
@@ -54,6 +59,17 @@ export class EasyExplanationService {
     return this.explanations.findAll();
   }
 
+  /** 用語カード（いまある問題のやさしい解説の用語。同じ用語は1枚。PR 34） */
+  async termCards(): Promise<TermCard[]> {
+    const [questions, explanations] = await Promise.all([this.questions.findAll(), this.explanations.findAll()]);
+    return termCards(questions, explanations);
+  }
+
+  /** 用語カードの束を作る（科目で絞る。null ならすべて）。保存はしない。用語が無ければ ValidationError */
+  startTermDeck(cards: readonly TermCard[], subject: SubjectCode | null): TermDeck {
+    return TermDeck.start(termCardsOf(cards, subject), TERM_ROUND_SIZE, this.random);
+  }
+
   /** すべて消す（教材の問題・学習記録には触らない） */
   deleteAll(): Promise<void> {
     return this.serial.run(() => this.explanations.deleteAll());
@@ -61,5 +77,13 @@ export class EasyExplanationService {
 
   subscribe(listener: () => void): () => void {
     return this.explanations.subscribe(listener);
+  }
+
+  /** 用語カードが変わり得るとき（やさしい解説・問題の変更）に知らせる */
+  subscribeTerms(listener: () => void): () => void {
+    const unsubscribes = [this.explanations.subscribe(listener), this.questions.subscribe(listener)];
+    return () => {
+      for (const unsubscribe of unsubscribes) unsubscribe();
+    };
   }
 }

@@ -116,7 +116,7 @@ export function createServices(options: CreateServicesOptions = {}): Services {
   const review = new IntervalReviewPolicy(REVIEW_INTERVALS_DAYS, CONFIRM_AFTER_DAYS);
   return {
     textbookImport: new TextbookImportService(reader, questions, clock, serial),
-    easyExplanations: new EasyExplanationService(easyExplanations, questions, clock, serial),
+    easyExplanations: new EasyExplanationService(easyExplanations, questions, clock, serial, random),
     quiz: new QuizService(questions, learningRecords, sessions, settings, clock, ids, random, serial, review),
     mockExam: new MockExamService(questions, learningRecords, mockExams, settings, clock, ids, random, serial),
     learning: new LearningService(questions, learningRecords, clock, serial, review),

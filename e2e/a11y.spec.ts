@@ -275,6 +275,29 @@ test('やさしい解説（取り込み・問題の詳細・設定。PR 27）', 
   await expectAccessible(page, 'やさしい解説の削除の確認');
 });
 
+test('用語カード（PR 34）', async ({ page }) => {
+  await page.goto('./#/terms');
+  await expect(page.getByRole('heading', { name: '用語がまだありません' })).toBeVisible();
+  await expectAccessible(page, '用語カード（用語なし）');
+  await page.goto('./#/import');
+  await choosePacks(page, [
+    packFile('T1.gkq.json', fictionalPackText({ count: 2 })),
+    packFile('E1.gke.json', fictionalEasyFileText([{ questionId: 'T1-0001', correctKey: 'b' }])),
+  ]);
+  await page.getByRole('button', { name: /^保存する（/ }).click();
+  await expectSaved(page, /を保存しました$/);
+  await page.goto('./#/terms');
+  await page.getByRole('button', { name: '始める' }).waitFor();
+  await expectAccessible(page, '用語カード（範囲）');
+  await page.getByRole('button', { name: '始める' }).click();
+  await page.getByRole('button', { name: '意味を見る' }).click();
+  await expect(page.getByRole('group', { name: '意味' })).toBeVisible();
+  await expectAccessible(page, '用語カード（意味）');
+  await page.getByRole('button', { name: '覚えた' }).click();
+  await expect(page.getByRole('heading', { name: '1語を見返しました' })).toBeVisible();
+  await expectAccessible(page, '用語カード（終わり）');
+});
+
 test('問題の検索（PR 24）', async ({ page }) => {
   await importFictionalBooks(page, [fakePdf('first.pdf', 'fake:GK01')]);
   await page.goto('./#/search');
