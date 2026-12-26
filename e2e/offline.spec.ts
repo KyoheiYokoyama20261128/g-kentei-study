@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { fictionalPackText } from '../src/testing/fictionalPack';
 import { fictionalPdf } from './fictionalPdf';
-import { bookCard, choosePacks, choosePdfs, packFile, setUp } from './support';
+import { bookCard, choosePacks, choosePdfs, expectSaved, packFile, setUp } from './support';
 
 /**
  * 本番ビルドでのオフライン（design.md 5.5・7.1。playwright.config.ts の preview の project で動く）。
@@ -30,7 +30,7 @@ test('取り込んだ後は、通信を切って開き直しても演習でき�
   await choosePdfs(page, [fictionalPdf('GK03')]);
   await expect(bookCard(page, 'GK03 ディープラーニング基礎・要素技術')).toContainText('150問中150問', { timeout: 60_000 });
   await page.getByRole('button', { name: '保存する（1冊・150問）' }).click();
-  await expect(page.getByText('1冊・150問を保存しました')).toBeVisible();
+  await expectSaved(page, '1冊・150問を保存しました');
 
   // 通信を切って開き直す → ホーム（Service Worker のキャッシュ）と科目の問題数（IndexedDB）
   await context.setOffline(true);
@@ -78,5 +78,5 @@ test('通信が無いときに PDF を取り込もうとすると、接続が必
   await choosePacks(page, [packFile('T1.gkq.json', fictionalPackText({ count: 6 }))]);
   await expect(bookCard(page, 'T1 架空の教科書 T1')).toContainText('6問中6問');
   await page.getByRole('button', { name: '保存する（追加1件・6問）' }).click();
-  await expect(page.getByText('追加1件・6問を保存しました')).toBeVisible();
+  await expectSaved(page, '追加1件・6問を保存しました');
 });

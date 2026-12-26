@@ -1,3 +1,4 @@
+import { firstAttemptAccuracy, type FirstAttemptCounts, type FirstAttemptWeek } from '../../domain/learning/FirstAttemptStats';
 import { latestAccuracy } from '../../domain/learning/LearningRecords';
 import { allAttemptsAccuracy, averageElapsedMs, type RecommendationReason, type StatsCounts } from '../../domain/learning/LearningStats';
 import { elapsedText, ratioText } from './quiz';
@@ -56,4 +57,25 @@ export function repeatedRuleText(times: number): string {
 export function slowRuleText(slowAfterMs: number): string {
   const limit = `${Math.round(slowAfterMs / 1000)}秒`;
   return `正解したけれど、最後に答えたときに${limit}より長くかかった問題です。次に${limit}以内で正解すると外れます。`;
+}
+
+/** 実力の目安の割合（「64%」。答えていなければ「—」。PR 30） */
+export function firstAttemptText(counts: FirstAttemptCounts): string {
+  return ratioText(firstAttemptAccuracy(counts));
+}
+
+/** 実力の目安の行の下の文（「29 / 45問 正解」） */
+export function firstAttemptDetailText(counts: FirstAttemptCounts): string {
+  return `${counts.firstCorrectCount} / ${counts.answeredCount}問 正解`;
+}
+
+/** 解き直した後の正答率との比べ（「最新の回答での正答率は 72%です。」） */
+export function latestComparisonText(counts: StatsCounts): string {
+  return `最新の回答での正答率は ${accuracyText(counts)}です。`;
+}
+
+/** 週の行の名前（「12/6〜12/12」） */
+export function weekRangeText(week: Pick<FirstAttemptWeek, 'startsOn'>): string {
+  const end = week.startsOn.plusDays(6);
+  return `${week.startsOn.month}/${week.startsOn.day}〜${end.month}/${end.day}`;
 }

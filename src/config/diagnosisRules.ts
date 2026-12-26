@@ -13,3 +13,6 @@ export const DIAGNOSIS_RULES: DiagnosisRules = Object.freeze({
   /** 提案から始める演習の問題数（ホームの「すぐに解く」と同じ10問） */
   quizLimit: 10,
 });
+
+/** 実力の目安に出す週の数（新しい問題に答えた週だけを、新しいほうから。design.md 2.4。PR 30） */
+export const FIRST_ATTEMPT_WEEKS = 8;

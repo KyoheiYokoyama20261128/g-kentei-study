@@ -1,8 +1,9 @@
 import { CALENDAR_WEEKS } from '../../config/calendar';
 import { FINAL_REVIEW_DAYS, LAP_PACE_WINDOW_DAYS } from '../../config/studyPlan';
-import { DIAGNOSIS_RULES } from '../../config/diagnosisRules';
+import { DIAGNOSIS_RULES, FIRST_ATTEMPT_WEEKS } from '../../config/diagnosisRules';
 import { AnswerMark } from '../../domain/learning/AnswerMark';
 import { Bookmark } from '../../domain/learning/Bookmark';
+import { firstAttemptStats, type FirstAttemptStats } from '../../domain/learning/FirstAttemptStats';
 import type { LearningRecord } from '../../domain/learning/LearningRecord';
 import type { LearningRecordRepository } from '../../domain/learning/LearningRecordRepository';
 import { LearningRecords, type LearningOverview, type Notebook } from '../../domain/learning/LearningRecords';
@@ -98,6 +99,12 @@ export class LearningService {
   async stats(): Promise<LearningStats> {
     const [questions, records] = await Promise.all([this.questions.findAll(), this.allRecords()]);
     return learningStats(questions, records);
+  }
+
+  /** 実力の目安（初めての回答だけの正答率。全体・科目・週ごと。いまある問題だけ。PR 30） */
+  async firstAttempts(): Promise<FirstAttemptStats> {
+    const [questions, answers] = await Promise.all([this.questions.findAll(), this.records.findAnswers()]);
+    return firstAttemptStats(questions, LearningRecords.from(answers), FIRST_ATTEMPT_WEEKS);
   }
 
   /** 次にやるべき分野（理由と、その分野で演習を始める条件。しきい値は src/config/diagnosisRules.ts） */

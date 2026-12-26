@@ -45,6 +45,17 @@ describe('LearningService', () => {
     expect(stats.subjects[0]!.categories.map((c) => c.category)).toEqual([{ subject: 'GK02', major: '架空の大分類A' }]);
   });
 
+  it('firstAttempts: 初めての回答だけの正答率（解き直しは数えない。取り込みを消した科目は入らない。PR 30）', async () => {
+    const { service, records, questions, book } = await setup();
+    await records.addAnswer(answerTo(book.questions[0]!, { at: '2026-12-16T10:00:00+09:00', correct: false }));
+    await records.addAnswer(answerTo(book.questions[0]!, { at: '2026-12-17T10:00:00+09:00', correct: true }));
+    const stats = await service.firstAttempts();
+    expect(stats.total).toEqual({ answeredCount: 1, firstCorrectCount: 0 });
+    expect(stats.weeks.map((w) => w.startsOn.toString())).toEqual(['2026-12-13']);
+    await questions.deleteTextbook('GK02');
+    expect((await service.firstAttempts()).total.answeredCount).toBe(0);
+  });
+
   it('recommendations: 設定のしきい値で、次にやるべき分野と始める条件', async () => {
     const { service, records, book } = await setup();
     await records.addAnswer(answerTo(book.questions[0]!, { at: '2026-12-17T00:00:00.000Z', correct: false }));

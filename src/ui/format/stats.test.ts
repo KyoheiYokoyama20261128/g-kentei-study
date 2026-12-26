@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { StatsCounts } from '../../domain/learning/LearningStats';
-import { accuracyText, averageText, paceComparisonText, reasonParts, repeatedRuleText, slowRuleText, statsDetailText } from './stats';
+import { LocalDate } from '../../domain/shared/LocalDate';
+import {
+  accuracyText,
+  averageText,
+  firstAttemptDetailText,
+  firstAttemptText,
+  latestComparisonText,
+  paceComparisonText,
+  reasonParts,
+  repeatedRuleText,
+  slowRuleText,
+  statsDetailText,
+  weekRangeText,
+} from './stats';
 
 const counts = (change: Partial<StatsCounts> = {}): StatsCounts => ({
   questionCount: 150,
@@ -56,5 +69,20 @@ describe('解くペース（PR 21）', () => {
 
   it('時間がかかった問題の決まりはしきい値から', () => {
     expect(slowRuleText(60_000)).toBe('正解したけれど、最後に答えたときに60秒より長くかかった問題です。次に60秒以内で正解すると外れます。');
+  });
+});
+
+describe('実力の目安（PR 30）', () => {
+  it('割合・正解の数・最新の回答との比べ', () => {
+    const first = { answeredCount: 45, firstCorrectCount: 29 };
+    expect(firstAttemptText(first)).toBe('64%');
+    expect(firstAttemptDetailText(first)).toBe('29 / 45問 正解');
+    expect(latestComparisonText(counts())).toBe('最新の回答での正答率は 71%です。');
+    expect(firstAttemptText({ answeredCount: 0, firstCorrectCount: 0 })).toBe('—');
+  });
+
+  it('週は始まりと終わりの日付（年をまたいでも）', () => {
+    expect(weekRangeText({ startsOn: LocalDate.of(2026, 12, 6) })).toBe('12/6〜12/12');
+    expect(weekRangeText({ startsOn: LocalDate.of(2026, 12, 27) })).toBe('12/27〜1/2');
   });
 });

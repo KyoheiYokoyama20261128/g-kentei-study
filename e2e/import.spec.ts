@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { bookCard, choosePdfs, fakePdf, importFictionalBooks, setUp } from './support';
+import { bookCard, choosePdfs, expectSaved, fakePdf, importFictionalBooks, setUp } from './support';
 
 test.beforeEach(async ({ page }) => {
   await setUp(page);
@@ -38,7 +38,7 @@ test('架空の教材を選ぶと冊ごとの結果が出て、保存すると�
   await page.getByRole('button', { name: '保存する（3冊・448問）' }).click();
 
   await expect(page).toHaveURL(/#\/$/);
-  await expect(page.getByText('3冊・448問を保存しました')).toBeVisible();
+  await expectSaved(page, '3冊・448問を保存しました');
   const subjects = page.getByRole('heading', { name: '科目' }).locator('xpath=..').getByRole('listitem');
   await expect(subjects).toHaveCount(6);
   // 科目のカード: 答えた問題 / 取り込んだ問題と正答率（まだ答えていないので「—」）
