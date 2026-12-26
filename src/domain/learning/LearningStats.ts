@@ -17,6 +17,8 @@ export interface StatsCounts {
   readonly answeredCount: number;
   /** 最新の回答が正解の問題の数 */
   readonly latestCorrectCount: number;
+  /** 初めての回答が正解の問題の数（実力の目安。解き直しても変わらない。PR 33） */
+  readonly firstCorrectCount: number;
   /** すべての回答の数 */
   readonly attemptCount: number;
   /** すべての回答のうち正解の数 */
@@ -71,6 +73,7 @@ export function unansweredCount(counts: Pick<StatsCounts, 'questionCount' | 'ans
 function countOf(records: readonly LearningRecord[]): StatsCounts {
   let answeredCount = 0;
   let latestCorrectCount = 0;
+  let firstCorrectCount = 0;
   let attemptCount = 0;
   let correctAttemptCount = 0;
   let mistakeCount = 0;
@@ -80,6 +83,7 @@ function countOf(records: readonly LearningRecord[]): StatsCounts {
   for (const record of records) {
     if (record.isAnswered()) answeredCount += 1;
     if (record.isLatestCorrect()) latestCorrectCount += 1;
+    if (record.first()?.isCorrect === true) firstCorrectCount += 1;
     attemptCount += record.attemptCount();
     correctAttemptCount += record.correctCount();
     if (record.isInMistakeNotebook()) mistakeCount += 1;
@@ -87,7 +91,7 @@ function countOf(records: readonly LearningRecord[]): StatsCounts {
     if (record.isSlowCorrect()) slowCount += 1;
     if (record.hasRepeatedMistake()) repeatedMistakeCount += 1;
   }
-  return { questionCount: records.length, answeredCount, latestCorrectCount, attemptCount, correctAttemptCount, mistakeCount, totalElapsedMs, slowCount, repeatedMistakeCount };
+  return { questionCount: records.length, answeredCount, latestCorrectCount, firstCorrectCount, attemptCount, correctAttemptCount, mistakeCount, totalElapsedMs, slowCount, repeatedMistakeCount };
 }
 
 /**
@@ -120,15 +124,19 @@ export interface DiagnosisRules {
   readonly minAnsweredForAccuracy: number;
   /** 正答率（最新の回答）がこれより低い分野を「苦手」として先に出す（0〜1） */
   readonly weakAccuracyBelow: number;
+  /** 初めての回答の正答率がこれより低い分野を、解き直して正答率が上がっていても先に出す（0〜1。PR 33） */
+  readonly weakFirstAccuracyBelow: number;
   /** 提案の数 */
   readonly maxRecommendations: number;
   /** 提案から始める演習の問題数 */
   readonly quizLimit: number;
 }
 
-/** 提案の理由（画面では「正答率 48%」「未回答 22問」「間違いノート 4問」） */
+/** 提案の理由（画面では「正答率 48%」「初回の正答率 40%」「未回答 22問」「間違いノート 4問」） */
 export type RecommendationReason =
   | { readonly kind: 'low-accuracy'; readonly accuracy: number; readonly answeredCount: number }
+  /** 初めての回答の正答率が低い（PR 33）。rest は始める演習で出す問題（まだ解いていない問題か、間違いノートの問題）とその数 */
+  | { readonly kind: 'low-first-accuracy'; readonly firstAccuracy: number; readonly accuracy: number; readonly rest: 'unanswered' | 'mistakes'; readonly count: number }
   | { readonly kind: 'unanswered'; readonly count: number }
   | { readonly kind: 'mistakes'; readonly count: number };
 
@@ -147,10 +155,13 @@ export function categoriesOf(stats: LearningStats): CategoryStats[] {
 /**
  * 次にやるべき分野（design.md 2.4）。分野（科目, 大分類）ごとに、次の順で選び、上から maxRecommendations 個を返す（同じ分野は1回だけ）。
  * 1. 回答済みが minAnsweredForAccuracy 問以上で、正答率が weakAccuracyBelow より低い分野（正答率の低い順。同じなら回答済みの多い順）
- * 2. まだ解いていない問題がある分野（未回答の多い順）
- * 3. 間違いノートに残っている問題がある分野（多い順）
- * どれも同じなら分野の並び（科目 → 大分類が出てきた順）。始める条件は、1 はその分野をシャッフルで、2 は未回答を順番どおりに
- * （続きの未回答から出る）、3 は間違いノートを順番どおりに、それぞれ quizLimit 問
+ * 2. 回答済みが minAnsweredForAccuracy 問以上で、初めての回答の正答率が weakFirstAccuracyBelow より低い分野（低い順。同じなら回答済みの多い順）。
+ *    解き直した問題だけ解けていて、初めて見る問題は落としやすい分野（PR 33）。初めての回答の正答率は解き直しても変わらないので、
+ *    ずっと残らないよう、まだ解いていない問題か間違いノートの問題がある分野だけにする
+ * 3. まだ解いていない問題がある分野（未回答の多い順）
+ * 4. 間違いノートに残っている問題がある分野（多い順）
+ * どれも同じなら分野の並び（科目 → 大分類が出てきた順）。始める条件は、1 はその分野をシャッフルで、2 は未回答（無ければ間違いノート）を、
+ * 3 は未回答を（続きの未回答から出る）、4 は間違いノートを順番どおりに、それぞれ quizLimit 問
  */
 export function recommend(stats: LearningStats, rules: DiagnosisRules): Recommendation[] {
   const all = categoriesOf(stats).map((category, index) => ({ stats: category, index }));
@@ -173,6 +184,20 @@ export function recommend(stats: LearningStats, rules: DiagnosisRules): Recommen
       reason: { kind: 'low-accuracy', accuracy: accuracyOf(s), answeredCount: s.answeredCount },
       criteria: criteriaFor(s.category, 'all'),
     }));
+  const firstAccuracyOf = (s: CategoryStats) => s.firstCorrectCount / s.answeredCount;
+  const weakAtFirst = all
+    .filter(({ stats: s }) => s.answeredCount >= rules.minAnsweredForAccuracy && firstAccuracyOf(s) < rules.weakFirstAccuracyBelow)
+    .filter(({ stats: s }) => unansweredCount(s) > 0 || s.mistakeCount > 0)
+    .sort((a, b) => firstAccuracyOf(a.stats) - firstAccuracyOf(b.stats) || b.stats.answeredCount - a.stats.answeredCount || a.index - b.index)
+    .map(({ stats: s }): Recommendation => {
+      const rest = unansweredCount(s) > 0 ? 'unanswered' : 'mistakes';
+      const count = rest === 'unanswered' ? unansweredCount(s) : s.mistakeCount;
+      return {
+        category: s.category,
+        reason: { kind: 'low-first-accuracy', firstAccuracy: firstAccuracyOf(s), accuracy: accuracyOf(s), rest, count },
+        criteria: criteriaFor(s.category, rest),
+      };
+    });
   const unanswered = all
     .filter(({ stats: s }) => unansweredCount(s) > 0)
     .sort((a, b) => unansweredCount(b.stats) - unansweredCount(a.stats) || a.index - b.index)
@@ -191,7 +216,7 @@ export function recommend(stats: LearningStats, rules: DiagnosisRules): Recommen
     }));
 
   const picked: Recommendation[] = [];
-  for (const candidate of [...weak, ...unanswered, ...mistakes]) {
+  for (const candidate of [...weak, ...weakAtFirst, ...unanswered, ...mistakes]) {
     if (picked.length >= rules.maxRecommendations) break;
     if (!picked.some((p) => isSameCategory(p.category, candidate.category))) picked.push(candidate);
   }

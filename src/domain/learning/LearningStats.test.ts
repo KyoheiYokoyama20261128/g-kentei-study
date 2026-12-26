@@ -11,7 +11,7 @@ import { allAttemptsAccuracy, averageElapsedMs, categoriesOf, learningStats, rec
 const range = (subject: SubjectCode, from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, i) => fictionalQuestionModel(subject, from + i));
 
-const RULES: DiagnosisRules = { minAnsweredForAccuracy: 5, weakAccuracyBelow: 0.7, maxRecommendations: 3, quizLimit: 10 };
+const RULES: DiagnosisRules = { minAnsweredForAccuracy: 5, weakAccuracyBelow: 0.7, weakFirstAccuracyBelow: 0.5, maxRecommendations: 3, quizLimit: 10 };
 
 let minute = 0;
 /** 問題に順に答える（correct の並びの分だけ。時刻は1分ずつ進める） */
@@ -42,6 +42,7 @@ describe('learningStats', () => {
       questionCount: 7,
       answeredCount: 4,
       latestCorrectCount: 3,
+      firstCorrectCount: 1, // GK02-0031 だけ
       attemptCount: 8,
       correctAttemptCount: 5,
       mistakeCount: 2,
@@ -116,7 +117,7 @@ describe('learningStats', () => {
   it('問題が無ければ空', () => {
     const stats = learningStats([], LearningRecords.from([]));
     expect(stats).toEqual({
-      total: { questionCount: 0, answeredCount: 0, latestCorrectCount: 0, attemptCount: 0, correctAttemptCount: 0, mistakeCount: 0, totalElapsedMs: 0, slowCount: 0, repeatedMistakeCount: 0 },
+      total: { questionCount: 0, answeredCount: 0, latestCorrectCount: 0, firstCorrectCount: 0, attemptCount: 0, correctAttemptCount: 0, mistakeCount: 0, totalElapsedMs: 0, slowCount: 0, repeatedMistakeCount: 0 },
       subjects: [],
       difficulties: [],
     });
@@ -180,6 +181,37 @@ describe('recommend', () => {
     const list = recommend(learningStats(questions, records), RULES);
     expect(summary(list)).toEqual(['GK01:A:low-accuracy', 'GK02:B:mistakes', 'GK03:A:mistakes']);
     expect(list[1]!.reason).toEqual({ kind: 'mistakes', count: 2 });
+  });
+
+  it('初めての回答の正答率が5割より低い分野は、解き直して正答率が上がっていても、未回答の多い分野より先に（低い順。PR 33）', () => {
+    const records = LearningRecords.from([
+      ...answerIn('GK01', 1, [false, false, false, true, true]), // 初回 40% → 今 100%
+      ...answerIn('GK01', 1, [true, true, true]),
+      ...answerIn('GK02', 1, [false, false, false, false, true]), // 初回 20% → 今 80%
+      ...answerIn('GK02', 1, [true, true, true]),
+      ...answerIn('GK03', 1, [false, false, false, true, true, true]), // 初回 50%（入らない）→ 今 100%
+      ...answerIn('GK03', 1, [true, true, true]),
+      ...answerIn('GK03', 31, [false, false, false, false]), // 4問（少ないので入らない）→ 今 100%
+      ...answerIn('GK03', 31, [true, true, true, true]),
+    ]);
+    const list = recommend(learningStats(questions, records), RULES);
+    expect(summary(list)).toEqual(['GK02:A:low-first-accuracy', 'GK01:A:low-first-accuracy', 'GK01:B:unanswered']);
+    expect(list[0]!.reason).toEqual({ kind: 'low-first-accuracy', firstAccuracy: 0.2, accuracy: 0.8, rest: 'unanswered', count: 5 });
+    expect(list[0]!.criteria).toMatchObject({ categories: [{ subject: 'GK02', major: '架空の大分類A' }], status: 'unanswered', order: 'sequential', limit: 10 });
+  });
+
+  it('初めての回答の正答率が低くても、今の正答率も低ければ苦手として1回だけ。全問答えたら間違いノートから出し、それも無ければ出さない（PR 33）', () => {
+    const only = range('GK01', 1, 10);
+    const first = answerIn('GK01', 1, [...Array(6).fill(false), ...Array(4).fill(true)]);
+    const list = (answersOfAll: readonly Answer[]) => recommend(learningStats(only, LearningRecords.from(answersOfAll)), RULES);
+    expect(summary(list(first))).toEqual(['GK01:A:low-accuracy']);
+
+    const once = [...first, ...answerIn('GK01', 1, Array(6).fill(true))]; // 1回ずつ解き直した（まだ間違いノートにある）
+    const [again] = list(once);
+    expect(again!.reason).toEqual({ kind: 'low-first-accuracy', firstAccuracy: 0.4, accuracy: 1, rest: 'mistakes', count: 6 });
+    expect(again!.criteria).toMatchObject({ status: 'mistakes', order: 'sequential' });
+
+    expect(list([...once, ...answerIn('GK01', 1, Array(6).fill(true))])).toEqual([]); // 2回続けて正解して卒業
   });
 
   it('提案の数は maxRecommendations まで。何も無ければ空', () => {

@@ -19,6 +19,7 @@ const counts = (change: Partial<StatsCounts> = {}): StatsCounts => ({
   questionCount: 150,
   answeredCount: 45,
   latestCorrectCount: 32,
+  firstCorrectCount: 27,
   attemptCount: 60,
   correctAttemptCount: 39,
   mistakeCount: 13,
@@ -31,6 +32,9 @@ const counts = (change: Partial<StatsCounts> = {}): StatsCounts => ({
 describe('reasonParts', () => {
   it('理由ごとの文を折り返すかたまりに分けて（正答率は四捨五入）', () => {
     expect(reasonParts({ kind: 'low-accuracy', accuracy: 12 / 25, answeredCount: 25 })).toEqual(['正答率 48%', '（回答済み 25問）']);
+    const first = { kind: 'low-first-accuracy', firstAccuracy: 0.4, accuracy: 0.8, count: 12 } as const;
+    expect(reasonParts({ ...first, rest: 'unanswered' })).toEqual(['初回の正答率 40%', '（今は 80%）', '未回答 12問']);
+    expect(reasonParts({ ...first, rest: 'mistakes' }).at(-1)).toBe('間違いノート 12問');
     expect(reasonParts({ kind: 'unanswered', count: 22 })).toEqual(['未回答 22問']);
     expect(reasonParts({ kind: 'mistakes', count: 4 })).toEqual(['間違いノート 4問']);
   });
@@ -43,7 +47,7 @@ describe('accuracyText / statsDetailText', () => {
   });
 
   it('答えていなければ「—」と回答済みだけ', () => {
-    const none = counts({ answeredCount: 0, latestCorrectCount: 0, attemptCount: 0, correctAttemptCount: 0, mistakeCount: 0, totalElapsedMs: 0, slowCount: 0, repeatedMistakeCount: 0 });
+    const none = counts({ answeredCount: 0, latestCorrectCount: 0, firstCorrectCount: 0, attemptCount: 0, correctAttemptCount: 0, mistakeCount: 0, totalElapsedMs: 0, slowCount: 0, repeatedMistakeCount: 0 });
     expect(accuracyText(none)).toBe('—');
     expect(statsDetailText(none)).toBe('回答済み 0 / 150問');
     expect(averageText(none)).toBeNull();

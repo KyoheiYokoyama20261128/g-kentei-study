@@ -8,13 +8,19 @@ import { elapsedText, ratioText } from './quiz';
  */
 
 /**
- * 提案の理由（「正答率 48%（回答済み 25問）」「未回答 22問」「間違いノート 4問」）。
+ * 提案の理由（「正答率 48%（回答済み 25問）」「初回の正答率 40%（今は 80%）未回答 12問」「未回答 22問」「間違いノート 4問」）。
  * 画面ではかたまりごとに折り返すので、かたまりに分けて返す（つなげると1つの文）
  */
 export function reasonParts(reason: RecommendationReason): readonly string[] {
   switch (reason.kind) {
     case 'low-accuracy':
       return [`正答率 ${ratioText(reason.accuracy)}`, `（回答済み ${reason.answeredCount}問）`];
+    case 'low-first-accuracy':
+      return [
+        `初回の正答率 ${ratioText(reason.firstAccuracy)}`,
+        `（今は ${ratioText(reason.accuracy)}）`,
+        `${reason.rest === 'unanswered' ? '未回答' : '間違いノート'} ${reason.count}問`,
+      ];
     case 'unanswered':
       return [`未回答 ${reason.count}問`];
     case 'mistakes':
